@@ -47,6 +47,7 @@ export interface DrinkTicket {
   items: DrinkTicketItem[];
   status: DrinkTicketStatus;
   created_at: string;
+  updated_at?: string;
   venue_id?: string;
   staff_name?: string;
   notes?: string;
@@ -61,4 +62,28 @@ export interface PromoterAttribution {
   commission_rate: number;
   tables_booked: number;
   total_volume_php: number;
+}
+
+export type DrinkCatalogCategory = 'bottle' | 'mixer' | 'chaser';
+
+export interface DrinkCatalogItem {
+  sku_id: string;
+  name: string;
+  shortName: string;
+  category: DrinkCatalogCategory;
+  unit_price_php: number;
+  badge?: string;
+}
+
+export interface StaffTableSnapshot {
+  id: string;
+  code: string;
+  name: string;
+  zone: BoothZone;
+  guestName: string;
+  minSpendPhp: number;
+  baseSpendPhp: number;
+  depositPhp: number;
+  capacity: number;
+  status: BoothStatus;
 }

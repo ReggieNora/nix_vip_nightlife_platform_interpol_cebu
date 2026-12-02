@@ -1,0 +1,936 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatPhpCurrency,
+  INTERPOL_PROMOTERS,
+  INTERPOL_VIP_TABLES,
+  useLiveTickets,
+  VIP_DRINK_CATALOG,
+  type DrinkCatalogCategory,
+  type DrinkTicket,
+  type DrinkTicketItem,
+} from '@nix/database';
+import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { StaffPinGate } from './StaffPinGate';
+
+type StaffNavTab = 'order' | 'tickets' | 'promoters';
+
+const QUICK_NOTES = ['With Sparklers', 'Extra Ice', 'Rush VIP', 'Chilled Glasses'];
+
+function legacyCopy(text: string): boolean {
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const field = Object.assign(document.createElement('textarea'), { value: text });
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand('copy');
+  } finally {
+    field.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
+}
+
+function getTicketTotalPhp(ticket: DrinkTicket): number {
+  return ticket.items.reduce((sum, item) => sum + item.qty * item.unit_price_php, 0);
+}
+
+export function StaffPosApp() {
+  const [staffName, setStaffName] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<StaffNavTab>('order');
+  const [selectedTableId, setSelectedTableId] = useState<string>('V4');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cartOpen, setCartOpen] = useState(false);
+  const [orderNotes, setOrderNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'success' | 'warn' } | null>(
+    null
+  );
+
+  // Promoter link generator state
+  const [selectedRef, setSelectedRef] = useState('marco');
+  const [customRef, setCustomRef] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [liveCopyAnnouncement, setLiveCopyAnnouncement] = useState('');
+  const lastCopyMsgRef = useRef('');
+
+  const {
+    tickets,
+    pendingOfflineCount,
+    isOnline,
+    demoMode,
+    simulateOffline,
+    setSimulateOffline,
+    submit,
+    fulfillManually,
+    flushQueue,
+  } = useLiveTickets({ venueId: INTERPOL_CEBU_BRAND.venueId });
+
+  const showToast = useCallback(
+    (text: string, tone: 'info' | 'success' | 'warn' = 'info') => {
+      setToast({ text, tone });
+      setTimeout(() => {
+        setToast((prev) => (prev?.text === text ? null : prev));
+      }, 2800);
+    },
+    []
+  );
+
+  // 1-second ticker for live elapsed wait time & 8-second manual override threshold
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Compute live table spend including submitted tickets
+  const tablesWithLiveSpend = useMemo(() => {
+    return INTERPOL_VIP_TABLES.map((table) => {
+      const ticketSpend = tickets
+        .filter((t) => t.table_id === table.code)
+        .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
+      const currentSpendPhp = table.baseSpendPhp + ticketSpend;
+      const pct = Math.min(100, Math.round((currentSpendPhp / table.minSpendPhp) * 100));
+      return { ...table, currentSpendPhp, pct };
+    });
+  }, [tickets]);
+
+  const activeTable =
+    tablesWithLiveSpend.find((t) => t.code === selectedTableId) || tablesWithLiveSpend[0];
+
+  const filteredCatalog = useMemo(() => {
+    if (selectedCategory === 'all') return VIP_DRINK_CATALOG;
+    return VIP_DRINK_CATALOG.filter((item) => item.category === selectedCategory);
+  }, [selectedCategory]);
+
+  const cartItems = useMemo<DrinkTicketItem[]>(() => {
+    return VIP_DRINK_CATALOG.filter((item) => (cart[item.sku_id] ?? 0) > 0).map((item) => ({
+      sku_id: item.sku_id,
+      name: item.name,
+      qty: cart[item.sku_id] ?? 0,
+      unit_price_php: item.unit_price_php,
+    }));
+  }, [cart]);
+
+  const cartCount = useMemo(() => cartItems.reduce((sum, i) => sum + i.qty, 0), [cartItems]);
+  const cartTotalPhp = useMemo(
+    () => cartItems.reduce((sum, i) => sum + i.qty * i.unit_price_php, 0),
+    [cartItems]
+  );
+
+  const adjustCart = (skuId: string, delta: number) => {
+    setCart((prev) => {
+      const nextQty = Math.max(0, (prev[skuId] ?? 0) + delta);
+      if (nextQty === 0) {
+        const clone = { ...prev };
+        delete clone[skuId];
+        return clone;
+      }
+      return { ...prev, [skuId]: nextQty };
+    });
+  };
+
+  const handleSendToBar = async () => {
+    if (cartItems.length === 0 || submitting) return;
+    setSubmitting(true);
+    try {
+      const created = await submit({
+        table_id: activeTable.code,
+        items: cartItems,
+        staff_name: staffName || 'Demo Server',
+        notes: orderNotes.trim() || undefined,
+        venue_id: INTERPOL_CEBU_BRAND.venueId,
+      });
+
+      setCart({});
+      setOrderNotes('');
+      setCartOpen(false);
+      setActiveTab('tickets');
+
+      if (created.status === 'cached') {
+        showToast(
+          `Offline: Ticket for ${activeTable.code} cached in IndexedDB — auto-retrying`,
+          'warn'
+        );
+      } else {
+        showToast(`Dispatched ${activeTable.code} order to Bar Kiosk!`, 'success');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleManualOverride = async (ticket: DrinkTicket) => {
+    await fulfillManually(ticket.idempotency_key);
+    showToast(
+      `${ticket.table_id} marked RUN MANUALLY — IndexedDB sync cancelled & Bar alerted`,
+      'warn'
+    );
+  };
+
+  const activePromoRef = (customRef.trim() || selectedRef).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const generatedLink = `https://interpol.nix.ph/?ref=${activePromoRef || 'marco'}`;
+
+  const handleCopyPromoterLink = async () => {
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(generatedLink);
+        ok = true;
+      } else {
+        ok = legacyCopy(generatedLink);
+      }
+    } catch {
+      ok = legacyCopy(generatedLink);
+    }
+
+    setCopiedLink(ok);
+    let msg = ok ? `Copied ${generatedLink}` : 'Copy failed';
+    if (msg === lastCopyMsgRef.current) msg += '\u00A0';
+    lastCopyMsgRef.current = msg;
+    setLiveCopyAnnouncement(msg);
+    showToast(ok ? `Promoter link copied: ?ref=${activePromoRef}` : 'Clipboard unavailable', ok ? 'success' : 'warn');
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const ticketsNewestFirst = useMemo(
+    () =>
+      [...tickets].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      ),
+    [tickets]
+  );
+
+  const cachedCount = tickets.filter((t) => t.status === 'cached').length;
+  const activeSentCount = tickets.filter((t) => t.status === 'sent').length;
+
+  return (
+    <>
+      {/* Toast Layer */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed top-3 inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
+      >
+        {toast && (
+          <div
+            className={`px-3.5 py-2 rounded-full border text-xs font-semibold backdrop-blur-md shadow-xl ${
+              toast.tone === 'success'
+                ? 'bg-emerald-950/95 border-emerald-400/50 text-emerald-200'
+                : toast.tone === 'warn'
+                  ? 'bg-amber-950/95 border-amber-400/50 text-amber-200'
+                  : 'bg-velvet/95 border-purple-400/50 text-purple-100'
+            }`}
+          >
+            {toast.text}
+          </div>
+        )}
+      </div>
+
+      {/* Locked 100dvh Mobile BYOD Container */}
+      <main className="relative h-full w-full max-w-[430px] bg-midnight sm:rounded-[2.25rem] sm:border sm:border-purple-500/25 sm:shadow-[0_0_60px_rgba(139,92,246,0.2)] flex flex-col overflow-hidden">
+        <div className="absolute top-0 inset-x-0 h-44 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
+        <div className="absolute bottom-0 inset-x-0 h-28 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
+
+        {!staffName ? (
+          <StaffPinGate
+            onUnlock={(name) => {
+              setStaffName(name);
+              showToast(`Signed in as ${name}`, 'success');
+            }}
+          />
+        ) : (
+          <>
+            {/* Compact Top Staff Header */}
+            <header className="relative z-20 shrink-0 px-3.5 pt-3 pb-2.5 border-b border-purple-500/15 bg-plum/85 backdrop-blur-md flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 shrink-0 rounded-xl bg-velvet border border-purple-400/35 flex items-center justify-center">
+                  <svg
+                    className="w-4 h-4 text-purple-300"
+                    viewBox={NIX_CAT_EMBLEM.viewBox}
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d={NIX_CAT_EMBLEM.silhouettePath}
+                      fill="currentColor"
+                      stroke={NIX_CAT_EMBLEM.strokeColor}
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                    <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+                    <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <h1 className="font-display font-extrabold text-xs text-white leading-tight truncate">
+                    Nix Staff BYOD
+                  </h1>
+                  <p className="text-[10px] text-purple-300/80 font-semibold truncate">
+                    {staffName} • {demoMode ? 'Demo' : 'Live'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Wi-Fi Drop Pitch Simulator */}
+                <button
+                  type="button"
+                  aria-pressed={simulateOffline}
+                  onClick={() => {
+                    const next = !simulateOffline;
+                    setSimulateOffline(next);
+                    showToast(
+                      next
+                        ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
+                        : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
+                      next ? 'warn' : 'success'
+                    );
+                  }}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold transition-all ${
+                    isOnline
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200 animate-pulse'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                  />
+                  <span>{isOnline ? 'Online' : 'Offline'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStaffName(null)}
+                  className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-purple-500/20 text-[10px] font-bold text-purple-200"
+                >
+                  Lock
+                </button>
+              </div>
+            </header>
+
+            {/* Offline Queue Banner when cached tickets exist */}
+            {pendingOfflineCount > 0 && (
+              <div className="relative z-20 shrink-0 px-3.5 py-1.5 bg-amber-500/15 border-b border-amber-400/30 flex items-center justify-between gap-2 text-[11px] text-amber-200">
+                <span className="font-semibold">
+                  {pendingOfflineCount} ticket{pendingOfflineCount > 1 ? 's' : ''} cached in
+                  IndexedDB
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (simulateOffline) {
+                      setSimulateOffline(false);
+                      showToast('Reconnecting & flushing IndexedDB queue...', 'success');
+                    } else {
+                      void flushQueue();
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-amber-400/25 border border-amber-300/40 font-bold text-[10px] text-amber-100"
+                >
+                  {simulateOffline ? 'Reconnect & Sync' : 'Retry Now'}
+                </button>
+              </div>
+            )}
+
+            {/* =============================================================== */}
+            {/* TAB 1: ORDER ENTRY (VIP TABLES + CATALOG + CART DRAWER)         */}
+            {/* =============================================================== */}
+            {activeTab === 'order' && (
+              <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* VIP Table Selector with Min-Spend Progress Bars */}
+                <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-purple-500/15 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-purple-300/80">
+                      VIP Tables • Interpol Cebu
+                    </span>
+                    <span className="text-[11px] font-bold text-white tabular-nums">
+                      {activeTable.name}:{' '}
+                      <span className="text-purple-300">
+                        {formatPhpCurrency(activeTable.currentSpendPhp)}
+                      </span>{' '}
+                      / {formatPhpCurrency(activeTable.minSpendPhp)}
+                    </span>
+                  </div>
+
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                    {tablesWithLiveSpend.map((table) => {
+                      const selected = table.code === selectedTableId;
+                      const met = table.pct >= 100;
+                      return (
+                        <button
+                          key={table.code}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setSelectedTableId(table.code)}
+                          className={`shrink-0 w-[108px] rounded-2xl p-2 border text-left transition-all ${
+                            selected
+                              ? 'bg-purple-600/30 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.28)]'
+                              : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-display font-extrabold text-xs text-white">
+                              {table.code}
+                            </span>
+                            <span
+                              className={`text-[9px] font-extrabold tabular-nums ${
+                                met ? 'text-emerald-300' : 'text-purple-300/80'
+                              }`}
+                            >
+                              {table.pct}%
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-purple-200/75 truncate mt-0.5">
+                            {table.guestName}
+                          </p>
+                          <div className="mt-1.5 w-full h-1.5 rounded-full bg-midnight overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                met
+                                  ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                                  : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
+                              }`}
+                              style={{ width: `${table.pct}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Category Filter Pills */}
+                <div className="shrink-0 px-3.5 py-2 flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'All Menu' },
+                      { id: 'bottle', label: 'VIP Bottles' },
+                      { id: 'mixer', label: 'Mixers' },
+                      { id: 'chaser', label: 'Chasers' },
+                    ] as const
+                  ).map((cat) => {
+                    const active = selectedCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedCategory(cat.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                          active
+                            ? 'bg-purple-500 text-white shadow'
+                            : 'bg-plum border border-purple-500/20 text-purple-300/80 hover:text-white'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* One-Tap Catalog Grid */}
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start">
+                  {filteredCatalog.map((item) => {
+                    const qty = cart[item.sku_id] ?? 0;
+                    return (
+                      <button
+                        key={item.sku_id}
+                        type="button"
+                        onClick={() => adjustCart(item.sku_id, 1)}
+                        className={`relative rounded-2xl p-3 border text-left transition-all active:scale-[0.98] flex flex-col justify-between min-h-[88px] ${
+                          qty > 0
+                            ? 'bg-purple-600/25 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.22)]'
+                            : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="font-display font-bold text-xs text-white leading-snug">
+                            {item.shortName}
+                          </span>
+                          {qty > 0 && (
+                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums">
+                              {qty}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-1">
+                          <span className="font-display font-extrabold text-xs text-purple-200 tabular-nums">
+                            {formatPhpCurrency(item.unit_price_php)}
+                          </span>
+                          {item.badge && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-velvet text-purple-300 border border-purple-500/25 truncate">
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Pinned Compact Cart Action Bar */}
+                {cartCount > 0 && (
+                  <div className="shrink-0 px-3.5 py-2.5 border-t border-purple-500/20 bg-plum/95 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCartOpen(true)}
+                      className="flex-1 py-3 px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white font-display font-bold text-xs flex items-center justify-between violet-glow-btn active:scale-[0.99] transition-all"
+                    >
+                      <span>
+                        {activeTable.code} • {cartCount} item{cartCount > 1 ? 's' : ''}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatPhpCurrency(cartTotalPhp)} • Review &amp; Send →
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Slide-Up Cart Drawer */}
+                {cartOpen && (
+                  <>
+                    <div
+                      onClick={() => setCartOpen(false)}
+                      className="absolute inset-0 z-30 bg-black/65 backdrop-blur-[2px]"
+                      aria-hidden="true"
+                    />
+                    <div className="absolute bottom-0 inset-x-0 z-40 glass-plum rounded-t-3xl p-4 pb-5 shadow-[0_-16px_40px_rgba(0,0,0,0.85)] max-h-[82%] flex flex-col gap-3">
+                      <div className="w-10 h-1 rounded-full bg-purple-400/30 mx-auto" />
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h2 className="font-display font-extrabold text-base text-white">
+                            {activeTable.name} Ticket
+                          </h2>
+                          <p className="text-[11px] text-purple-300/75">
+                            {activeTable.guestName} • {isOnline ? 'Instant Bar Dispatch' : 'Offline IndexedDB Queue'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCartOpen(false)}
+                          className="px-2.5 py-1 rounded-lg bg-white/5 text-xs text-purple-200 font-bold"
+                        >
+                          Close
+                        </button>
+                      </div>
+
+                      <div className="flex-1 min-h-0 overflow-y-auto thin-scroll space-y-2">
+                        {cartItems.map((item) => (
+                          <div
+                            key={item.sku_id}
+                            className="flex items-center justify-between rounded-xl bg-midnight/85 border border-purple-500/20 px-3 py-2"
+                          >
+                            <div className="min-w-0 pr-2">
+                              <p className="text-xs font-bold text-white truncate">{item.name}</p>
+                              <p className="text-[11px] text-purple-300 tabular-nums">
+                                {formatPhpCurrency(item.unit_price_php * item.qty)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={`Decrease ${item.name}`}
+                                onClick={() => adjustCart(item.sku_id, -1)}
+                                className="w-7 h-7 rounded-lg bg-plum border border-purple-500/30 text-white font-bold text-sm"
+                              >
+                                -
+                              </button>
+                              <span className="w-4 text-center text-xs font-extrabold text-white tabular-nums">
+                                {item.qty}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Increase ${item.name}`}
+                                onClick={() => adjustCart(item.sku_id, 1)}
+                                className="w-7 h-7 rounded-lg bg-purple-600/35 border border-purple-400/40 text-purple-100 font-bold text-sm"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Quick Bar Notes */}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {QUICK_NOTES.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() =>
+                                setOrderNotes((prev) =>
+                                  prev.includes(chip) ? prev : prev ? `${prev}, ${chip}` : chip
+                                )
+                              }
+                              className="px-2 py-1 rounded-lg bg-velvet border border-purple-500/25 text-[10px] font-semibold text-purple-200 hover:border-purple-400"
+                            >
+                              + {chip}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          value={orderNotes}
+                          onChange={(e) => setOrderNotes(e.target.value)}
+                          placeholder="Optional bar prep note (sparklers, glasses...)"
+                          className="w-full px-3 py-2 rounded-xl bg-midnight border border-purple-500/25 text-xs text-white placeholder-purple-400/45"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleSendToBar()}
+                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-display font-extrabold text-sm tracking-wide violet-glow-btn"
+                      >
+                        {submitting
+                          ? 'Dispatching...'
+                          : isOnline
+                            ? `Send to Bar • ${formatPhpCurrency(cartTotalPhp)}`
+                            : `Cache Offline • ${formatPhpCurrency(cartTotalPhp)}`}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* =============================================================== */}
+            {/* TAB 2: LIVE TICKET STATUS & 8-SEC MANUAL DEDUPLICATION OVERRIDE */}
+            {/* =============================================================== */}
+            {activeTab === 'tickets' && (
+              <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="shrink-0 px-3.5 py-2.5 border-b border-purple-500/15 grid grid-cols-3 gap-2 tabular-nums">
+                  <div className="rounded-xl bg-plum/90 border border-purple-500/20 px-2.5 py-1.5">
+                    <span className="text-[9px] uppercase text-purple-300/70 block">Sent to Bar</span>
+                    <span className="font-display font-extrabold text-sm text-purple-200">
+                      {activeSentCount}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-plum/90 border border-amber-500/25 px-2.5 py-1.5">
+                    <span className="text-[9px] uppercase text-amber-300/80 block">Cached IDB</span>
+                    <span className="font-display font-extrabold text-sm text-amber-300">
+                      {cachedCount}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-plum/90 border border-emerald-500/25 px-2.5 py-1.5">
+                    <span className="text-[9px] uppercase text-emerald-300/80 block">Completed</span>
+                    <span className="font-display font-extrabold text-sm text-emerald-300">
+                      {
+                        tickets.filter(
+                          (t) => t.status === 'fulfilled_bar' || t.status === 'fulfilled_manual'
+                        ).length
+                      }
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 space-y-2.5">
+                  {ticketsNewestFirst.length === 0 ? (
+                    <div className="rounded-3xl border border-dashed border-purple-500/30 bg-plum/50 p-8 text-center space-y-2">
+                      <p className="font-display font-bold text-sm text-white">
+                        No Drink Tickets Yet
+                      </p>
+                      <p className="text-xs text-purple-300/75">
+                        Select a VIP booth and tap bottles in the Order tab. Toggle Offline in the
+                        header to demo IndexedDB caching &amp; the 8-second manual override.
+                      </p>
+                    </div>
+                  ) : (
+                    ticketsNewestFirst.map((ticket) => {
+                      const elapsedSec = Math.max(
+                        0,
+                        Math.floor((nowMs - new Date(ticket.created_at).getTime()) / 1000)
+                      );
+                      const isCached = ticket.status === 'cached';
+                      const showTimeoutOverride = isCached && elapsedSec >= 8;
+                      const isSent = ticket.status === 'sent';
+                      const isManual = ticket.status === 'fulfilled_manual';
+                      const isBarDone = ticket.status === 'fulfilled_bar';
+
+                      return (
+                        <article
+                          key={ticket.idempotency_key}
+                          className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                            isCached
+                              ? 'bg-amber-950/30 border-amber-400/45'
+                              : isSent
+                                ? 'bg-plum/90 border-purple-400/40'
+                                : isManual
+                                  ? 'bg-zinc-900/70 border-amber-500/30 opacity-85'
+                                  : 'bg-emerald-950/25 border-emerald-400/30 opacity-85'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-display font-extrabold text-sm text-white">
+                                  Booth {ticket.table_id}
+                                </span>
+                                <span className="text-[10px] text-purple-300/75 tabular-nums">
+                                  {elapsedSec}s ago
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-purple-300/70">
+                                {ticket.staff_name} • {formatPhpCurrency(getTicketTotalPhp(ticket))}
+                              </p>
+                            </div>
+
+                            {/* Status Pill */}
+                            {isCached && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                                Cached - Retrying
+                              </span>
+                            )}
+                            {isSent && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/50 text-[10px] font-extrabold text-purple-100">
+                                <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
+                                Sent
+                              </span>
+                            )}
+                            {isManual && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-200">
+                                Run Manually
+                              </span>
+                            )}
+                            {isBarDone && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300">
+                                Poured by Bar
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Itemized List */}
+                          <ul className="space-y-1 text-xs text-purple-100/90 border-t border-purple-500/15 pt-2">
+                            {ticket.items.map((item) => (
+                              <li key={item.sku_id} className="flex justify-between tabular-nums">
+                                <span>
+                                  <strong className="text-purple-300">{item.qty}×</strong>{' '}
+                                  {item.name}
+                                </span>
+                                <span className="text-purple-300/80">
+                                  {formatPhpCurrency(item.qty * item.unit_price_php)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+
+                          {ticket.notes && (
+                            <p className="text-[11px] text-purple-200/80 bg-midnight/70 rounded-lg px-2.5 py-1 border border-purple-500/20">
+                              Note: {ticket.notes}
+                            </p>
+                          )}
+
+                          {/* 8-Second Offline Delay Manual Deduplication Override */}
+                          {isCached && !showTimeoutOverride && (
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-[10px] text-amber-200/85 tabular-nums">
+                                <span>Waiting for Wi-Fi sync...</span>
+                                <span>Manual override in {Math.max(0, 8 - elapsedSec)}s</span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-midnight overflow-hidden">
+                                <div
+                                  className="h-full bg-amber-400 transition-all duration-500"
+                                  style={{ width: `${Math.min(100, (elapsedSec / 8) * 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {showTimeoutOverride && (
+                            <button
+                              type="button"
+                              onClick={() => void handleManualOverride(ticket)}
+                              className="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-midnight font-display font-extrabold text-xs shadow-lg shadow-amber-500/25 transition-all"
+                            >
+                              Timeout? Run Manually &amp; Cancel Sync
+                            </button>
+                          )}
+
+                          {isSent && (
+                            <button
+                              type="button"
+                              onClick={() => void handleManualOverride(ticket)}
+                              className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-amber-500/15 border border-amber-400/30 text-amber-200 font-bold text-[11px] transition-colors"
+                            >
+                              Running Manually? Alert Bar — Do Not Pour
+                            </button>
+                          )}
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* =============================================================== */}
+            {/* TAB 3: PROMOTER ATTRIBUTION & COMMISSION TRACKER                */}
+            {/* =============================================================== */}
+            {activeTab === 'promoters' && (
+              <div className="relative z-10 flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 space-y-3.5">
+                {/* Link Generator Card */}
+                <div className="rounded-2xl bg-plum/90 border border-purple-400/30 p-3.5 space-y-2.5">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-purple-300 font-bold block">
+                      Instant Attribution Link Generator
+                    </span>
+                    <h2 className="font-display font-extrabold text-sm text-white">
+                      Share Tracked VIP Floorplan Link
+                    </h2>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {INTERPOL_PROMOTERS.map((p) => {
+                      const active = !customRef && selectedRef === p.ref_code;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRef(p.ref_code);
+                            setCustomRef('');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                            active
+                              ? 'bg-purple-500 text-white border-purple-300'
+                              : 'bg-midnight border-purple-500/25 text-purple-300 hover:text-white'
+                          }`}
+                        >
+                          ?ref={p.ref_code}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="custom-promoter-ref"
+                      className="block text-[10px] text-purple-300/75 mb-1"
+                    >
+                      Or custom promoter tag
+                    </label>
+                    <input
+                      id="custom-promoter-ref"
+                      type="text"
+                      value={customRef}
+                      onChange={(e) => setCustomRef(e.target.value)}
+                      placeholder="e.g. nikki, cebu-vip"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="w-full px-3 py-2 rounded-xl bg-midnight border border-purple-500/25 text-xs text-white placeholder-purple-400/45"
+                    />
+                  </div>
+
+                  <div className="rounded-xl bg-midnight border border-purple-500/25 p-2.5 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] text-purple-200 truncate">
+                      {generatedLink}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPromoterLink()}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold transition-colors"
+                    >
+                      {copiedLink ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                  <span role="status" className="sr-only">
+                    {liveCopyAnnouncement}
+                  </span>
+                </div>
+
+                {/* Live Commission Leaderboard */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
+                      Tonight&apos;s Promoter Commissions
+                    </h3>
+                    <span className="text-[10px] text-purple-300">10% Auto-Cut</span>
+                  </div>
+
+                  {INTERPOL_PROMOTERS.map((p) => (
+                    <div
+                      key={p.id}
+                      className="rounded-2xl bg-plum border border-purple-500/20 p-3 flex items-center justify-between"
+                    >
+                      <div>
+                        <span className="font-bold text-xs text-white block">{p.full_name}</span>
+                        <span className="font-mono text-[10px] text-purple-300/75">
+                          ?ref={p.ref_code} • {p.tables_booked} booths
+                        </span>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <span className="font-bold text-xs text-white block">
+                          {formatPhpCurrency(p.total_volume_php)}
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-300">
+                          +{formatPhpCurrency(p.total_volume_php * p.commission_rate)} cut
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Bottom 3-Tab Staff Navigation */}
+            <nav
+              aria-label="Staff POS navigation"
+              className="relative z-20 shrink-0 grid grid-cols-3 border-t border-purple-500/20 bg-plum"
+            >
+              {(
+                [
+                  { id: 'order', label: 'Order' },
+                  {
+                    id: 'tickets',
+                    label: 'Tickets',
+                    badge: activeSentCount + cachedCount,
+                  },
+                  { id: 'promoters', label: 'Promoters' },
+                ] as const
+              ).map((tab) => {
+                const active = activeTab === tab.id;
+                const badgeCount = 'badge' in tab ? tab.badge : 0;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`py-2.5 text-xs border-t-2 flex items-center justify-center gap-1.5 transition-colors ${
+                      active
+                        ? 'font-bold text-white bg-purple-600/25 border-purple-400'
+                        : 'font-semibold text-purple-300/70 hover:text-white border-transparent'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {badgeCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
+                          cachedCount > 0
+                            ? 'bg-amber-500/30 text-amber-200'
+                            : 'bg-purple-500/35 text-purple-100'
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </>
+        )}
+      </main>
+    </>
+  );
+}

@@ -13,6 +13,50 @@ body {
   width: 100%;
   margin: 0;
   padding: 0;
+  overflow: hidden;
   background-color: #04020a;
   color: #f5f3ff;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.35);
+  border-radius: 9999px;
+}
+
+.glass-plum {
+  background: rgba(17, 10, 34, 0.94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(168, 85, 247, 0.24);
+}
+
+.violet-glow-btn {
+  box-shadow: 0 6px 24px rgba(139, 92, 246, 0.42);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid rgba(192, 132, 252, 0.85);
+  outline-offset: 2px;
 }

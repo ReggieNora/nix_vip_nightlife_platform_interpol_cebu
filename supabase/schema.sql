@@ -153,6 +153,29 @@ create index if not exists idx_split_shares_pass_code
   on public.split_shares (pass_code);
 
 -- -----------------------------------------------------------------------------
+-- 6B. DRINK TICKETS (VIP Bottle & Drink Dispatch with Idempotency Deduplication)
+-- -----------------------------------------------------------------------------
+create table if not exists public.drink_tickets (
+  id uuid primary key default gen_random_uuid(),
+  venue_id text not null references public.venues(id) on delete cascade default 'interpol-cebu',
+  idempotency_key text not null unique,
+  table_id text not null,
+  staff_name text not null default 'VIP Server',
+  items jsonb not null default '[]'::jsonb,
+  status text not null default 'pending'
+    check (status in ('pending', 'cached', 'sent', 'fulfilled_manual', 'fulfilled_bar')),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_drink_tickets_venue_status
+  on public.drink_tickets (venue_id, status, created_at);
+
+create index if not exists idx_drink_tickets_table
+  on public.drink_tickets (venue_id, table_id);
+
+-- -----------------------------------------------------------------------------
 -- 7. ATOMIC RPC: hold_vip_table (Prevents double-bookings with 10-min row lock)
 -- -----------------------------------------------------------------------------
 create or replace function public.hold_vip_table(
@@ -299,6 +322,7 @@ alter table public.promoters enable row level security;
 alter table public.floorplan_tables enable row level security;
 alter table public.bookings enable row level security;
 alter table public.split_shares enable row level security;
+alter table public.drink_tickets enable row level security;
 
 -- Public read policies for guest floorplan & split-tab experience
 drop policy if exists "Public read venues" on public.venues;
@@ -325,6 +349,15 @@ create policy "Public read split_shares" on public.split_shares for select using
 drop policy if exists "Public update split_shares" on public.split_shares;
 create policy "Public update split_shares" on public.split_shares for update using (true);
 
+drop policy if exists "Staff read drink_tickets" on public.drink_tickets;
+create policy "Staff read drink_tickets" on public.drink_tickets for select using (true);
+
+drop policy if exists "Staff upsert drink_tickets" on public.drink_tickets;
+create policy "Staff upsert drink_tickets" on public.drink_tickets for insert with check (true);
+
+drop policy if exists "Staff update drink_tickets" on public.drink_tickets;
+create policy "Staff update drink_tickets" on public.drink_tickets for update using (true);
+
 -- Enable Supabase Realtime on live tables
 do $$
 begin
@@ -345,6 +378,12 @@ begin
     where pubname = 'supabase_realtime' and tablename = 'split_shares'
   ) then
     alter publication supabase_realtime add table public.split_shares;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'drink_tickets'
+  ) then
+    alter publication supabase_realtime add table public.drink_tickets;
   end if;
 end $$;
 

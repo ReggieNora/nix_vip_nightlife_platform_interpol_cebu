@@ -1,0 +1,482 @@
+import { createNixSupabaseClient, isNixDemoMode } from './client';
+import type { DrinkTicket, DrinkTicketItem, DrinkTicketStatus } from './types';
+
+const IDB_NAME = 'nix_vip_offline_db';
+const IDB_VERSION = 1;
+const IDB_STORE = 'drink_ticket_queue';
+
+export const TICKETS_STORAGE_KEY = 'nix_interpol_live_tickets_v1';
+export const TICKETS_CHANNEL_NAME = 'nix_interpol_tickets_channel_v1';
+export const TICKETS_LOCAL_EVENT = 'nix:live-tickets-updated';
+
+// In-memory fallback if IndexedDB is unavailable (SSR or restricted browsing)
+const memoryQueue = new Map<string, DrinkTicket>();
+let broadcastChannelInstance: BroadcastChannel | null = null;
+
+function isBrowser(): boolean {
+  return typeof window !== 'undefined';
+}
+
+function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `nix-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function getBroadcastChannel(): BroadcastChannel | null {
+  if (!isBrowser() || typeof BroadcastChannel === 'undefined') return null;
+  if (!broadcastChannelInstance) {
+    broadcastChannelInstance = new BroadcastChannel(TICKETS_CHANNEL_NAME);
+  }
+  return broadcastChannelInstance;
+}
+
+function openOfflineDb(): Promise<IDBDatabase | null> {
+  if (!isBrowser() || typeof indexedDB === 'undefined') {
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          const store = db.createObjectStore(IDB_STORE, { keyPath: 'idempotency_key' });
+          store.createIndex('status', 'status', { unique: false });
+          store.createIndex('created_at', 'created_at', { unique: false });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Persist a ticket into IndexedDB keyed by `idempotency_key` for offline retry.
+ */
+export async function enqueueOfflineTicket(ticket: DrinkTicket): Promise<void> {
+  memoryQueue.set(ticket.idempotency_key, ticket);
+  const db = await openOfflineDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(ticket);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Remove a ticket from IndexedDB by `idempotency_key` (cancels pending retry).
+ */
+export async function removeOfflineTicket(idempotencyKey: string): Promise<void> {
+  memoryQueue.delete(idempotencyKey);
+  const db = await openOfflineDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(idempotencyKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Read all queued offline tickets from IndexedDB sorted oldest-first.
+ */
+export async function getPendingOfflineTickets(): Promise<DrinkTicket[]> {
+  const db = await openOfflineDb();
+  if (!db) {
+    return Array.from(memoryQueue.values()).sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).getAll();
+      req.onsuccess = () => {
+        const list = (req.result as DrinkTicket[] | undefined) ?? [];
+        list.sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+        resolve(list);
+      };
+      req.onerror = () => resolve(Array.from(memoryQueue.values()));
+    } catch {
+      resolve(Array.from(memoryQueue.values()));
+    }
+  });
+}
+
+export async function clearOfflineQueue(): Promise<void> {
+  memoryQueue.clear();
+  const db = await openOfflineDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* LOCAL DEMO STORE + BROADCASTCHANNEL SYNC                                   */
+/* -------------------------------------------------------------------------- */
+
+export function readLocalTickets(): DrinkTicket[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(TICKETS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed as DrinkTicket[];
+  } catch {
+    return [];
+  }
+}
+
+export function writeLocalTickets(tickets: DrinkTicket[], broadcast = true): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(TICKETS_STORAGE_KEY, JSON.stringify(tickets));
+  } catch {
+    // Ignore storage quota restrictions
+  }
+  if (broadcast) {
+    broadcastTicketEvent({ type: 'SYNC_ALL', tickets });
+  }
+}
+
+export function upsertLocalTicket(ticket: DrinkTicket, broadcast = true): DrinkTicket[] {
+  const existing = readLocalTickets();
+  const idx = existing.findIndex((t) => t.idempotency_key === ticket.idempotency_key);
+  let next: DrinkTicket[];
+  if (idx >= 0) {
+    next = existing.map((t) =>
+      t.idempotency_key === ticket.idempotency_key ? { ...t, ...ticket } : t
+    );
+  } else {
+    next = [...existing, ticket];
+  }
+  next.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  writeLocalTickets(next, false);
+  if (broadcast) {
+    broadcastTicketEvent({ type: 'UPSERT', ticket });
+  }
+  return next;
+}
+
+export type TicketBroadcastMessage =
+  | { type: 'UPSERT'; ticket: DrinkTicket }
+  | { type: 'SYNC_ALL'; tickets: DrinkTicket[] };
+
+export function broadcastTicketEvent(message: TicketBroadcastMessage): void {
+  if (!isBrowser()) return;
+  try {
+    getBroadcastChannel()?.postMessage(message);
+  } catch {
+    // Ignore closed channel errors
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(TICKETS_LOCAL_EVENT, { detail: message }));
+  } catch {
+    // Ignore dispatch errors
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* SUPABASE HELPER WITH TIMEOUT                                               */
+/* -------------------------------------------------------------------------- */
+
+async function upsertTicketInSupabase(
+  ticket: DrinkTicket,
+  timeoutMs = 5000
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return { ok: false, error: 'Supabase not configured' };
+
+  const payload = {
+    id: ticket.id,
+    venue_id: ticket.venue_id || 'interpol-cebu',
+    idempotency_key: ticket.idempotency_key,
+    table_id: ticket.table_id,
+    staff_name: ticket.staff_name || 'VIP Server',
+    items: ticket.items,
+    status: ticket.status,
+    notes: ticket.notes ?? null,
+    created_at: ticket.created_at,
+    updated_at: new Date().toISOString(),
+  };
+
+  const queryPromise = supabase
+    .from('drink_tickets')
+    .upsert(payload, { onConflict: 'idempotency_key' });
+
+  const timeoutPromise = new Promise<{ error: { message: string } }>((resolve) => {
+    setTimeout(() => resolve({ error: { message: 'Request timed out' } }), timeoutMs);
+  });
+
+  try {
+    const result = await Promise.race([queryPromise, timeoutPromise]);
+    if (result.error) {
+      return { ok: false, error: result.error.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* PUBLIC DEDUPLICATION & STATUS TRANSITION HELPERS                           */
+/* -------------------------------------------------------------------------- */
+
+export interface SubmitTicketInput {
+  table_id: string;
+  items: DrinkTicketItem[];
+  staff_name?: string;
+  notes?: string;
+  venue_id?: string;
+  idempotency_key?: string;
+}
+
+export interface SubmitTicketOptions {
+  simulateOffline?: boolean;
+  timeoutMs?: number;
+}
+
+/**
+ * Attempts immediate Supabase insert (`status: 'sent'`); on network failure,
+ * offline state, or timeout, saves to IndexedDB (`status: 'cached'`) for background retry.
+ */
+export async function submitTicket(
+  input: SubmitTicketInput,
+  options: SubmitTicketOptions = {}
+): Promise<DrinkTicket> {
+  const nowIso = new Date().toISOString();
+  const baseTicket: DrinkTicket = {
+    id: generateUuid(),
+    idempotency_key: input.idempotency_key || generateUuid(),
+    table_id: input.table_id,
+    items: input.items,
+    status: 'pending',
+    created_at: nowIso,
+    updated_at: nowIso,
+    venue_id: input.venue_id || 'interpol-cebu',
+    staff_name: input.staff_name || 'Demo Server',
+    notes: input.notes,
+  };
+
+  const isOffline =
+    Boolean(options.simulateOffline) || (isBrowser() && navigator.onLine === false);
+
+  if (isOffline) {
+    const cachedTicket: DrinkTicket = { ...baseTicket, status: 'cached' };
+    await enqueueOfflineTicket(cachedTicket);
+    upsertLocalTicket(cachedTicket, true);
+    return cachedTicket;
+  }
+
+  // Demo mode online path: transition immediately to 'sent' and broadcast locally
+  if (isNixDemoMode()) {
+    const sentTicket: DrinkTicket = { ...baseTicket, status: 'sent' };
+    await removeOfflineTicket(sentTicket.idempotency_key);
+    upsertLocalTicket(sentTicket, true);
+    return sentTicket;
+  }
+
+  // Live Supabase path with timeout fallback to IndexedDB
+  const attemptTicket: DrinkTicket = { ...baseTicket, status: 'sent' };
+  const result = await upsertTicketInSupabase(attemptTicket, options.timeoutMs ?? 5000);
+
+  if (result.ok) {
+    await removeOfflineTicket(attemptTicket.idempotency_key);
+    upsertLocalTicket(attemptTicket, true);
+    return attemptTicket;
+  }
+
+  const cachedTicket: DrinkTicket = { ...baseTicket, status: 'cached' };
+  await enqueueOfflineTicket(cachedTicket);
+  upsertLocalTicket(cachedTicket, true);
+  return cachedTicket;
+}
+
+/**
+ * Cancels any pending IndexedDB retry and upserts the ticket with
+ * `status: 'fulfilled_manual'` so Bar Display never prepares a duplicate drink.
+ */
+export async function markFulfilledManually(
+  idempotencyKey: string,
+  options: { simulateOffline?: boolean } = {}
+): Promise<DrinkTicket | null> {
+  // 1. Immediately cancel any pending offline retry in IndexedDB
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  const nowIso = new Date().toISOString();
+
+  const updatedTicket: DrinkTicket = existing
+    ? { ...existing, status: 'fulfilled_manual', updated_at: nowIso }
+    : {
+        id: generateUuid(),
+        idempotency_key: idempotencyKey,
+        table_id: 'VIP',
+        items: [],
+        status: 'fulfilled_manual',
+        created_at: nowIso,
+        updated_at: nowIso,
+        venue_id: 'interpol-cebu',
+      };
+
+  // 2. Persist locally & broadcast immediately to Bar Display
+  upsertLocalTicket(updatedTicket, true);
+
+  // 3. Upsert to live Supabase with status 'fulfilled_manual' (or queue tombstone if offline)
+  const isOffline =
+    Boolean(options.simulateOffline) || (isBrowser() && navigator.onLine === false);
+
+  if (!isNixDemoMode()) {
+    if (isOffline) {
+      // Queue as a manual-override tombstone so reconnect sends 'fulfilled_manual', never 'sent'
+      await enqueueOfflineTicket(updatedTicket);
+    } else {
+      const res = await upsertTicketInSupabase(updatedTicket, 5000);
+      if (!res.ok) {
+        await enqueueOfflineTicket(updatedTicket);
+      }
+    }
+  }
+
+  return updatedTicket;
+}
+
+/**
+ * Marks a ticket as poured & dispatched by the bar (`status: 'fulfilled_bar'`).
+ */
+export async function markFulfilledBar(
+  idempotencyKey: string
+): Promise<DrinkTicket | null> {
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  const nowIso = new Date().toISOString();
+
+  const updatedTicket: DrinkTicket = existing
+    ? { ...existing, status: 'fulfilled_bar', updated_at: nowIso }
+    : {
+        id: generateUuid(),
+        idempotency_key: idempotencyKey,
+        table_id: 'VIP',
+        items: [],
+        status: 'fulfilled_bar',
+        created_at: nowIso,
+        updated_at: nowIso,
+        venue_id: 'interpol-cebu',
+      };
+
+  upsertLocalTicket(updatedTicket, true);
+
+  if (!isNixDemoMode()) {
+    await upsertTicketInSupabase(updatedTicket, 5000);
+  }
+
+  return updatedTicket;
+}
+
+/**
+ * Auto-flushes all queued IndexedDB tickets when connectivity returns.
+ * Respects `fulfilled_manual` tombstones so cancelled tickets are never re-sent as 'sent'.
+ */
+export async function flushOfflineQueue(
+  options: { simulateOffline?: boolean } = {}
+): Promise<DrinkTicket[]> {
+  const isOffline =
+    Boolean(options.simulateOffline) || (isBrowser() && navigator.onLine === false);
+  if (isOffline) return [];
+
+  const queued = await getPendingOfflineTickets();
+  if (queued.length === 0) return [];
+
+  const localTickets = readLocalTickets();
+  const flushed: DrinkTicket[] = [];
+
+  for (const ticket of queued) {
+    const localMatch = localTickets.find((t) => t.idempotency_key === ticket.idempotency_key);
+
+    // Deduplication guard: never overwrite manual/bar fulfillment with 'sent'
+    if (
+      localMatch?.status === 'fulfilled_manual' ||
+      localMatch?.status === 'fulfilled_bar' ||
+      ticket.status === 'fulfilled_manual'
+    ) {
+      const targetStatus: DrinkTicketStatus =
+        localMatch?.status === 'fulfilled_bar' ? 'fulfilled_bar' : 'fulfilled_manual';
+      const resolvedTicket: DrinkTicket = {
+        ...(localMatch || ticket),
+        status: targetStatus,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (isNixDemoMode()) {
+        await removeOfflineTicket(ticket.idempotency_key);
+        upsertLocalTicket(resolvedTicket, true);
+        flushed.push(resolvedTicket);
+      } else {
+        const res = await upsertTicketInSupabase(resolvedTicket, 5000);
+        if (res.ok) {
+          await removeOfflineTicket(ticket.idempotency_key);
+          upsertLocalTicket(resolvedTicket, true);
+          flushed.push(resolvedTicket);
+        }
+      }
+      continue;
+    }
+
+    const nextTicket: DrinkTicket = {
+      ...ticket,
+      status: 'sent',
+      updated_at: new Date().toISOString(),
+    };
+
+    if (isNixDemoMode()) {
+      await removeOfflineTicket(ticket.idempotency_key);
+      upsertLocalTicket(nextTicket, true);
+      flushed.push(nextTicket);
+    } else {
+      const res = await upsertTicketInSupabase(nextTicket, 5000);
+      if (res.ok) {
+        await removeOfflineTicket(ticket.idempotency_key);
+        upsertLocalTicket(nextTicket, true);
+        flushed.push(nextTicket);
+      }
+    }
+  }
+
+  return flushed;
+}
