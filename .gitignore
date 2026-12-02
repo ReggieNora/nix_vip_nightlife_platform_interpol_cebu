@@ -1,14 +1,14 @@
 # dependencies
-/node_modules
-/.pnp
+node_modules
+.pnp
 .pnp.*
 
-# next.js
-/.next/
-/out/
-
-# production
-/build
+# next.js & turborepo
+.next
+out
+.turbo
+build
+dist
 
 # misc
 .DS_Store

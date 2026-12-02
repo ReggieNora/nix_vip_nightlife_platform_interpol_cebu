@@ -1,30 +1,23 @@
 {
-  "name": "nix-interpol-cebu",
+  "name": "nix-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "Nix VIP Nightlife Booking & Door Operations Platform — Interpol Cebu",
+  "packageManager": "npm@10.9.0",
+  "description": "Nix VIP Nightlife Monorepo — Guest Web, Staff BYOD POS & Bar Dispatch (Interpol Cebu)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.49.4",
-    "html5-qrcode": "^2.3.8",
-    "input-switch-polyfill": "^1.0.2",
-    "next": "^15.3.2",
-    "qrcode.react": "^4.2.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "dev:guest": "turbo dev --filter=@nix/guest-web",
+    "dev:staff": "turbo dev --filter=@nix/staff-pos",
+    "dev:bar": "turbo dev --filter=@nix/bar-display"
   },
   "devDependencies": {
-    "@types/node": "^22.14.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "autoprefixer": "^10.4.21",
-    "postcss": "^8.5.3",
-    "tailwindcss": "^3.4.17",
+    "turbo": "^2.5.0",
     "typescript": "^5.8.2"
   }
 }

@@ -1,0 +1,31 @@
+{
+  "name": "@nix/guest-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nix VIP Guest Booking Web App — Interpol Cebu",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@nix/database": "*",
+    "@nix/ui": "*",
+    "@supabase/supabase-js": "^2.49.4",
+    "html5-qrcode": "^2.3.8",
+    "next": "^15.3.2",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2"
+  }
+}

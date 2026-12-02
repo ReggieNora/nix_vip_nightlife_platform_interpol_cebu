@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import { NIX_FONTS, NIX_TAILWIND_COLORS } from '@nix/ui';
 
 const config: Config = {
   darkMode: 'class',
@@ -10,15 +11,11 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: [...NIX_FONTS.sans],
+        display: [...NIX_FONTS.display],
       },
       colors: {
-        midnight: '#07040F',
-        plum: '#110A22',
-        velvet: '#190F33',
-        violetGlow: '#8B5CF6',
-        electric: '#A855F7',
+        ...NIX_TAILWIND_COLORS,
       },
     },
   },
