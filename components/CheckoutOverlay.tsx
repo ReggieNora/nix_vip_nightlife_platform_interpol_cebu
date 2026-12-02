@@ -1,0 +1,421 @@
+'use client';
+
+import { useEffect, useId, useMemo, useState } from 'react';
+import { BOTTLE_CATALOG, formatPHP } from '@/lib/mock-data';
+import { calculateCheckoutAmounts } from '@/lib/paymongo';
+import type { FloorplanTable, PreorderedBottle } from '@/lib/types';
+
+export interface CheckoutFormPayload {
+  guestName: string;
+  guestPhone: string;
+  guestCount: number;
+  includeConvenienceFee: boolean;
+  preorderedBottles: PreorderedBottle[];
+  deposit: number;
+  convenienceFee: number;
+  totalPhp: number;
+}
+
+interface CheckoutOverlayProps {
+  open: boolean;
+  table: FloorplanTable | null;
+  dateLabel: string;
+  doorsOpen: string;
+  heldUntil: string | null;
+  submitting: boolean;
+  onBack: () => void;
+  onExpired: () => void;
+  onSubmitCheckout: (payload: CheckoutFormPayload) => void;
+}
+
+export function CheckoutOverlay({
+  open,
+  table,
+  dateLabel,
+  doorsOpen,
+  heldUntil,
+  submitting,
+  onBack,
+  onExpired,
+  onSubmitCheckout,
+}: CheckoutOverlayProps) {
+  const nameId = useId();
+  const phoneId = useId();
+  const countId = useId();
+  const feeSwitchId = useId();
+
+  const [guestName, setGuestName] = useState('Miguel Santos');
+  const [guestPhone, setGuestPhone] = useState('917 842 9104');
+  const [guestCount, setGuestCount] = useState(6);
+  const [includeConvenienceFee, setIncludeConvenienceFee] = useState(true);
+  const [bottleQty, setBottleQty] = useState<Record<string, number>>({});
+  const [secondsLeft, setSecondsLeft] = useState(599);
+  const [validationError, setValidationError] = useState('');
+
+  const [supportsNativeSwitch, setSupportsNativeSwitch] = useState(false);
+
+  // Feature-detect native <input type="checkbox" switch> support for graceful CSS fallback
+  useEffect(() => {
+    if (
+      typeof HTMLInputElement !== 'undefined' &&
+      'switch' in HTMLInputElement.prototype
+    ) {
+      setSupportsNativeSwitch(true);
+    }
+  }, []);
+
+  // Sync 10-minute hold countdown to heldUntil from /api/tables/hold
+  useEffect(() => {
+    if (!open) return;
+
+    const computeRemaining = () => {
+      if (!heldUntil) return 599;
+      const diff = Math.floor((new Date(heldUntil).getTime() - Date.now()) / 1000);
+      return Math.max(0, diff);
+    };
+
+    setSecondsLeft(computeRemaining());
+
+    const timer = setInterval(() => {
+      const next = computeRemaining();
+      setSecondsLeft(next);
+      if (next <= 0) {
+        clearInterval(timer);
+        onExpired();
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [open, heldUntil, onExpired]);
+
+  // Reset bottle selection when opening checkout for a new table
+  useEffect(() => {
+    if (open) {
+      setBottleQty({});
+      setValidationError('');
+    }
+  }, [open, table?.id]);
+
+  const totalBottlesAdded = useMemo(
+    () => Object.values(bottleQty).reduce((sum, q) => sum + q, 0),
+    [bottleQty]
+  );
+
+  if (!open || !table) return null;
+
+  const { deposit, convenienceFee, totalPhp } = calculateCheckoutAmounts(
+    table.deposit,
+    includeConvenienceFee
+  );
+
+  const minutesText = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const secondsText = String(secondsLeft % 60).padStart(2, '0');
+
+  const adjustBottle = (id: string, delta: number) => {
+    setBottleQty((prev) => ({
+      ...prev,
+      [id]: Math.max(0, (prev[id] ?? 0) + delta),
+    }));
+  };
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmedName = guestName.trim();
+    if (!trimmedName) {
+      setValidationError('Enter your full name for the VIP door list.');
+      document.getElementById(nameId)?.focus();
+      return;
+    }
+
+    setValidationError('');
+    const preorderedBottles: PreorderedBottle[] = BOTTLE_CATALOG.filter(
+      (b) => (bottleQty[b.id] ?? 0) > 0
+    ).map((b) => ({
+      ...b,
+      qty: bottleQty[b.id] ?? 0,
+    }));
+
+    onSubmitCheckout({
+      guestName: trimmedName,
+      guestPhone: guestPhone.trim() || '917 842 9104',
+      guestCount,
+      includeConvenienceFee,
+      preorderedBottles,
+      deposit,
+      convenienceFee,
+      totalPhp,
+    });
+  };
+
+  return (
+    <div className="absolute inset-0 z-40 bg-midnight flex flex-col overflow-hidden">
+      {/* Checkout Header (shrink-0) */}
+      <div className="shrink-0 px-4 py-3 border-b border-purple-500/20 bg-plum/90 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-xs font-semibold text-purple-300 hover:text-white flex items-center gap-1"
+        >
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          <span>Floorplan</span>
+        </button>
+
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[11px] font-semibold tabular-nums">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+          <span>
+            Hold <strong>{`${minutesText}:${secondsText}`}</strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Semantic Form wrapping scrollable body + pinned GCash CTA */}
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
+        <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
+          {/* Selected Booth Card */}
+          <div className="rounded-2xl bg-gradient-to-r from-plum to-velvet border border-purple-400/35 p-3.5 flex items-center justify-between">
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-purple-300 font-semibold">
+                {dateLabel} • {doorsOpen}
+              </span>
+              <h2 className="font-display font-extrabold text-lg text-white">{table.name}</h2>
+              <p className="text-[11px] text-purple-200/75">
+                Min. Spend {formatPHP(table.minSpend)} • Up to {table.capacity} Guests
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="text-[10px] text-purple-300/70 block">Deposit</span>
+              <span className="font-display font-extrabold text-lg text-purple-200 tabular-nums">
+                {formatPHP(table.deposit)}
+              </span>
+            </div>
+          </div>
+
+          {/* Zero-Login Fields */}
+          <div className="space-y-2.5">
+            <div>
+              <label htmlFor={nameId} className="block text-[11px] font-medium text-purple-200 mb-1">
+                Full Name (Door VIP List) <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id={nameId}
+                name="guestName"
+                type="text"
+                required
+                autoComplete="name"
+                enterKeyHint="next"
+                value={guestName}
+                aria-invalid={validationError ? 'true' : undefined}
+                aria-describedby={validationError ? 'checkout-name-error' : undefined}
+                onChange={(e) => {
+                  setGuestName(e.target.value);
+                  if (validationError && e.target.value.trim()) setValidationError('');
+                }}
+                placeholder="Your full name"
+                className="nix-input w-full px-3.5 py-2.5 rounded-xl bg-plum border border-purple-500/25 text-sm text-white placeholder-purple-400/40 focus:outline-none focus:border-purple-400"
+              />
+              {validationError && (
+                <p
+                  id="checkout-name-error"
+                  role="alert"
+                  className="mt-1 text-[11px] text-rose-300 font-medium"
+                >
+                  {validationError}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label
+                  htmlFor={phoneId}
+                  className="block text-[11px] font-medium text-purple-200 mb-1"
+                >
+                  Mobile Number (SMS QR)
+                </label>
+                <div className="flex rounded-xl bg-plum border border-purple-500/25 focus-within:border-purple-400 overflow-hidden">
+                  <span className="px-2.5 py-2.5 text-xs text-purple-300 bg-purple-500/10 border-r border-purple-500/20 font-semibold">
+                    +63
+                  </span>
+                  <input
+                    id={phoneId}
+                    name="guestPhone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    enterKeyHint="done"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    placeholder="917 555 0192"
+                    className="nix-input w-full px-2.5 py-2.5 bg-transparent text-sm text-white focus:outline-none tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={countId}
+                  className="block text-[11px] font-medium text-purple-200 mb-1"
+                >
+                  Guests
+                </label>
+                <select
+                  id={countId}
+                  name="guestCount"
+                  value={guestCount}
+                  onChange={(e) => setGuestCount(Number(e.target.value))}
+                  className="w-full px-2.5 py-2.5 rounded-xl bg-plum border border-purple-500/25 text-sm text-white focus:outline-none focus:border-purple-400 tabular-nums"
+                >
+                  <option value={4}>4 Pax</option>
+                  <option value={6}>6 Pax</option>
+                  <option value={8}>8 Pax</option>
+                  <option value={10}>10 Pax</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Native <details> Collapsible Pre-Order Bottle Menu */}
+          <details className="bottle-accordion rounded-2xl border border-purple-500/25 bg-plum/70 overflow-hidden">
+            <summary className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-purple-500/10 transition-colors select-none">
+              <div>
+                <span className="text-xs font-bold text-white block">
+                  Pre-Order Bottles (Arrival Ready)
+                </span>
+                <span className="text-[10px] text-purple-300/75">
+                  Counts toward your consumable minimum
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {totalBottlesAdded > 0 && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/30 text-purple-200 font-bold">
+                    {totalBottlesAdded} added
+                  </span>
+                )}
+                <svg
+                  className="bottle-chevron w-4 h-4 text-purple-300 transition-transform duration-200"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </summary>
+
+            <div className="px-3.5 pb-3 pt-1 border-t border-purple-500/15 space-y-2">
+              {BOTTLE_CATALOG.map((b) => {
+                const qty = bottleQty[b.id] ?? 0;
+                return (
+                  <div key={b.id} className="flex items-center justify-between py-1">
+                    <div>
+                      <p className="text-xs font-semibold text-white">{b.name}</p>
+                      <p className="text-[11px] text-purple-300 tabular-nums">
+                        {formatPHP(b.price)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label={`Remove ${b.name}`}
+                        onClick={() => adjustBottle(b.id, -1)}
+                        className="w-6 h-6 rounded-lg bg-midnight border border-purple-500/30 text-white text-xs font-bold flex items-center justify-center"
+                      >
+                        -
+                      </button>
+                      <span className="text-xs font-bold text-white w-4 text-center tabular-nums">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Add ${b.name}`}
+                        onClick={() => adjustBottle(b.id, 1)}
+                        className="w-6 h-6 rounded-lg bg-purple-600/30 border border-purple-400/40 text-purple-200 text-xs font-bold flex items-center justify-center"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+
+          {/* 2.5% Guest Convenience Fee Toggle & Breakdown */}
+          <div className="rounded-2xl bg-plum border border-purple-500/25 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={feeSwitchId} className="cursor-pointer">
+                <span className="text-xs font-semibold text-white block">
+                  2.5% Guest Convenience Fee
+                </span>
+                <span className="block text-[10px] text-purple-300/70">
+                  Club retains 100% of table deposit
+                </span>
+              </label>
+
+              <input
+                id={feeSwitchId}
+                name="includeConvenienceFee"
+                type="checkbox"
+                role={supportsNativeSwitch ? undefined : 'switch'}
+                checked={includeConvenienceFee}
+                onChange={(e) => setIncludeConvenienceFee(e.target.checked)}
+                className={`nix-switch shrink-0 ${
+                  supportsNativeSwitch ? 'nix-switch-native' : 'nix-switch-fallback'
+                }`}
+                {...({ switch: '' } as Record<string, string>)}
+              />
+            </div>
+
+            <div className="pt-2 border-t border-purple-500/15 space-y-1 text-xs tabular-nums">
+              <div className="flex justify-between text-purple-200/75">
+                <span>Table Lock Deposit</span>
+                <span>{formatPHP(deposit, 2)}</span>
+              </div>
+              {includeConvenienceFee && (
+                <div className="flex justify-between text-purple-200/75">
+                  <span>Booking &amp; GCash Fee (2.5%)</span>
+                  <span>{formatPHP(convenienceFee, 2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-sm font-bold text-white pt-1 border-t border-purple-500/15">
+                <span>Due Now via GCash</span>
+                <span className="text-purple-300">{formatPHP(totalPhp, 2)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Pinned GCash CTA Footer (shrink-0) */}
+        <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3.5 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.99] disabled:opacity-60 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#007DFE]/30 transition-all"
+          >
+            <span className="w-5 h-5 rounded-full bg-white text-[#007DFE] font-extrabold text-xs flex items-center justify-center">
+              G
+            </span>
+            <span>
+              {submitting ? 'Connecting to PayMongo...' : `Pay ${formatPHP(totalPhp)} with GCash`}
+            </span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
