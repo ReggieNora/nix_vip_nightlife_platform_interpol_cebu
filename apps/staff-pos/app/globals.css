@@ -120,6 +120,42 @@ body {
   animation: readyCardAmbient 2.2s ease-in-out infinite;
 }
 
+/* Native <dialog> detail modal rules (never set display unconditionally) */
+dialog.nix-detail-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: min(410px, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.nix-detail-dialog[open] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+@media (min-width: 640px) {
+  dialog.nix-detail-dialog[open] {
+    align-items: center;
+  }
+}
+
+dialog.nix-detail-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.nix-detail-dialog::backdrop {
+  background: rgba(4, 2, 10, 0.8);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 button:focus-visible,
 input:focus-visible {
   outline: 2px solid rgba(192, 132, 252, 0.85);

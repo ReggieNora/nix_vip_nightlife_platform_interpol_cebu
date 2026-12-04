@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatPhpCurrency,
+  INTERPOL_VIP_TABLES,
   useLiveTickets,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { TicketDetailModal } from './TicketDetailModal';
 
 const DEMO_SEED_TICKETS: DrinkTicket[] = [
   {
@@ -116,10 +118,12 @@ export function BarDispatchKiosk() {
     tickets,
     isOnline,
     demoMode,
+    demoZeroBaseSpend,
     hydrated,
     submit,
     markReady,
     fulfillManually,
+    resetDemoSession,
   } = useLiveTickets({
     venueId: INTERPOL_CEBU_BRAND.venueId,
     seedDemoTickets: DEMO_SEED_TICKETS,
@@ -128,6 +132,8 @@ export function BarDispatchKiosk() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [testFlashActive, setTestFlashActive] = useState(false);
   const [acknowledgedKeys, setAcknowledgedKeys] = useState<Record<string, true>>({});
+  const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
+  const [resetToast, setResetToast] = useState('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   // Tracks tickets in manual override alert state: idempotency_key -> dismiss timestamp (ms)
   const [manualFlashUntil, setManualFlashUntil] = useState<Record<string, number>>({});
@@ -328,8 +334,57 @@ export function BarDispatchKiosk() {
     await fulfillManually(firstActiveSent.idempotency_key);
   }, [acknowledgeTicket, fulfillManually, visibleQueue]);
 
+  const handleResetDemo = useCallback(async () => {
+    await resetDemoSession();
+    setAcknowledgedKeys({});
+    setManualFlashUntil({});
+    setDismissedManualKeys({});
+    setSelectedTicketKey(null);
+    setTestFlashActive(false);
+    seenSentKeysRef.current.clear();
+    seenManualKeysRef.current.clear();
+    setResetToast('Demo VIP Patrons Reset');
+    setTimeout(() => setResetToast(''), 2600);
+  }, [resetDemoSession]);
+
+  const selectedDetailTicket = useMemo(
+    () =>
+      selectedTicketKey
+        ? tickets.find((t) => t.idempotency_key === selectedTicketKey) || null
+        : null,
+    [selectedTicketKey, tickets]
+  );
+
+  const selectedDetailTableStats = useMemo(() => {
+    if (!selectedDetailTicket) return { spent: 0, minSpend: 15000 };
+    const tableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === selectedDetailTicket.table_id);
+    const ticketSpend = tickets
+      .filter((t) => t.table_id === selectedDetailTicket.table_id)
+      .reduce(
+        (sum, t) => sum + t.items.reduce((s, i) => s + i.qty * i.unit_price_php, 0),
+        0
+      );
+    const baseSpend = demoZeroBaseSpend ? 0 : (tableMeta?.baseSpendPhp ?? 0);
+    return {
+      spent: baseSpend + ticketSpend,
+      minSpend: tableMeta?.minSpendPhp ?? 15000,
+    };
+  }, [demoZeroBaseSpend, selectedDetailTicket, tickets]);
+
   return (
     <main className="relative h-[100dvh] w-full bg-midnight text-purple-50 flex flex-col overflow-hidden select-none">
+      {/* Subtle Reset Toast */}
+      {resetToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 inset-x-0 z-50 flex justify-center pointer-events-none"
+        >
+          <span className="px-4 py-2 rounded-full bg-emerald-950/95 border border-emerald-400/50 text-emerald-200 text-xs font-bold shadow-xl">
+            {resetToast}
+          </span>
+        </div>
+      )}
       {/* Continuous Borderless Purple/Cyan Peripheral Edge Vignette & Ambient Radial Wash */}
       {isPeripheralFlashActive && (
         <div
@@ -434,6 +489,14 @@ export function BarDispatchKiosk() {
             </>
           )}
 
+          <button
+            type="button"
+            onClick={() => void handleResetDemo()}
+            className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-purple-500/25 text-xs font-bold text-purple-200 transition-all"
+          >
+            Reset Demo
+          </button>
+
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold ${
               isOnline
@@ -507,12 +570,13 @@ export function BarDispatchKiosk() {
                   key={ticket.idempotency_key}
                   onClick={() => {
                     if (isUnacknowledged) acknowledgeTicket(ticket.idempotency_key);
+                    setSelectedTicketKey(ticket.idempotency_key);
                   }}
-                  className={`relative rounded-3xl p-5 flex flex-col justify-between gap-4 transition-all ${
+                  className={`relative rounded-3xl p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all hover:brightness-105 active:scale-[0.995] ${
                     isManualAlert
                       ? 'bg-zinc-900/90 manual-override-flash'
                       : isUnacknowledged
-                        ? 'bg-plum/95 incoming-card-glow cursor-pointer'
+                        ? 'bg-plum/95 incoming-card-glow'
                         : isUrgent
                           ? 'bg-plum/95 shadow-[0_0_32px_rgba(244,63,94,0.24),inset_0_0_24px_rgba(244,63,94,0.14)]'
                           : isWarning
@@ -680,9 +744,11 @@ export function BarDispatchKiosk() {
             <span className="text-purple-300/55">None yet tonight</span>
           ) : (
             recentCleared.map((t) => (
-              <span
+              <button
                 key={t.idempotency_key}
-                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                type="button"
+                onClick={() => setSelectedTicketKey(t.idempotency_key)}
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer hover:brightness-125 active:scale-95 transition-all ${
                   isManualOverrideStatus(t.status)
                     ? 'bg-amber-500/15 text-amber-200'
                     : t.status === 'delivered'
@@ -696,7 +762,7 @@ export function BarDispatchKiosk() {
                   : t.status === 'delivered'
                     ? 'Delivered'
                     : 'Ready'}
-              </span>
+              </button>
             ))
           )}
         </div>
@@ -704,6 +770,22 @@ export function BarDispatchKiosk() {
           {INTERPOL_CEBU_BRAND.venueId} • :3002
         </span>
       </footer>
+
+      {/* Expanded Ticket Detail Modal */}
+      <TicketDetailModal
+        ticket={selectedDetailTicket}
+        tableSpentPhp={selectedDetailTableStats.spent}
+        tableMinSpendPhp={selectedDetailTableStats.minSpend}
+        isUnacknowledged={Boolean(
+          selectedDetailTicket &&
+            selectedDetailTicket.status === 'sent' &&
+            !acknowledgedKeys[selectedDetailTicket.idempotency_key]
+        )}
+        nowMs={nowMs}
+        onClose={() => setSelectedTicketKey(null)}
+        onAcknowledge={acknowledgeTicket}
+        onMarkReady={(key) => void handleMarkReady(key)}
+      />
     </main>
   );
 }

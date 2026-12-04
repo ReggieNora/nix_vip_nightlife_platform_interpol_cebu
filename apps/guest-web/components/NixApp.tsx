@@ -325,6 +325,14 @@ export function NixApp() {
           onSelectDate={handleSelectDate}
           onTriggerStaffPin={() => setShowStaffPin(true)}
           onExitStaff={() => setAppMode('guest')}
+          onResetDemo={() => {
+            void store.resetDemoState().then(() => {
+              setSelectedTableId(null);
+              setShowVipPass(false);
+              setShowCheckout(false);
+              showToast('Demo VIP Patrons Reset', 'success');
+            });
+          }}
         />
 
         {/* 2. GUEST VIEW: ZERO-SCROLL FLOORPLAN + SLIDE-UP DRAWERS */}

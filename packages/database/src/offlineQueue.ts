@@ -6,6 +6,7 @@ const IDB_VERSION = 1;
 const IDB_STORE = 'drink_ticket_queue';
 
 export const TICKETS_STORAGE_KEY = 'nix_interpol_live_tickets_v1';
+export const DEMO_ZERO_SPEND_KEY = 'nix_interpol_demo_zero_spend_v1';
 export const TICKETS_CHANNEL_NAME = 'nix_interpol_tickets_channel_v1';
 export const TICKETS_LOCAL_EVENT = 'nix:live-tickets-updated';
 
@@ -192,7 +193,55 @@ export function upsertLocalTicket(ticket: DrinkTicket, broadcast = true): DrinkT
 
 export type TicketBroadcastMessage =
   | { type: 'UPSERT'; ticket: DrinkTicket }
-  | { type: 'SYNC_ALL'; tickets: DrinkTicket[] };
+  | { type: 'SYNC_ALL'; tickets: DrinkTicket[] }
+  | { type: 'RESET_DEMO' };
+
+export function readDemoZeroSpendFlag(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    return window.localStorage.getItem(DEMO_ZERO_SPEND_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeDemoZeroSpendFlag(enabled: boolean): void {
+  if (!isBrowser()) return;
+  try {
+    if (enabled) {
+      window.localStorage.setItem(DEMO_ZERO_SPEND_KEY, 'true');
+    } else {
+      window.localStorage.removeItem(DEMO_ZERO_SPEND_KEY);
+    }
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+/**
+ * Resets all VIP demo patron spend balances to ₱0, clears local IndexedDB queue
+ * and cached tickets, broadcasts across tabs, and optionally clears active test
+ * tickets in Supabase `public.drink_tickets` when live.
+ */
+export async function resetDemoPatronsAndTickets(
+  venueId = 'interpol-cebu'
+): Promise<void> {
+  await clearOfflineQueue();
+  writeDemoZeroSpendFlag(true);
+  writeLocalTickets([], false);
+  broadcastTicketEvent({ type: 'RESET_DEMO' });
+
+  if (!isNixDemoMode()) {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('drink_tickets').delete().eq('venue_id', venueId);
+      } catch {
+        // Ignore RLS or offline delete errors during demo reset
+      }
+    }
+  }
+}
 
 export function broadcastTicketEvent(message: TicketBroadcastMessage): void {
   if (!isBrowser()) return;
@@ -389,7 +438,7 @@ export async function markTicketReady(
   const nowIso = new Date().toISOString();
 
   const updatedTicket: DrinkTicket = existing
-    ? { ...existing, status: 'ready', updated_at: nowIso }
+    ? { ...existing, status: 'ready', ready_at: nowIso, updated_at: nowIso }
     : {
         id: generateUuid(),
         idempotency_key: idempotencyKey,
@@ -397,6 +446,7 @@ export async function markTicketReady(
         items: [],
         status: 'ready',
         created_at: nowIso,
+        ready_at: nowIso,
         updated_at: nowIso,
         venue_id: 'interpol-cebu',
       };
@@ -433,7 +483,13 @@ export async function markTicketDelivered(
   const nowIso = new Date().toISOString();
 
   const updatedTicket: DrinkTicket = existing
-    ? { ...existing, status: 'delivered', updated_at: nowIso }
+    ? {
+        ...existing,
+        status: 'delivered',
+        ready_at: existing.ready_at || existing.updated_at || nowIso,
+        delivered_at: nowIso,
+        updated_at: nowIso,
+      }
     : {
         id: generateUuid(),
         idempotency_key: idempotencyKey,
@@ -441,6 +497,8 @@ export async function markTicketDelivered(
         items: [],
         status: 'delivered',
         created_at: nowIso,
+        ready_at: nowIso,
+        delivered_at: nowIso,
         updated_at: nowIso,
         venue_id: 'interpol-cebu',
       };

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { resetDemoPatronsAndTickets } from '@nix/database';
 import { getVenueId, isDemoMode } from './env';
 import {
   createSeedTablesByNight,
@@ -517,6 +518,22 @@ export function useNixStore(selectedDate: string) {
     [bookings, updateLocalTable]
   );
 
+  const resetDemoState = useCallback(async () => {
+    const freshTables = createSeedTablesByNight(venueId);
+    const freshPromoters = SEED_PROMOTERS.map((p) => ({ ...p }));
+    setTablesByNight(freshTables);
+    setBookings([]);
+    setLastBookingPassCode(null);
+    setPromoters(freshPromoters);
+    saveDemoState({
+      tablesByNight: freshTables,
+      bookings: [],
+      lastBookingPassCode: null,
+      promoters: freshPromoters,
+    });
+    await resetDemoPatronsAndTickets(venueId);
+  }, [venueId]);
+
   return {
     venueId,
     demoMode,
@@ -533,5 +550,6 @@ export function useNixStore(selectedDate: string) {
     cycleStaffTableStatus,
     triggerFomoHold,
     markBookingCheckedIn,
+    resetDemoState,
   };
 }

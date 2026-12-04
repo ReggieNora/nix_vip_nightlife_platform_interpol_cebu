@@ -53,6 +53,8 @@ export interface DrinkTicket {
   status: DrinkTicketStatus;
   created_at: string;
   updated_at?: string;
+  ready_at?: string | null;
+  delivered_at?: string | null;
   venue_id?: string;
   staff_name?: string;
   notes?: string;

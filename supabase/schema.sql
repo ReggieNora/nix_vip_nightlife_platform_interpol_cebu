@@ -165,6 +165,8 @@ create table if not exists public.drink_tickets (
   status text not null default 'pending'
     check (status in ('pending', 'cached', 'sent', 'ready', 'poured', 'completed', 'delivered', 'fulfilled_manual', 'fulfilled_bar', 'manual_override')),
   notes text,
+  ready_at timestamptz,
+  delivered_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -357,6 +359,9 @@ create policy "Staff upsert drink_tickets" on public.drink_tickets for insert wi
 
 drop policy if exists "Staff update drink_tickets" on public.drink_tickets;
 create policy "Staff update drink_tickets" on public.drink_tickets for update using (true);
+
+drop policy if exists "Staff delete drink_tickets" on public.drink_tickets;
+create policy "Staff delete drink_tickets" on public.drink_tickets for delete using (true);
 
 -- Enable Supabase Realtime on live tables
 do $$

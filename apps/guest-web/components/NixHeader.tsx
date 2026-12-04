@@ -10,6 +10,7 @@ interface NixHeaderProps {
   onSelectDate: (dateId: string) => void;
   onTriggerStaffPin: () => void;
   onExitStaff: () => void;
+  onResetDemo?: () => void;
 }
 
 export function NixHeader({
@@ -18,6 +19,7 @@ export function NixHeader({
   onSelectDate,
   onTriggerStaffPin,
   onExitStaff,
+  onResetDemo,
 }: NixHeaderProps) {
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapTimeRef = useRef<number>(0);
@@ -105,9 +107,18 @@ export function NixHeader({
           )}
         </button>
 
-        {/* Staff Exit Button (Only visible when inside Staff Terminal) */}
+        {/* Staff Controls (Only visible when inside Staff Terminal) */}
         {appMode === 'staff' && (
-          <div className="absolute right-0">
+          <div className="absolute right-0 flex items-center gap-1.5">
+            {onResetDemo && (
+              <button
+                type="button"
+                onClick={onResetDemo}
+                className="px-2 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-purple-500/25 text-[10px] font-bold text-purple-200 transition-all"
+              >
+                Reset Demo
+              </button>
+            )}
             <button
               type="button"
               onClick={onExitStaff}

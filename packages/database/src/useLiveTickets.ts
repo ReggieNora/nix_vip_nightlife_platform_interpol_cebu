@@ -4,13 +4,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createNixSupabaseClient, isNixDemoMode } from './client';
 import {
   clearOfflineQueue,
+  DEMO_ZERO_SPEND_KEY,
   flushOfflineQueue,
   getPendingOfflineTickets,
   markFulfilledBar,
   markFulfilledManually,
   markTicketDelivered,
   markTicketReady,
+  readDemoZeroSpendFlag,
   readLocalTickets,
+  resetDemoPatronsAndTickets,
   submitTicket,
   TICKETS_CHANNEL_NAME,
   TICKETS_LOCAL_EVENT,
@@ -51,7 +54,12 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
     ) {
       continue;
     }
-    byKey.set(t.idempotency_key, t);
+    byKey.set(t.idempotency_key, {
+      ...existing,
+      ...t,
+      ready_at: t.ready_at ?? existing?.ready_at ?? null,
+      delivered_at: t.delivered_at ?? existing?.delivered_at ?? null,
+    });
   }
   return sortTicketsOldestFirst(Array.from(byKey.values()));
 }
@@ -65,6 +73,8 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
     status: row.status as DrinkTicket['status'],
     created_at: String(row.created_at),
     updated_at: row.updated_at ? String(row.updated_at) : undefined,
+    ready_at: row.ready_at ? String(row.ready_at) : null,
+    delivered_at: row.delivered_at ? String(row.delivered_at) : null,
     venue_id: row.venue_id ? String(row.venue_id) : 'interpol-cebu',
     staff_name: row.staff_name ? String(row.staff_name) : 'VIP Server',
     notes: row.notes ? String(row.notes) : undefined,
@@ -86,6 +96,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [isOnline, setIsOnline] = useState(true);
   const [simulateOffline, setSimulateOffline] = useState(false);
+  const [demoZeroBaseSpend, setDemoZeroBaseSpend] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
   const simulateOfflineRef = useRef(simulateOffline);
@@ -114,10 +125,14 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     let cancelled = false;
 
     const hydrate = async () => {
+      const zeroSpend = readDemoZeroSpendFlag();
+      setDemoZeroBaseSpend(zeroSpend);
+
+      const hasStoredKey = window.localStorage.getItem(TICKETS_STORAGE_KEY) !== null;
       let local = readLocalTickets();
       const queued = await getPendingOfflineTickets();
 
-      if (demoMode && local.length === 0 && options.seedDemoTickets?.length) {
+      if (demoMode && !hasStoredKey && !zeroSpend && options.seedDemoTickets?.length) {
         local = sortTicketsOldestFirst(options.seedDemoTickets);
         writeLocalTickets(local, false);
       }
@@ -167,6 +182,10 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
         setTickets((prev) => mergeTicketLists(prev, [msg.ticket]));
       } else if (msg.type === 'SYNC_ALL') {
         setTickets(sortTicketsOldestFirst(msg.tickets));
+      } else if (msg.type === 'RESET_DEMO') {
+        setTickets([]);
+        setPendingOfflineCount(0);
+        setDemoZeroBaseSpend(true);
       }
       void refreshPendingCount();
     };
@@ -177,6 +196,10 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     };
 
     const handleStorage = (event: StorageEvent) => {
+      if (event.key === DEMO_ZERO_SPEND_KEY) {
+        setDemoZeroBaseSpend(readDemoZeroSpendFlag());
+        return;
+      }
       if (event.key !== TICKETS_STORAGE_KEY) return;
       setTickets(sortTicketsOldestFirst(readLocalTickets()));
       void refreshPendingCount();
@@ -369,12 +392,20 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     setPendingOfflineCount(0);
   }, []);
 
+  const resetDemoSession = useCallback(async () => {
+    await resetDemoPatronsAndTickets(venueId);
+    setTickets([]);
+    setPendingOfflineCount(0);
+    setDemoZeroBaseSpend(true);
+  }, [venueId]);
+
   return {
     tickets,
     pendingOfflineCount,
     isOnline: isOnline && !simulateOffline,
     browserOnline: isOnline,
     demoMode,
+    demoZeroBaseSpend,
     hydrated,
     simulateOffline,
     setSimulateOffline,
@@ -385,5 +416,6 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     fulfillBar,
     flushQueue: syncFlush,
     resetDemoQueue,
+    resetDemoSession,
   };
 }

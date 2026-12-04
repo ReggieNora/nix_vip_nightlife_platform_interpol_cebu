@@ -114,6 +114,36 @@ body {
   animation: peripheralAmbientWash 1.4s ease-in-out infinite;
 }
 
+/* Native <dialog> detail modal rules (never set display unconditionally) */
+dialog.nix-detail-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: min(560px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2.5rem);
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.nix-detail-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.nix-detail-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.nix-detail-dialog::backdrop {
+  background: rgba(4, 2, 10, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 button:focus-visible {
   outline: 2px solid rgba(192, 132, 252, 0.9);
   outline-offset: 2px;

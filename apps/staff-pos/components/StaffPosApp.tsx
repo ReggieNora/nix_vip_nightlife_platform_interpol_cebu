@@ -13,6 +13,7 @@ import {
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { StaffPinGate } from './StaffPinGate';
+import { TicketDetailModal } from './TicketDetailModal';
 
 type StaffNavTab = 'order' | 'tickets' | 'promoters';
 
@@ -148,6 +149,8 @@ export function StaffPosApp() {
   // Full-screen emerald pickup alert queue (idempotency keys ready for THIS server)
   const [pickupAlertQueue, setPickupAlertQueue] = useState<string[]>([]);
   const [confirmingPickup, setConfirmingPickup] = useState(false);
+  const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
+  const [resettingDemo, setResettingDemo] = useState(false);
 
   // Promoter link generator state
   const [selectedRef, setSelectedRef] = useState('marco');
@@ -166,6 +169,7 @@ export function StaffPosApp() {
     pendingOfflineCount,
     isOnline,
     demoMode,
+    demoZeroBaseSpend,
     hydrated,
     simulateOffline,
     setSimulateOffline,
@@ -174,6 +178,7 @@ export function StaffPosApp() {
     markReady,
     markDelivered,
     flushQueue,
+    resetDemoSession,
   } = useLiveTickets({ venueId: INTERPOL_CEBU_BRAND.venueId });
 
   const showToast = useCallback(
@@ -294,17 +299,53 @@ export function StaffPosApp() {
     }
   };
 
-  // Compute live table spend including submitted tickets
+  // Compute live table spend including submitted tickets (respects Reset Demo -> ₱0)
   const tablesWithLiveSpend = useMemo(() => {
     return INTERPOL_VIP_TABLES.map((table) => {
       const ticketSpend = tickets
         .filter((t) => t.table_id === table.code)
         .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
-      const currentSpendPhp = table.baseSpendPhp + ticketSpend;
+      const baseSpend = demoZeroBaseSpend ? 0 : table.baseSpendPhp;
+      const currentSpendPhp = baseSpend + ticketSpend;
       const pct = Math.min(100, Math.round((currentSpendPhp / table.minSpendPhp) * 100));
       return { ...table, currentSpendPhp, pct };
     });
-  }, [tickets]);
+  }, [demoZeroBaseSpend, tickets]);
+
+  const handleResetDemo = async () => {
+    if (resettingDemo) return;
+    setResettingDemo(true);
+    try {
+      await resetDemoSession();
+      setCart({});
+      setOrderNotes('');
+      setCartOpen(false);
+      setPickupAlertQueue([]);
+      setSelectedTicketKey(null);
+      previousStatusesRef.current.clear();
+      alertedReadyKeysRef.current.clear();
+      showToast('Demo VIP Patrons Reset', 'success');
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
+  const selectedDetailTicket = useMemo(
+    () =>
+      selectedTicketKey
+        ? tickets.find((t) => t.idempotency_key === selectedTicketKey) || null
+        : null,
+    [selectedTicketKey, tickets]
+  );
+
+  const selectedDetailTableStats = useMemo(() => {
+    if (!selectedDetailTicket) return { spent: 0, minSpend: 15000 };
+    const match = tablesWithLiveSpend.find((t) => t.code === selectedDetailTicket.table_id);
+    return {
+      spent: match?.currentSpendPhp ?? 0,
+      minSpend: match?.minSpendPhp ?? 15000,
+    };
+  }, [selectedDetailTicket, tablesWithLiveSpend]);
 
   const activeTable =
     tablesWithLiveSpend.find((t) => t.code === selectedTableId) || tablesWithLiveSpend[0];
@@ -520,6 +561,16 @@ export function StaffPosApp() {
                     }`}
                   />
                   <span>{isOnline ? 'Online' : 'Offline'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={resettingDemo}
+                  onClick={() => void handleResetDemo()}
+                  title="Reset VIP patron consumable balances to ₱0 and clear test tickets"
+                  className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-50 border border-purple-500/20 text-[10px] font-bold text-purple-300 hover:text-white transition-colors"
+                >
+                  {resettingDemo ? 'Resetting...' : 'Reset Demo'}
                 </button>
 
                 <button
@@ -877,7 +928,8 @@ export function StaffPosApp() {
                       return (
                         <article
                           key={ticket.idempotency_key}
-                          className={`rounded-2xl p-3.5 space-y-2.5 ${
+                          onClick={() => setSelectedTicketKey(ticket.idempotency_key)}
+                          className={`rounded-2xl p-3.5 space-y-2.5 cursor-pointer transition-all hover:brightness-110 active:scale-[0.99] ${
                             isReadyAtBar
                               ? 'bg-emerald-950/60 ready-card-glow'
                               : isCached
@@ -980,7 +1032,10 @@ export function StaffPosApp() {
                           {showTimeoutOverride && (
                             <button
                               type="button"
-                              onClick={() => void handleManualOverride(ticket)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleManualOverride(ticket);
+                              }}
                               className="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-midnight font-display font-extrabold text-xs shadow-lg shadow-amber-500/25 transition-all"
                             >
                               Timeout? Run Manually &amp; Cancel Sync
@@ -991,7 +1046,10 @@ export function StaffPosApp() {
                             <button
                               type="button"
                               disabled={confirmingPickup}
-                              onClick={() => void handleConfirmPickup(ticket)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleConfirmPickup(ticket);
+                              }}
                               className="w-full py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-midnight font-display font-extrabold text-xs shadow-lg shadow-emerald-500/25 transition-all"
                             >
                               Confirm Pickup → Mark Delivered
@@ -1003,7 +1061,10 @@ export function StaffPosApp() {
                               {demoMode && staffNamesMatch(ticket.staff_name, staffName) && (
                                 <button
                                   type="button"
-                                  onClick={() => void markReady(ticket.idempotency_key)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void markReady(ticket.idempotency_key);
+                                  }}
                                   className="w-full py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-bold text-[11px] transition-colors"
                                 >
                                   Demo: Simulate Bar Marked Ready (Test Pickup Alert)
@@ -1011,7 +1072,10 @@ export function StaffPosApp() {
                               )}
                               <button
                                 type="button"
-                                onClick={() => void handleManualOverride(ticket)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleManualOverride(ticket);
+                                }}
                                 className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-amber-500/15 border border-amber-400/30 text-amber-200 font-bold text-[11px] transition-colors"
                               >
                                 Running Manually? Alert Bar — Do Not Pour
@@ -1269,6 +1333,22 @@ export function StaffPosApp() {
                 </div>
               </div>
             )}
+            {/* EXPANDED TICKET DETAIL MODAL */}
+            <TicketDetailModal
+              ticket={selectedDetailTicket}
+              tableSpentPhp={selectedDetailTableStats.spent}
+              tableMinSpendPhp={selectedDetailTableStats.minSpend}
+              nowMs={nowMs}
+              busy={confirmingPickup}
+              demoMode={demoMode}
+              canSimBarReady={Boolean(
+                selectedDetailTicket && staffNamesMatch(selectedDetailTicket.staff_name, staffName)
+              )}
+              onClose={() => setSelectedTicketKey(null)}
+              onConfirmPickup={(t) => void handleConfirmPickup(t)}
+              onRunManually={(t) => void handleManualOverride(t)}
+              onSimBarReady={(t) => void markReady(t.idempotency_key)}
+            />
           </>
         )}
       </main>
