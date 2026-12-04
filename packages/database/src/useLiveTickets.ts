@@ -13,6 +13,7 @@ import {
   markTicketReady,
   readDemoZeroSpendFlag,
   readLocalTickets,
+  reopenTicket,
   resetDemoPatronsAndTickets,
   submitTicket,
   TICKETS_CHANNEL_NAME,
@@ -54,11 +55,12 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
     ) {
       continue;
     }
+    const isReopened = t.status === 'sent';
     byKey.set(t.idempotency_key, {
       ...existing,
       ...t,
-      ready_at: t.ready_at ?? existing?.ready_at ?? null,
-      delivered_at: t.delivered_at ?? existing?.delivered_at ?? null,
+      ready_at: isReopened ? null : (t.ready_at ?? existing?.ready_at ?? null),
+      delivered_at: isReopened ? null : (t.delivered_at ?? existing?.delivered_at ?? null),
     });
   }
   return sortTicketsOldestFirst(Array.from(byKey.values()));
@@ -385,6 +387,18 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     [refreshPendingCount]
   );
 
+  const recallTicket = useCallback(
+    async (idempotencyKey: string) => {
+      const updated = await reopenTicket(idempotencyKey);
+      if (updated) {
+        setTickets((prev) => mergeTicketLists(prev, [updated]));
+      }
+      await refreshPendingCount();
+      return updated;
+    },
+    [refreshPendingCount]
+  );
+
   const resetDemoQueue = useCallback(async () => {
     await clearOfflineQueue();
     writeLocalTickets([], true);
@@ -414,6 +428,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     markReady,
     markDelivered,
     fulfillBar,
+    recallTicket,
     flushQueue: syncFlush,
     resetDemoQueue,
     resetDemoSession,

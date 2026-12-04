@@ -9,6 +9,7 @@ import {
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
 import { TicketDetailModal } from './TicketDetailModal';
 
 const DEMO_SEED_TICKETS: DrinkTicket[] = [
@@ -123,6 +124,7 @@ export function BarDispatchKiosk() {
     submit,
     markReady,
     fulfillManually,
+    recallTicket,
     resetDemoSession,
   } = useLiveTickets({
     venueId: INTERPOL_CEBU_BRAND.venueId,
@@ -133,6 +135,7 @@ export function BarDispatchKiosk() {
   const [testFlashActive, setTestFlashActive] = useState(false);
   const [acknowledgedKeys, setAcknowledgedKeys] = useState<Record<string, true>>({});
   const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
+  const [clearedDrawerOpen, setClearedDrawerOpen] = useState(false);
   const [resetToast, setResetToast] = useState('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   // Tracks tickets in manual override alert state: idempotency_key -> dismiss timestamp (ms)
@@ -256,17 +259,34 @@ export function BarDispatchKiosk() {
     [tickets]
   );
 
-  const recentCleared = useMemo(
+  const allClearedTickets = useMemo(
     () =>
       tickets
         .filter((t) => isBarCompletedStatus(t.status) || isManualOverrideStatus(t.status))
         .sort(
           (a, b) =>
-            new Date(b.updated_at || b.created_at).getTime() -
-            new Date(a.updated_at || a.created_at).getTime()
-        )
-        .slice(0, 4),
+            new Date(b.delivered_at || b.ready_at || b.updated_at || b.created_at).getTime() -
+            new Date(a.delivered_at || a.ready_at || a.updated_at || a.created_at).getTime()
+        ),
     [tickets]
+  );
+
+  const handleRecallTicket = useCallback(
+    async (ticket: DrinkTicket) => {
+      seenManualKeysRef.current.delete(ticket.idempotency_key);
+      setDismissedManualKeys((prev) => {
+        if (!prev[ticket.idempotency_key]) return prev;
+        const copy = { ...prev };
+        delete copy[ticket.idempotency_key];
+        return copy;
+      });
+      setAcknowledgedKeys((prev) => ({ ...prev, [ticket.idempotency_key]: true }));
+      await recallTicket(ticket.idempotency_key);
+      setClearedDrawerOpen(false);
+      setResetToast(`Booth ${ticket.table_id} recalled to active queue`);
+      setTimeout(() => setResetToast(''), 2600);
+    },
+    [recallTicket]
   );
 
   const acknowledgeTicket = useCallback((idempotencyKey: string) => {
@@ -454,6 +474,17 @@ export function BarDispatchKiosk() {
             }`}
           >
             {testFlashActive ? 'Stop Test Flash' : 'Start Test Flash'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setClearedDrawerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-plum hover:bg-velvet active:scale-95 border border-purple-400/40 text-xs font-extrabold text-purple-100 transition-all"
+          >
+            <span>Recently Cleared</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-purple-500/35 text-[10px] font-extrabold text-white tabular-nums">
+              {allClearedTickets.length}
+            </span>
           </button>
 
           <button
@@ -734,42 +765,13 @@ export function BarDispatchKiosk() {
         )}
       </section>
 
-      {/* Compact Recent History Footer Strip */}
-      <footer className="relative z-20 shrink-0 px-5 py-2.5 border-t border-purple-500/20 bg-plum/90 flex items-center justify-between gap-4 text-xs">
-        <div className="flex items-center gap-2 overflow-x-auto min-w-0">
-          <span className="shrink-0 text-[10px] uppercase tracking-wider font-bold text-purple-300/75">
-            Recently Cleared:
-          </span>
-          {recentCleared.length === 0 ? (
-            <span className="text-purple-300/55">None yet tonight</span>
-          ) : (
-            recentCleared.map((t) => (
-              <button
-                key={t.idempotency_key}
-                type="button"
-                onClick={() => setSelectedTicketKey(t.idempotency_key)}
-                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer hover:brightness-125 active:scale-95 transition-all ${
-                  isManualOverrideStatus(t.status)
-                    ? 'bg-amber-500/15 text-amber-200'
-                    : t.status === 'delivered'
-                      ? 'bg-cyan-500/15 text-cyan-200'
-                      : 'bg-emerald-500/15 text-emerald-200'
-                }`}
-              >
-                {t.table_id} •{' '}
-                {isManualOverrideStatus(t.status)
-                  ? 'Manual'
-                  : t.status === 'delivered'
-                    ? 'Delivered'
-                    : 'Ready'}
-              </button>
-            ))
-          )}
-        </div>
-        <span className="shrink-0 font-mono text-[11px] text-purple-300/70">
-          {INTERPOL_CEBU_BRAND.venueId} • :3002
-        </span>
-      </footer>
+      {/* On-Demand Recently Cleared Slide-Over Drawer */}
+      <RecentlyClearedDrawer
+        open={clearedDrawerOpen}
+        clearedTickets={allClearedTickets}
+        onClose={() => setClearedDrawerOpen(false)}
+        onRecallTicket={(ticket) => void handleRecallTicket(ticket)}
+      />
 
       {/* Expanded Ticket Detail Modal */}
       <TicketDetailModal

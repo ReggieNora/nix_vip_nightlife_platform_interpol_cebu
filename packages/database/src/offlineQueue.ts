@@ -523,6 +523,49 @@ export async function markTicketDelivered(
 }
 
 /**
+ * Recalls / re-opens a cleared ticket back to the active Bar Dispatch queue (`status: 'sent'`).
+ */
+export async function reopenTicket(
+  idempotencyKey: string
+): Promise<DrinkTicket | null> {
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  if (!existing) return null;
+
+  const nowIso = new Date().toISOString();
+  const updatedTicket: DrinkTicket = {
+    ...existing,
+    status: 'sent',
+    ready_at: null,
+    delivered_at: null,
+    updated_at: nowIso,
+  };
+
+  upsertLocalTicket(updatedTicket, true);
+
+  if (!isNixDemoMode()) {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase
+        .from('drink_tickets')
+        .update({
+          status: 'sent',
+          updated_at: nowIso,
+        })
+        .eq('idempotency_key', idempotencyKey);
+
+      if (error) {
+        await upsertTicketInSupabase(updatedTicket, 5000);
+      }
+    }
+  }
+
+  return updatedTicket;
+}
+
+/**
  * Marks a ticket as poured & dispatched by the bar (`status: 'fulfilled_bar'`).
  */
 export async function markFulfilledBar(
