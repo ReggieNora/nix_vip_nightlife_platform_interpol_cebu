@@ -11,6 +11,7 @@ import {
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { IncomingBatchModal } from './IncomingBatchModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
+import { TicketBottleBackdrop } from './TicketBottleBackdrop';
 import { TicketDetailModal } from './TicketDetailModal';
 
 const DEMO_SEED_TICKETS: DrinkTicket[] = [
@@ -649,7 +650,7 @@ export function BarDispatchKiosk() {
                 <article
                   key={ticket.idempotency_key}
                   onClick={() => setSelectedTicketKey(ticket.idempotency_key)}
-                  className={`relative rounded-3xl p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all hover:brightness-105 active:scale-[0.995] ${
+                  className={`relative overflow-hidden rounded-3xl p-5 flex flex-col cursor-pointer transition-all hover:brightness-105 active:scale-[0.995] ${
                     isManualAlert
                       ? 'bg-zinc-900/90 manual-override-flash'
                       : isUrgent
@@ -659,6 +660,9 @@ export function BarDispatchKiosk() {
                           : 'bg-plum/95 border border-purple-500/20 shadow-[0_12px_32px_rgba(139,92,246,0.16)]'
                   }`}
                 >
+                  <TicketBottleBackdrop items={ticket.items} />
+
+                  <div className="relative z-10 flex flex-1 flex-col justify-between gap-4">
                   {/* Manual Override Flash Banner (Auto-Dismisses after 5s) */}
                   {isManualAlert && (
                     <div
@@ -780,6 +784,7 @@ export function BarDispatchKiosk() {
                       Mark Ready / Poured
                     </button>
                   )}
+                  </div>
                 </article>
               );
             })}

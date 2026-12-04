@@ -83,6 +83,14 @@ export interface DrinkCatalogItem {
   imageUrl?: string;
 }
 
+export interface TicketBottleImage {
+  skuId: string;
+  name: string;
+  imageUrl: string;
+  category: DrinkCatalogCategory;
+  unitPricePhp: number;
+}
+
 export interface StaffTableSnapshot {
   id: string;
   code: string;

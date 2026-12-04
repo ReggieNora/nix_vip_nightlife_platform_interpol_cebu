@@ -14,6 +14,7 @@ import {
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
 import { StaffPinGate } from './StaffPinGate';
+import { TicketBottleBackdrop } from './TicketBottleBackdrop';
 import { TicketDetailModal } from './TicketDetailModal';
 
 const SETTLED_TABS_STORAGE_KEY = 'nix_interpol_settled_tabs_v1';
@@ -1055,7 +1056,7 @@ export function StaffPosApp() {
                         <article
                           key={ticket.idempotency_key}
                           onClick={() => setSelectedTicketKey(ticket.idempotency_key)}
-                          className={`rounded-2xl p-3.5 space-y-2.5 cursor-pointer transition-all hover:brightness-110 active:scale-[0.99] ${
+                          className={`relative overflow-hidden rounded-2xl p-3.5 cursor-pointer transition-all hover:brightness-110 active:scale-[0.99] ${
                             isReadyAtBar
                               ? 'bg-emerald-950/60 ready-card-glow'
                               : isCached
@@ -1067,6 +1068,9 @@ export function StaffPosApp() {
                                     : 'bg-emerald-950/25 border border-emerald-500/20 opacity-85'
                           }`}
                         >
+                          <TicketBottleBackdrop items={ticket.items} />
+
+                          <div className="relative z-10 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <div className="flex items-center gap-2">
@@ -1208,6 +1212,7 @@ export function StaffPosApp() {
                               </button>
                             </div>
                           )}
+                          </div>
                         </article>
                       );
                     })

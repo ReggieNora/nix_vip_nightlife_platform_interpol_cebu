@@ -1,7 +1,10 @@
 import type {
+  DrinkCatalogCategory,
   DrinkCatalogItem,
+  DrinkTicketItem,
   PromoterAttribution,
   StaffTableSnapshot,
+  TicketBottleImage,
 } from './types';
 
 export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
@@ -299,4 +302,133 @@ export const INTERPOL_PROMOTERS: PromoterAttribution[] = [
 
 export function formatPhpCurrency(amount: number): string {
   return `₱${Math.round(amount).toLocaleString('en-PH')}`;
+}
+
+const CATEGORY_PRIORITY: Record<DrinkCatalogCategory, number> = {
+  bottle: 0,
+  mixer: 1,
+  chaser: 2,
+};
+
+const KEYWORD_TO_SKU: Array<{ pattern: RegExp; skuId: string }> = [
+  { pattern: /\b(don\s*julio|1942|anejo|tequila)\b/, skuId: 'dj-1942' },
+  { pattern: /\b(moet|chandon|champagne|imperial)\b/, skuId: 'moet-imperial' },
+  { pattern: /\b(hennessy|cognac|vsop)\b/, skuId: 'hennessy-vsop' },
+  { pattern: /\b(belvedere|luminous)\b/, skuId: 'belvedere-700' },
+  { pattern: /\b(grey\s*goose|greygoose)\b/, skuId: 'greygoose-750' },
+  { pattern: /\b(johnnie|walker|jw\s*black|whisk(?:e)?y)\b/, skuId: 'johnnie-black' },
+  { pattern: /\bvodka\b/, skuId: 'greygoose-750' },
+  { pattern: /\b(red\s*bull|redbull|energy)\b/, skuId: 'mixer-redbull-4' },
+  { pattern: /\bcranberry\b/, skuId: 'mixer-cranberry' },
+  { pattern: /\b(tonic|schweppes)\b/, skuId: 'mixer-tonic-6' },
+  { pattern: /\b(ginger|club\s*soda|soda)\b/, skuId: 'mixer-ginger-6' },
+  { pattern: /\b(calamansi|citrus|lime|salt)\b/, skuId: 'chaser-calamansi' },
+  { pattern: /\bwater\b/, skuId: 'chaser-water-6' },
+  { pattern: /\b(ice|sparkler)\b/, skuId: 'chaser-ice-sparkler' },
+];
+
+function normalizeCatalogKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const CATALOG_BY_SKU = new Map<string, DrinkCatalogItem>(
+  VIP_DRINK_CATALOG.map((entry) => [entry.sku_id.toLowerCase(), entry])
+);
+
+const CATALOG_BY_NORMALIZED_NAME = new Map<string, DrinkCatalogItem>();
+for (const entry of VIP_DRINK_CATALOG) {
+  CATALOG_BY_NORMALIZED_NAME.set(normalizeCatalogKey(entry.name), entry);
+  CATALOG_BY_NORMALIZED_NAME.set(normalizeCatalogKey(entry.shortName), entry);
+}
+
+function matchCatalogItem(item: DrinkTicketItem): DrinkCatalogItem | null {
+  const skuKey = item.sku_id?.trim().toLowerCase();
+  if (skuKey) {
+    const exactSku = CATALOG_BY_SKU.get(skuKey);
+    if (exactSku) return exactSku;
+  }
+
+  const normalizedName = normalizeCatalogKey(item.name || '');
+  if (normalizedName) {
+    const exactName = CATALOG_BY_NORMALIZED_NAME.get(normalizedName);
+    if (exactName) return exactName;
+
+    for (const { pattern, skuId } of KEYWORD_TO_SKU) {
+      if (pattern.test(normalizedName)) {
+        return CATALOG_BY_SKU.get(skuId) ?? null;
+      }
+    }
+  }
+
+  if (skuKey) {
+    const normalizedSku = normalizeCatalogKey(skuKey);
+    for (const { pattern, skuId } of KEYWORD_TO_SKU) {
+      if (pattern.test(normalizedSku)) {
+        return CATALOG_BY_SKU.get(skuId) ?? null;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves a ticket's line items to deduplicated studio bottle/mixer assets,
+ * prioritizing flagship bottles ahead of mixers/chasers and highest unit price first.
+ */
+export function getTicketBottleImages(
+  items: DrinkTicketItem[],
+  maxImages = 3
+): TicketBottleImage[] {
+  if (!Array.isArray(items) || items.length === 0 || maxImages <= 0) {
+    return [];
+  }
+
+  const byImageUrl = new Map<
+    string,
+    TicketBottleImage & { totalQty: number }
+  >();
+
+  for (const item of items) {
+    const catalogItem = matchCatalogItem(item);
+    if (!catalogItem?.imageUrl) continue;
+
+    const unitPricePhp = Math.max(
+      Number(item.unit_price_php) || 0,
+      catalogItem.unit_price_php
+    );
+    const qty = Math.max(1, Number(item.qty) || 1);
+    const existing = byImageUrl.get(catalogItem.imageUrl);
+
+    if (existing) {
+      existing.totalQty += qty;
+      if (unitPricePhp > existing.unitPricePhp) {
+        existing.unitPricePhp = unitPricePhp;
+      }
+    } else {
+      byImageUrl.set(catalogItem.imageUrl, {
+        skuId: catalogItem.sku_id,
+        name: catalogItem.shortName || catalogItem.name,
+        imageUrl: catalogItem.imageUrl,
+        category: catalogItem.category,
+        unitPricePhp,
+        totalQty: qty,
+      });
+    }
+  }
+
+  return Array.from(byImageUrl.values())
+    .sort((a, b) => {
+      const catDiff = CATEGORY_PRIORITY[a.category] - CATEGORY_PRIORITY[b.category];
+      if (catDiff !== 0) return catDiff;
+      if (b.unitPricePhp !== a.unitPricePhp) return b.unitPricePhp - a.unitPricePhp;
+      return b.totalQty - a.totalQty;
+    })
+    .slice(0, maxImages)
+    .map(({ totalQty: _totalQty, ...rest }) => rest);
 }

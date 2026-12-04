@@ -6,6 +6,7 @@ import {
   INTERPOL_VIP_TABLES,
   type DrinkTicket,
 } from '@nix/database';
+import { TicketBottleBackdrop } from './TicketBottleBackdrop';
 
 type ClearedFilter = 'all' | 'booths' | 'manual';
 
@@ -339,8 +340,11 @@ export function RecentlyClearedDrawer({
                         prev === ticket.idempotency_key ? null : ticket.idempotency_key
                       )
                     }
-                    className="w-full p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    className="relative overflow-hidden w-full p-3.5 text-left cursor-pointer"
                   >
+                    <TicketBottleBackdrop items={ticket.items} compact lowPriority />
+
+                    <div className="relative z-10 w-full flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="shrink-0 min-w-[48px] h-11 px-2 rounded-xl bg-velvet border border-purple-400/30 flex items-center justify-center font-display font-extrabold text-sm text-white">
                         {ticket.table_id}
@@ -376,6 +380,7 @@ export function RecentlyClearedDrawer({
                     >
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                     </svg>
+                    </div>
                   </button>
 
                   {/* Expanded Inline Ticket Details */}
