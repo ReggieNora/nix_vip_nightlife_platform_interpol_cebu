@@ -175,6 +175,38 @@ dialog.nix-drawer-dialog::backdrop {
   overscroll-behavior: contain;
 }
 
+/* Native <dialog> full-viewport wrapper for Batched Incoming Order Alert Modal */
+dialog.nix-batch-dialog {
+  padding: 1rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+}
+
+dialog.nix-batch-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.nix-batch-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.nix-batch-dialog::backdrop {
+  background: rgba(4, 2, 10, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 button:focus-visible {
   outline: 2px solid rgba(192, 132, 252, 0.9);
   outline-offset: 2px;
