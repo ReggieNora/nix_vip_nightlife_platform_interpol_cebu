@@ -64,6 +64,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'Cranberry Pitcher',
     category: 'mixer',
     unit_price_php: 450,
+    imageUrl: '/bottles/mixer-cranberry.png',
   },
   {
     sku_id: 'mixer-tonic-6',
@@ -71,6 +72,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'Tonic ×6',
     category: 'mixer',
     unit_price_php: 540,
+    imageUrl: '/bottles/mixer-tonic-6.png',
   },
   {
     sku_id: 'mixer-redbull-4',
@@ -79,6 +81,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     category: 'mixer',
     unit_price_php: 720,
     badge: 'Fast Mover',
+    imageUrl: '/bottles/mixer-redbull-4.png',
   },
   {
     sku_id: 'mixer-ginger-6',
@@ -86,6 +89,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'Ginger/Soda ×6',
     category: 'mixer',
     unit_price_php: 540,
+    imageUrl: '/bottles/mixer-ginger-6.png',
   },
   {
     sku_id: 'chaser-calamansi',
@@ -93,6 +97,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'Citrus + Salt',
     category: 'chaser',
     unit_price_php: 250,
+    imageUrl: '/bottles/chaser-calamansi.png',
   },
   {
     sku_id: 'chaser-water-6',
@@ -100,6 +105,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'Water ×6',
     category: 'chaser',
     unit_price_php: 420,
+    imageUrl: '/bottles/chaser-water-6.png',
   },
   {
     sku_id: 'chaser-ice-sparkler',
@@ -107,6 +113,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'Ice + Sparklers',
     category: 'chaser',
     unit_price_php: 600,
+    imageUrl: '/bottles/chaser-ice-sparkler.png',
   },
 ];
 

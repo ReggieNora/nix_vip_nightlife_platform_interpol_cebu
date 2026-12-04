@@ -799,11 +799,11 @@ export function StaffPosApp() {
                   })}
                 </div>
 
-                {/* One-Tap Catalog Grid (Studio bottle backgrounds for premium bottles only) */}
+                {/* One-Tap Catalog Grid (Unified dark-studio photography for all bottles, mixers & chasers) */}
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start">
                   {filteredCatalog.map((item) => {
                     const qty = cart[item.sku_id] ?? 0;
-                    const showBottlePhoto = Boolean(
+                    const showProductPhoto = Boolean(
                       item.imageUrl && !failedImageSkus[item.sku_id]
                     );
 
@@ -813,15 +813,15 @@ export function StaffPosApp() {
                         type="button"
                         onClick={() => adjustCart(item.sku_id, 1)}
                         className={`group relative overflow-hidden rounded-2xl p-3 border text-left transition-all active:scale-[0.98] flex flex-col justify-between ${
-                          showBottlePhoto ? 'min-h-[112px] bg-[#090514]' : 'min-h-[88px] bg-plum/85'
+                          showProductPhoto ? 'min-h-[112px] bg-[#090514]' : 'min-h-[88px] bg-plum/85'
                         } ${
                           qty > 0
                             ? 'border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
                             : 'border-purple-500/20 hover:border-purple-400/45'
                         }`}
                       >
-                        {/* Studio Bottle Photography Background + Legibility Gradient Scrim */}
-                        {showBottlePhoto && (
+                        {/* Studio Product Photography Background + Legibility Gradient Scrim */}
+                        {showProductPhoto && (
                           <>
                             <img
                               src={item.imageUrl}
