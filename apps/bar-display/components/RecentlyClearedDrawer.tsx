@@ -351,16 +351,16 @@ export function RecentlyClearedDrawer({
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-white truncate">
+                          <span className="font-bold text-sm text-white truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                             {serverMeta.name}
                           </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${pill.classes}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${pill.classes}`}>
                             {pill.label}
                           </span>
                         </div>
-                        <p className="text-xs text-purple-300/80 tabular-nums mt-0.5">
+                        <p className="text-xs text-purple-200/90 tabular-nums mt-0.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                           {itemCount} {itemCount === 1 ? 'item' : 'items'} •{' '}
-                          <span className="font-semibold text-purple-100">
+                          <span className="font-semibold text-white">
                             {formatPhpCurrency(subtotal)}
                           </span>{' '}
                           • Cleared {formatShortTime(clearedIso)}
@@ -369,7 +369,7 @@ export function RecentlyClearedDrawer({
                     </div>
 
                     <svg
-                      className={`w-4 h-4 shrink-0 text-purple-300 transition-transform duration-200 ${
+                      className={`w-4 h-4 shrink-0 text-purple-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] transition-transform duration-200 ${
                         isExpanded ? 'rotate-180' : ''
                       }`}
                       fill="none"

@@ -1088,49 +1088,49 @@ export function StaffPosApp() {
 
                             {/* Status Pill */}
                             {isCached && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
                                 Cached - Retrying
                               </span>
                             )}
                             {isSent && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/50 text-[10px] font-extrabold text-purple-100">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/50 text-[10px] font-extrabold text-purple-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
                                 Sent
                               </span>
                             )}
                             {isReadyAtBar && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/70 text-[10px] font-extrabold text-emerald-200 animate-pulse">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/70 text-[10px] font-extrabold text-emerald-200 animate-pulse drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
                                 Ready at Bar
                               </span>
                             )}
                             {isDelivered && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-300">
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-300 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 Delivered
                               </span>
                             )}
                             {isManual && (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-200">
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 Run Manually
                               </span>
                             )}
                             {isBarLegacy && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 Poured by Bar
                               </span>
                             )}
                           </div>
 
                           {/* Itemized List */}
-                          <ul className="space-y-1 text-xs text-purple-100/90 border-t border-purple-500/15 pt-2">
+                          <ul className="space-y-1 text-xs text-purple-100/95 border-t border-purple-500/15 pt-2">
                             {ticket.items.map((item) => (
                               <li key={item.sku_id} className="flex justify-between tabular-nums">
-                                <span>
+                                <span className="drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                   <strong className="text-purple-300">{item.qty}×</strong>{' '}
                                   {item.name}
                                 </span>
-                                <span className="text-purple-300/80">
+                                <span className="font-semibold text-purple-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                   {formatPhpCurrency(item.qty * item.unit_price_php)}
                                 </span>
                               </li>

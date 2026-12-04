@@ -715,10 +715,10 @@ export function BarDispatchKiosk() {
                             </span>
                           )}
                         </div>
-                        <h2 className="font-display font-extrabold text-base text-white mt-0.5">
+                        <h2 className="font-display font-extrabold text-base text-white mt-0.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                           {ticket.staff_name || 'VIP Runner'}
                         </h2>
-                        <span className="text-xs font-semibold text-purple-300 tabular-nums">
+                        <span className="text-xs font-semibold text-purple-200 tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                           {formatPhpCurrency(totalPhp)}
                         </span>
                       </div>
@@ -726,7 +726,7 @@ export function BarDispatchKiosk() {
 
                     {/* Elapsed Timer Badge */}
                     <div
-                      className={`px-3 py-1.5 rounded-xl font-mono font-extrabold text-sm tabular-nums ${
+                      className={`px-3 py-1.5 rounded-xl font-mono font-extrabold text-sm tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
                         isManualAlert
                           ? 'bg-zinc-800 text-zinc-300 line-through'
                           : isUrgent
@@ -755,7 +755,9 @@ export function BarDispatchKiosk() {
                           <span className="shrink-0 min-w-[36px] h-9 px-2 rounded-xl bg-purple-500/25 text-white font-display font-extrabold text-base flex items-center justify-center tabular-nums">
                             {item.qty}×
                           </span>
-                          <span className="font-bold text-white leading-snug">{item.name}</span>
+                          <span className="font-bold text-white leading-snug drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                            {item.name}
+                          </span>
                         </div>
                       </li>
                     ))}
