@@ -42,7 +42,7 @@ interface OwnerDashboardProps {
   onInspectTicket: (idempotencyKey: string) => void;
 }
 
-type OwnerSectionFilter = 'all' | 'kpis' | 'roster' | 'stock' | 'booths' | 'audit';
+type OwnerSectionFilter = 'all' | 'roster' | 'stock' | 'booths' | 'audit';
 
 const QUICK_MIN_PRESETS = [10000, 15000, 25000, 40000] as const;
 
@@ -360,7 +360,7 @@ export function OwnerDashboard({
   const totalBlockedAttempts = rosterList.reduce((sum, r) => sum + r.blockedAttemptCount, 0);
   const clockedInCount = rosterList.filter((r) => r.clockedIn).length;
 
-  const showKpis = section === 'all' || section === 'kpis';
+  const showLeaderboards = section === 'all';
   const showRoster = section === 'all' || section === 'roster';
   const showStock = section === 'all' || section === 'stock';
   const showBooths = section === 'all' || section === 'booths';
@@ -368,102 +368,13 @@ export function OwnerDashboard({
 
   return (
     <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Owner Command Sub-Header */}
-      <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-amber-400/20 bg-plum/75 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 shrink-0 rounded-xl bg-amber-500/20 border border-amber-400/45 flex items-center justify-center">
-              <svg
-                className="w-4 h-4 text-amber-300"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
-                />
-              </svg>
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display font-extrabold text-xs text-white leading-tight">
-                Owner Command
-              </h2>
-              <p className="text-[10px] text-amber-200/80 font-semibold">
-                Interpol Cebu • Live GM Controls
-              </p>
-            </div>
-          </div>
-
-          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9px] font-extrabold uppercase tracking-wider text-amber-300">
-            GM Unlocked
-          </span>
-        </div>
-
-        {/* Sub-section Quick Jump Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'kpis', label: 'KPIs' },
-              {
-                id: 'roster',
-                label:
-                  totalBlockedAttempts > 0
-                    ? `Roster (${clockedInCount}/3 • ${totalBlockedAttempts}!)`
-                    : `Roster (${clockedInCount}/3)`,
-              },
-              {
-                id: 'stock',
-                label: metrics.outOfStockCount > 0 ? `86 Stock (${metrics.outOfStockCount})` : '86 Stock',
-              },
-              {
-                id: 'booths',
-                label:
-                  metrics.adjustedBoothMinsCount > 0
-                    ? `Booth Mins (${metrics.adjustedBoothMinsCount})`
-                    : 'Booth Mins',
-              },
-              {
-                id: 'audit',
-                label:
-                  metrics.auditEntries.length > 0
-                    ? `Audit (${metrics.auditEntries.length})`
-                    : 'Audit',
-              },
-            ] as const
-          ).map((pill) => {
-            const active = section === pill.id;
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setSection(pill.id)}
-                className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
-                  active
-                    ? 'bg-purple-500 text-white shadow'
-                    : 'bg-midnight/90 border border-purple-500/20 text-purple-300/80 hover:text-white'
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Scrollable Owner Dashboard Content */}
+      {/* Scrollable Owner Dashboard Content (Starts directly with live KPI cards) */}
       <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 space-y-4 pb-6">
         {/* ============================================================= */}
         {/* 1. LIVE FLOOR & REVENUE KPIs                                  */}
         {/* ============================================================= */}
-        {showKpis && (
-          <section aria-label="Live Floor and Revenue KPIs" className="space-y-3">
-            {/* Nightly Gross Revenue Hero Card */}
+        <section aria-label="Live Floor and Revenue KPIs" className="space-y-3">
+          {/* Nightly Gross Revenue Hero Card */}
             <div className="rounded-2xl bg-gradient-to-br from-velvet via-plum to-midnight border border-purple-400/35 p-4 space-y-3 shadow-[0_12px_32px_rgba(139,92,246,0.2)]">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -559,7 +470,63 @@ export function OwnerDashboard({
               </div>
             </div>
 
+            {/* Compact Operational Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  {
+                    id: 'roster',
+                    label:
+                      totalBlockedAttempts > 0
+                        ? `Roster (${clockedInCount}/3 • ${totalBlockedAttempts}!)`
+                        : `Roster (${clockedInCount}/3)`,
+                  },
+                  {
+                    id: 'stock',
+                    label:
+                      metrics.outOfStockCount > 0
+                        ? `86 Stock (${metrics.outOfStockCount})`
+                        : '86 Stock',
+                  },
+                  {
+                    id: 'booths',
+                    label:
+                      metrics.adjustedBoothMinsCount > 0
+                        ? `Booth Mins (${metrics.adjustedBoothMinsCount})`
+                        : 'Booth Mins',
+                  },
+                  {
+                    id: 'audit',
+                    label:
+                      metrics.auditEntries.length > 0
+                        ? `Audit (${metrics.auditEntries.length})`
+                        : 'Audit',
+                  },
+                ] as const
+              ).map((pill) => {
+                const active = section === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSection(pill.id)}
+                    className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                      active
+                        ? 'bg-amber-500/25 border border-amber-400/50 text-amber-100 shadow'
+                        : 'bg-plum/85 border border-purple-500/20 text-purple-300/80 hover:text-white'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Top Bottles by Revenue */}
+            {showLeaderboards && (
+            <>
             <div className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
@@ -673,8 +640,9 @@ export function OwnerDashboard({
                 })}
               </div>
             </div>
+            </>
+            )}
           </section>
-        )}
 
         {/* ============================================================= */}
         {/* 2. STAFF ATTENDANCE & SHIFT ROSTER (GEOFENCED + OVERRIDE)     */}
