@@ -12,8 +12,11 @@ import {
   type DrinkTicketItem,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
 import { StaffPinGate } from './StaffPinGate';
 import { TicketDetailModal } from './TicketDetailModal';
+
+const SETTLED_TABS_STORAGE_KEY = 'nix_interpol_settled_tabs_v1';
 
 type StaffNavTab = 'order' | 'tickets' | 'promoters';
 
@@ -150,7 +153,10 @@ export function StaffPosApp() {
   const [pickupAlertQueue, setPickupAlertQueue] = useState<string[]>([]);
   const [confirmingPickup, setConfirmingPickup] = useState(false);
   const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
+  const [customerTabTableCode, setCustomerTabTableCode] = useState<string | null>(null);
+  const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [resettingDemo, setResettingDemo] = useState(false);
+  const lastBoothTapRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   // Promoter link generator state
   const [selectedRef, setSelectedRef] = useState('marco');
@@ -195,6 +201,19 @@ export function StaffPosApp() {
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
+  }, []);
+
+  // Hydrate persisted settled VIP tabs
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(SETTLED_TABS_STORAGE_KEY);
+      if (raw) {
+        setSettledTabs(JSON.parse(raw) as Record<string, SettledTabRecord>);
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
 
   // Watch UPDATE transitions to 'ready' / 'poured' / 'completed' matching active staff_name
@@ -308,7 +327,7 @@ export function StaffPosApp() {
       const baseSpend = demoZeroBaseSpend ? 0 : table.baseSpendPhp;
       const currentSpendPhp = baseSpend + ticketSpend;
       const pct = Math.min(100, Math.round((currentSpendPhp / table.minSpendPhp) * 100));
-      return { ...table, currentSpendPhp, pct };
+      return { ...table, baseSpendPhp: baseSpend, currentSpendPhp, pct };
     });
   }, [demoZeroBaseSpend, tickets]);
 
@@ -322,6 +341,13 @@ export function StaffPosApp() {
       setCartOpen(false);
       setPickupAlertQueue([]);
       setSelectedTicketKey(null);
+      setCustomerTabTableCode(null);
+      setSettledTabs({});
+      try {
+        window.localStorage.removeItem(SETTLED_TABS_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
       previousStatusesRef.current.clear();
       alertedReadyKeysRef.current.clear();
       showToast('Demo VIP Patrons Reset', 'success');
@@ -329,6 +355,43 @@ export function StaffPosApp() {
       setResettingDemo(false);
     }
   };
+
+  const handleBoothPillTap = (tableCode: string) => {
+    const now = Date.now();
+    const prev = lastBoothTapRef.current;
+    setSelectedTableId(tableCode);
+
+    if (prev.code === tableCode && now - prev.at < 300) {
+      lastBoothTapRef.current = { code: '', at: 0 };
+      setCustomerTabTableCode(tableCode);
+      return;
+    }
+    lastBoothTapRef.current = { code: tableCode, at: now };
+  };
+
+  const handleConfirmTabSettlement = (record: SettledTabRecord) => {
+    setSettledTabs((prev) => {
+      const next = { ...prev, [record.tableCode]: record };
+      try {
+        window.localStorage.setItem(SETTLED_TABS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+    showToast(
+      `Booth ${record.tableCode} Tab Settled (${record.method === 'gcash' ? 'GCash' : 'Cash'})`,
+      'success'
+    );
+  };
+
+  const activeCustomerTabTable = useMemo(
+    () =>
+      customerTabTableCode
+        ? tablesWithLiveSpend.find((t) => t.code === customerTabTableCode) || null
+        : null,
+    [customerTabTableCode, tablesWithLiveSpend]
+  );
 
   const selectedDetailTicket = useMemo(
     () =>
@@ -612,14 +675,13 @@ export function StaffPosApp() {
             {/* =============================================================== */}
             {activeTab === 'order' && (
               <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-                {/* VIP Table Selector with Min-Spend Progress Bars */}
+                {/* VIP Table Selector with Min-Spend Progress Bars + Double-Tap Tab Trigger */}
                 <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-purple-500/15 space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-purple-300/80">
-                      VIP Tables • Interpol Cebu
+                      VIP Tables • <span className="normal-case text-purple-300/65">Double-tap booth for tab</span>
                     </span>
-                    <span className="text-[11px] font-bold text-white tabular-nums">
-                      {activeTable.name}:{' '}
+                    <span className="text-[11px] font-bold text-white tabular-nums shrink-0">
                       <span className="text-purple-300">
                         {formatPhpCurrency(activeTable.currentSpendPhp)}
                       </span>{' '}
@@ -631,29 +693,62 @@ export function StaffPosApp() {
                     {tablesWithLiveSpend.map((table) => {
                       const selected = table.code === selectedTableId;
                       const met = table.pct >= 100;
+                      const isSettled = Boolean(settledTabs[table.code]);
                       return (
                         <button
                           key={table.code}
                           type="button"
                           aria-pressed={selected}
-                          onClick={() => setSelectedTableId(table.code)}
-                          className={`shrink-0 w-[108px] rounded-2xl p-2 border text-left transition-all ${
-                            selected
-                              ? 'bg-purple-600/30 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.28)]'
-                              : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
+                          onClick={() => handleBoothPillTap(table.code)}
+                          onDoubleClick={(e) => {
+                            e.preventDefault();
+                            setSelectedTableId(table.code);
+                            setCustomerTabTableCode(table.code);
+                          }}
+                          style={{ touchAction: 'manipulation' }}
+                          className={`shrink-0 w-[114px] rounded-2xl p-2 border text-left transition-all select-none ${
+                            isSettled
+                              ? selected
+                                ? 'bg-emerald-950/60 border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                                : 'bg-emerald-950/35 border-emerald-500/35 hover:border-emerald-400/60'
+                              : selected
+                                ? 'bg-purple-600/30 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.28)]'
+                                : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
                           }`}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="font-display font-extrabold text-xs text-white">
-                              {table.code}
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-display font-extrabold text-xs text-white flex items-center gap-1">
+                              <span>{table.code}</span>
+                              {selected && !isSettled && (
+                                <svg
+                                  className="w-3 h-3 text-purple-200/90"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  viewBox="0 0 24 24"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    d="M9 12h6m-6 4h6m2 5l-3-2-3 2-3-2-3 2V5a2 2 0 012-2h10a2 2 0 012 2v16z"
+                                  />
+                                </svg>
+                              )}
                             </span>
-                            <span
-                              className={`text-[9px] font-extrabold tabular-nums ${
-                                met ? 'text-emerald-300' : 'text-purple-300/80'
-                              }`}
-                            >
-                              {table.pct}%
-                            </span>
+                            {isSettled ? (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 text-[8px] font-extrabold uppercase text-emerald-200">
+                                Settled
+                              </span>
+                            ) : (
+                              <span
+                                className={`text-[9px] font-extrabold tabular-nums ${
+                                  met ? 'text-emerald-300' : 'text-purple-300/80'
+                                }`}
+                              >
+                                {table.pct}%
+                              </span>
+                            )}
                           </div>
                           <p className="text-[10px] text-purple-200/75 truncate mt-0.5">
                             {table.guestName}
@@ -661,11 +756,11 @@ export function StaffPosApp() {
                           <div className="mt-1.5 w-full h-1.5 rounded-full bg-midnight overflow-hidden">
                             <div
                               className={`h-full rounded-full transition-all duration-300 ${
-                                met
+                                isSettled || met
                                   ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
                                   : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
                               }`}
-                              style={{ width: `${table.pct}%` }}
+                              style={{ width: `${isSettled ? 100 : table.pct}%` }}
                             />
                           </div>
                         </button>
@@ -1333,6 +1428,17 @@ export function StaffPosApp() {
                 </div>
               </div>
             )}
+            {/* CUSTOMER TAB & SETTLEMENT MODAL (GCASH / CASH) */}
+            <CustomerTabModal
+              table={activeCustomerTabTable}
+              tickets={tickets}
+              settledRecord={
+                customerTabTableCode ? settledTabs[customerTabTableCode] || null : null
+              }
+              onClose={() => setCustomerTabTableCode(null)}
+              onConfirmSettlement={handleConfirmTabSettlement}
+            />
+
             {/* EXPANDED TICKET DETAIL MODAL */}
             <TicketDetailModal
               ticket={selectedDetailTicket}
