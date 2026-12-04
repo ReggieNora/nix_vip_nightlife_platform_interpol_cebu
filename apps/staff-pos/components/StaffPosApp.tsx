@@ -179,6 +179,8 @@ export function StaffPosApp() {
     Record<StaffProfileId, StaffAttendanceRecord>
   >(() => createDefaultAttendanceRecords());
   const [clockModalOpen, setClockModalOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
   const lastBoothTapRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
@@ -226,6 +228,25 @@ export function StaffPosApp() {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Close header utility menu on outside click or Escape
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [headerMenuOpen]);
 
   // Hydrate persisted settled VIP tabs, 86'd SKUs, and dynamic booth minimums
   useEffect(() => {
@@ -862,115 +883,217 @@ export function StaffPosApp() {
           />
         ) : (
           <>
-            {/* Compact Top Staff Header */}
-            <header className="relative z-20 shrink-0 px-3.5 pt-3 pb-2.5 border-b border-purple-500/15 bg-plum/85 backdrop-blur-md flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 shrink-0 rounded-xl bg-velvet border border-purple-400/35 flex items-center justify-center">
-                  <svg
-                    className="w-4 h-4 text-purple-300"
-                    viewBox={NIX_CAT_EMBLEM.viewBox}
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d={NIX_CAT_EMBLEM.silhouettePath}
-                      fill="currentColor"
-                      stroke={NIX_CAT_EMBLEM.strokeColor}
-                      strokeWidth="1.2"
-                      strokeLinejoin="round"
-                    />
-                    <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-                    <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-                  </svg>
-                </div>
+            {/* Ultra-Minimal Top Staff Header */}
+            <header className="relative z-30 shrink-0 px-3.5 pt-3 pb-2.5 border-b border-purple-500/15 bg-plum/85 backdrop-blur-md flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <svg
+                  className="w-7 h-7 shrink-0 text-purple-300 drop-shadow-[0_0_10px_rgba(168,85,247,0.45)]"
+                  viewBox={NIX_CAT_EMBLEM.viewBox}
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d={NIX_CAT_EMBLEM.silhouettePath}
+                    fill="currentColor"
+                    stroke={NIX_CAT_EMBLEM.strokeColor}
+                    strokeWidth="1.2"
+                    strokeLinejoin="round"
+                  />
+                  <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+                  <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+                </svg>
                 <div className="min-w-0">
                   <h1 className="font-display font-extrabold text-xs text-white leading-tight truncate">
                     Nix Staff BYOD
                   </h1>
-                  <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                    <p className="text-[10px] text-purple-300/80 font-semibold truncate">
-                      {staffName}
-                    </p>
-                    {activeAttendance && activeAttendanceEligibility && (
-                      <button
-                        type="button"
-                        onClick={() => setClockModalOpen(true)}
-                        title="Open Shift Clock-In / Clock-Out"
-                        className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-extrabold transition-all active:scale-95 ${
-                          activeAttendance.clockedIn
-                            ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/25'
-                            : activeAttendanceEligibility.canClockIn
-                              ? 'bg-amber-500/15 border-amber-400/45 text-amber-200 hover:bg-amber-500/25'
-                              : 'bg-rose-500/20 border-rose-400/55 text-rose-200 hover:bg-rose-500/30'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            activeAttendance.clockedIn
-                              ? 'bg-emerald-400'
-                              : activeAttendanceEligibility.canClockIn
-                                ? 'bg-amber-400'
-                                : 'bg-rose-400'
-                          }`}
-                        />
-                        {activeAttendance.clockedIn ? 'Clocked In' : 'Off Shift'}
-                      </button>
-                    )}
-                  </div>
+                  <p className="text-[10px] text-purple-300/80 font-semibold truncate mt-0.5">
+                    {staffName}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Wi-Fi Drop Pitch Simulator */}
+              {/* Single Clean Hamburger Utility Menu Button with Live Sync Dot */}
+              <div ref={headerMenuRef} className="relative shrink-0">
                 <button
                   type="button"
-                  aria-pressed={simulateOffline}
-                  onClick={() => {
-                    const next = !simulateOffline;
-                    setSimulateOffline(next);
-                    showToast(
-                      next
-                        ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
-                        : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
-                      next ? 'warn' : 'success'
-                    );
-                  }}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold transition-all ${
-                    isOnline
-                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200 animate-pulse'
+                  aria-label="Open staff menu"
+                  aria-expanded={headerMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setHeaderMenuOpen((prev) => !prev)}
+                  className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
+                    headerMenuOpen
+                      ? 'bg-purple-600/30 border-purple-400/50 text-white'
+                      : 'bg-white/5 hover:bg-white/10 border-purple-500/20 text-purple-200 hover:text-white'
                   }`}
                 >
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    {headerMenuOpen ? (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    ) : (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
+                    )}
+                  </svg>
+                  {/* Subtle Online / Offline Status Dot */}
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                    aria-hidden="true"
+                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-plum ${
+                      isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
                     }`}
                   />
-                  <span>{isOnline ? 'Online' : 'Offline'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={resettingDemo}
-                  onClick={() => void handleResetDemo()}
-                  title="Reset VIP patron consumable balances to ₱0 and clear test tickets"
-                  className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-50 border border-purple-500/20 text-[10px] font-bold text-purple-300 hover:text-white transition-colors"
-                >
-                  {resettingDemo ? 'Resetting...' : 'Reset Demo'}
-                </button>
+                {/* Midnight-Purple Utility Dropdown Menu */}
+                {headerMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Staff utilities"
+                    className="absolute right-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
+                  >
+                    {/* 1. Connection & Sync Status */}
+                    <div className="p-3 space-y-2 bg-midnight/45">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 shrink-0 rounded-full ${
+                              isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                            }`}
+                          />
+                          <span className="text-xs font-bold text-white truncate">
+                            {isOnline
+                              ? pendingOfflineCount > 0
+                                ? `Online • Queued (${pendingOfflineCount})`
+                                : 'Online • Synced'
+                              : `Offline • Cached (${pendingOfflineCount})`}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !simulateOffline;
+                            setSimulateOffline(next);
+                            showToast(
+                              next
+                                ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
+                                : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
+                              next ? 'warn' : 'success'
+                            );
+                          }}
+                          className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                            isOnline
+                              ? 'bg-white/5 hover:bg-amber-500/20 border-purple-500/25 text-purple-200 hover:text-amber-200'
+                              : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
+                          }`}
+                        >
+                          {isOnline ? 'Sim Offline' : 'Go Online'}
+                        </button>
+                      </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStaffName(null);
-                    setOwnerUnlocked(false);
-                    setOwnerPinModalOpen(false);
-                    setActiveTab('order');
-                  }}
-                  className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-purple-500/20 text-[10px] font-bold text-purple-200"
-                >
-                  Lock
-                </button>
+                      {pendingOfflineCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            if (simulateOffline) {
+                              setSimulateOffline(false);
+                              showToast('Reconnecting & flushing IndexedDB queue...', 'success');
+                            } else {
+                              void flushQueue();
+                            }
+                          }}
+                          className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-extrabold text-amber-100 transition-colors"
+                        >
+                          Retry Now ({pendingOfflineCount} cached)
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 2. Shift & Clock In / Out */}
+                    {activeAttendance && activeAttendanceEligibility && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          setClockModalOpen(true);
+                        }}
+                        className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <span className="block text-xs font-bold text-white">
+                            Shift &amp; Clock In / Out
+                          </span>
+                          <span className="block text-[10px] text-purple-300/75 truncate">
+                            {activeAttendance.name}
+                          </span>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold ${
+                            activeAttendance.clockedIn
+                              ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                              : activeAttendanceEligibility.canClockIn
+                                ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                                : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                          }`}
+                        >
+                          {activeAttendance.clockedIn ? 'Clocked In' : 'Off Shift'}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* 3. Switch Staff / Lock Screen */}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setStaffName(null);
+                        setOwnerUnlocked(false);
+                        setOwnerPinModalOpen(false);
+                        setClockModalOpen(false);
+                        setActiveTab('order');
+                      }}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                    >
+                      <div>
+                        <span className="block text-xs font-bold text-white">
+                          Switch Staff / Lock
+                        </span>
+                        <span className="block text-[10px] text-purple-300/75">
+                          Marco • Ken • Bea • Owner PIN
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-bold text-purple-300">Lock</span>
+                    </button>
+
+                    {/* 4. Reset Demo */}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={resettingDemo}
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        void handleResetDemo();
+                      }}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
+                    >
+                      <div>
+                        <span className="block text-xs font-bold text-rose-200">
+                          {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
+                        </span>
+                        <span className="block text-[10px] text-purple-300/70">
+                          Clear tabs, 86s &amp; test tickets
+                        </span>
+                      </div>
+                    </button>
+                  </div>
+                )}
               </div>
             </header>
 

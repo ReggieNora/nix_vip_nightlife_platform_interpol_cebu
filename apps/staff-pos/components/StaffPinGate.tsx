@@ -64,21 +64,24 @@ export function StaffPinGate({ attendanceRecords, onUnlock }: StaffPinGateProps)
     <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between p-5 overflow-y-auto thin-scroll">
       {/* Top Brand Lockup */}
       <div className="text-center pt-2">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-plum border border-purple-400/40 flex items-center justify-center shadow-[0_0_32px_rgba(168,85,247,0.3)]">
-          <svg className="w-8 h-8 text-purple-300" viewBox={NIX_CAT_EMBLEM.viewBox} fill="none" aria-hidden="true">
-            <path
-              d={NIX_CAT_EMBLEM.silhouettePath}
-              fill="currentColor"
-              stroke={NIX_CAT_EMBLEM.strokeColor}
-              strokeWidth="1.2"
-              strokeLinejoin="round"
-            />
-            <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-            <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-          </svg>
-        </div>
+        <svg
+          className="w-12 h-12 mx-auto text-purple-300 drop-shadow-[0_0_18px_rgba(168,85,247,0.48)]"
+          viewBox={NIX_CAT_EMBLEM.viewBox}
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d={NIX_CAT_EMBLEM.silhouettePath}
+            fill="currentColor"
+            stroke={NIX_CAT_EMBLEM.strokeColor}
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+          <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+        </svg>
 
-        <h1 className="font-display font-extrabold text-xl text-white tracking-wide mt-3">
+        <h1 className="font-display font-extrabold text-xl text-white tracking-wide mt-2.5">
           Nix Staff BYOD
         </h1>
         <p className="text-[11px] uppercase tracking-[0.26em] text-purple-300/80 font-bold mt-0.5">

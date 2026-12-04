@@ -158,10 +158,31 @@ export function BarDispatchKiosk() {
   const [manualFlashUntil, setManualFlashUntil] = useState<Record<string, number>>({});
   const [dismissedManualKeys, setDismissedManualKeys] = useState<Record<string, true>>({});
 
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const seenSentKeysRef = useRef<Set<string>>(new Set());
   const seenManualKeysRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+
+  // Close bar header utility menu on outside click or Escape
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [headerMenuOpen]);
 
   // 500ms ticker for crisp elapsed timers and 5-second manual-override auto-dismiss
   useEffect(() => {
@@ -479,118 +500,220 @@ export function BarDispatchKiosk() {
       <div className="absolute top-0 inset-x-0 h-56 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-32 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
-      {/* Kiosk Top Bar */}
-      <header className="relative z-20 shrink-0 px-5 py-3.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-velvet border border-purple-400/45 flex items-center justify-center shadow-[0_0_24px_rgba(168,85,247,0.3)]">
-            <svg
-              className="w-6 h-6 text-purple-300"
-              viewBox={NIX_CAT_EMBLEM.viewBox}
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d={NIX_CAT_EMBLEM.silhouettePath}
-                fill="currentColor"
-                stroke={NIX_CAT_EMBLEM.strokeColor}
-                strokeWidth="1.2"
-                strokeLinejoin="round"
-              />
-              <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-              <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-            </svg>
-          </div>
-          <div>
-            <h1 className="font-display font-extrabold text-xl tracking-wide text-white leading-none">
+      {/* Ultra-Minimal Bar Kiosk Top Header */}
+      <header className="relative z-30 shrink-0 px-5 py-3.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <svg
+            className="w-9 h-9 shrink-0 text-purple-300 drop-shadow-[0_0_14px_rgba(168,85,247,0.48)]"
+            viewBox={NIX_CAT_EMBLEM.viewBox}
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d={NIX_CAT_EMBLEM.silhouettePath}
+              fill="currentColor"
+              stroke={NIX_CAT_EMBLEM.strokeColor}
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+            <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+          </svg>
+          <div className="min-w-0">
+            <h1 className="font-display font-extrabold text-xl tracking-wide text-white leading-none truncate">
               Nix Bar Dispatch
             </h1>
-            <p className="text-[11px] uppercase tracking-[0.26em] text-purple-300/80 font-bold mt-1">
+            <p className="text-[11px] uppercase tracking-[0.26em] text-purple-300/80 font-bold mt-1 truncate">
               {INTERPOL_CEBU_BRAND.name} • {INTERPOL_CEBU_BRAND.city} Bar Kiosk
             </p>
           </div>
         </div>
 
-        {/* Live Counters + Test Strobe & Chime + Recently Cleared Drawer Button */}
-        <div className="flex items-center flex-wrap gap-2">
-          <div className="flex items-center gap-2 rounded-2xl bg-midnight/85 border border-purple-500/25 px-3.5 py-2 text-xs font-bold tabular-nums">
+        {/* Compact Queue Readout + Clean Hamburger Utility Menu */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="hidden sm:flex items-center gap-2 rounded-xl bg-midnight/80 border border-purple-500/20 px-3 py-1.5 text-xs font-bold tabular-nums">
             <span className="text-purple-200">
-              In Prep: <strong className="text-white text-sm">{visibleQueue.length}</strong>
+              In Prep: <strong className="text-white">{visibleQueue.length}</strong>
             </span>
             <span className="text-purple-500/40">|</span>
             <span className="text-emerald-300">
-              Ready/Poured: <strong className="text-sm">{completedBarCount}</strong>
+              Ready: <strong>{completedBarCount}</strong>
             </span>
-            <span className="text-purple-500/40">|</span>
-            <span className="text-amber-300">
-              Manual: <strong className="text-sm">{manualOverrideCount}</strong>
-            </span>
+            {manualOverrideCount > 0 && (
+              <>
+                <span className="text-purple-500/40">|</span>
+                <span className="text-amber-300">
+                  Manual: <strong>{manualOverrideCount}</strong>
+                </span>
+              </>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleSimulateIncoming()}
-            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600/40 to-cyan-500/35 hover:brightness-110 active:scale-95 border border-cyan-400/45 text-xs font-extrabold text-white shadow-[0_0_16px_rgba(34,211,238,0.22)] transition-all"
-          >
-            Test Strobe &amp; Chime
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setClearedDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-plum hover:bg-velvet active:scale-95 border border-purple-400/40 text-xs font-extrabold text-purple-100 transition-all"
-          >
-            <span>Recently Cleared</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-purple-500/35 text-[10px] font-extrabold text-white tabular-nums">
-              {allClearedTickets.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={soundEnabled}
-            onClick={handleToggleSound}
-            className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
-              soundEnabled
-                ? 'bg-purple-600/30 border-purple-400/50 text-white'
-                : 'bg-midnight/80 border-purple-500/25 text-purple-300/70'
-            }`}
-          >
-            {soundEnabled ? 'Chime: ON' : 'Chime: MUTED'}
-          </button>
-
-          {demoMode && (
+          <div ref={headerMenuRef} className="relative">
             <button
               type="button"
-              disabled={!visibleQueue.some((t) => t.status === 'sent')}
-              onClick={() => void handleSimulateManualOverride()}
-              className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/45 text-xs font-bold text-amber-200 transition-all"
-            >
-              Test Manual Override
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleResetDemo()}
-            className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-purple-500/25 text-xs font-bold text-purple-200 transition-all"
-          >
-            Reset Demo
-          </button>
-
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold ${
-              isOnline
-                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                : 'bg-rose-500/20 border-rose-400/45 text-rose-200'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+              aria-label="Open bar kiosk menu"
+              aria-expanded={headerMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setHeaderMenuOpen((prev) => !prev)}
+              className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
+                headerMenuOpen
+                  ? 'bg-purple-600/30 border-purple-400/50 text-white'
+                  : 'bg-white/5 hover:bg-white/10 border-purple-500/25 text-purple-200 hover:text-white'
               }`}
-            />
-            {demoMode ? 'DEMO SYNC' : isOnline ? 'LIVE' : 'OFFLINE'}
-          </span>
+            >
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                {headerMenuOpen ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
+                )}
+              </svg>
+              {/* Subtle Live Sync Status Dot */}
+              <span
+                aria-hidden="true"
+                className={`absolute top-2 right-2 w-2 h-2 rounded-full ring-2 ring-plum ${
+                  isOnline ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'
+                }`}
+              />
+            </button>
+
+            {/* Midnight-Purple Bar Utility Dropdown Menu */}
+            {headerMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Bar kiosk utilities"
+                className="absolute right-0 top-[calc(100%+8px)] z-50 w-[280px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
+              >
+                {/* Connection & Queue Status */}
+                <div className="px-4 py-3 bg-midnight/45 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+                      }`}
+                    />
+                    <span className="text-xs font-extrabold text-white">
+                      {demoMode ? 'Demo Sync • Online' : isOnline ? 'Live • Synced' : 'Offline'}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-purple-300 tabular-nums">
+                    {visibleQueue.length} in prep
+                  </span>
+                </div>
+
+                {/* Recently Cleared (N) */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    setClearedDrawerOpen(true);
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                >
+                  <div>
+                    <span className="block text-xs font-bold text-white">Recently Cleared</span>
+                    <span className="block text-[10px] text-purple-300/75">
+                      Inspect history or recall orders
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-purple-500/35 border border-purple-400/40 text-[10px] font-extrabold text-white tabular-nums">
+                    {allClearedTickets.length}
+                  </span>
+                </button>
+
+                {/* Test Strobe & Chime */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    void handleSimulateIncoming();
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-cyan-500/10 transition-colors"
+                >
+                  <div>
+                    <span className="block text-xs font-bold text-cyan-200">
+                      Test Strobe &amp; Chime
+                    </span>
+                    <span className="block text-[10px] text-purple-300/75">
+                      Simulate incoming VIP bar order
+                    </span>
+                  </div>
+                </button>
+
+                {/* Chime Audio Toggle */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    handleToggleSound();
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                >
+                  <span className="text-xs font-bold text-white">Alert Chime Audio</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
+                      soundEnabled
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                        : 'bg-white/5 border-purple-500/25 text-purple-300/70'
+                    }`}
+                  >
+                    {soundEnabled ? 'ON' : 'MUTED'}
+                  </span>
+                </button>
+
+                {/* Demo Manual Override */}
+                {demoMode && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!visibleQueue.some((t) => t.status === 'sent')}
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      void handleSimulateManualOverride();
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 disabled:opacity-40 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-amber-200">
+                        Test Manual Override
+                      </span>
+                      <span className="block text-[10px] text-purple-300/75">
+                        Flash DO NOT POUR deduplication alert
+                      </span>
+                    </div>
+                  </button>
+                )}
+
+                {/* Reset Demo */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    void handleResetDemo();
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 transition-colors"
+                >
+                  <div>
+                    <span className="block text-xs font-bold text-rose-200">Reset Demo</span>
+                    <span className="block text-[10px] text-purple-300/70">
+                      Clear active queue &amp; demo balances
+                    </span>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -618,7 +741,8 @@ export function BarDispatchKiosk() {
             </h2>
             <p className="text-sm text-purple-200/75 mt-1.5 max-w-md">
               Incoming VIP orders trigger the batched alert modal and borderless peripheral strobe.
-              Tap <strong className="text-cyan-200">Test Strobe &amp; Chime</strong> to preview.
+              Open the <strong className="text-white">☰</strong> menu and tap{' '}
+              <strong className="text-cyan-200">Test Strobe &amp; Chime</strong> to preview.
             </p>
           </div>
         ) : (
