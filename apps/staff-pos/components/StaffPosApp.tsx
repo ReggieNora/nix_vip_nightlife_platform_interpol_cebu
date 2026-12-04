@@ -932,7 +932,13 @@ export function StaffPosApp() {
                 >
                   {isOwnerView ? 'OWNER' : 'STAFF'}
                 </span>
-                <p className="text-[10px] text-purple-300/80 font-semibold mt-1 truncate max-w-full drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
+                <p
+                  className={`text-[10px] font-semibold mt-1 truncate max-w-full transition-colors duration-300 ${
+                    isOwnerView
+                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(245,158,11,0.45)]'
+                      : 'text-purple-300/80 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]'
+                  }`}
+                >
                   {staffName}
                 </p>
               </div>
