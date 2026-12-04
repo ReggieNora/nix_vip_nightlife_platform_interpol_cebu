@@ -140,6 +140,7 @@ export function StaffPosApp() {
   const [activeTab, setActiveTab] = useState<StaffNavTab>('order');
   const [selectedTableId, setSelectedTableId] = useState<string>('V4');
   const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
+  const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [orderNotes, setOrderNotes] = useState('');
@@ -798,37 +799,67 @@ export function StaffPosApp() {
                   })}
                 </div>
 
-                {/* One-Tap Catalog Grid */}
+                {/* One-Tap Catalog Grid (Studio bottle backgrounds for premium bottles only) */}
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start">
                   {filteredCatalog.map((item) => {
                     const qty = cart[item.sku_id] ?? 0;
+                    const showBottlePhoto = Boolean(
+                      item.imageUrl && !failedImageSkus[item.sku_id]
+                    );
+
                     return (
                       <button
                         key={item.sku_id}
                         type="button"
                         onClick={() => adjustCart(item.sku_id, 1)}
-                        className={`relative rounded-2xl p-3 border text-left transition-all active:scale-[0.98] flex flex-col justify-between min-h-[88px] ${
+                        className={`group relative overflow-hidden rounded-2xl p-3 border text-left transition-all active:scale-[0.98] flex flex-col justify-between ${
+                          showBottlePhoto ? 'min-h-[112px] bg-[#090514]' : 'min-h-[88px] bg-plum/85'
+                        } ${
                           qty > 0
-                            ? 'bg-purple-600/25 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.22)]'
-                            : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
+                            ? 'border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
+                            : 'border-purple-500/20 hover:border-purple-400/45'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-1">
-                          <span className="font-display font-bold text-xs text-white leading-snug">
+                        {/* Studio Bottle Photography Background + Legibility Gradient Scrim */}
+                        {showBottlePhoto && (
+                          <>
+                            <img
+                              src={item.imageUrl}
+                              alt=""
+                              aria-hidden="true"
+                              loading="eager"
+                              onError={() =>
+                                setFailedImageSkus((prev) => ({ ...prev, [item.sku_id]: true }))
+                              }
+                              className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[66%] object-contain object-right-bottom opacity-95 transition-transform duration-300 ease-out group-hover:scale-105 group-active:scale-105"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0"
+                              style={{
+                                background:
+                                  'linear-gradient(135deg, rgba(18, 12, 32, 0.92) 35%, rgba(18, 12, 32, 0.45) 100%)',
+                              }}
+                            />
+                          </>
+                        )}
+
+                        <div className="relative z-10 flex items-start justify-between gap-1">
+                          <span className="font-display font-bold text-xs text-white leading-snug drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] pr-1">
                             {item.shortName}
                           </span>
                           {qty > 0 && (
-                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums">
+                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
                               {qty}
                             </span>
                           )}
                         </div>
-                        <div className="mt-2 flex items-center justify-between gap-1">
-                          <span className="font-display font-extrabold text-xs text-purple-200 tabular-nums">
+                        <div className="relative z-10 mt-2 flex items-center justify-between gap-1">
+                          <span className="font-display font-extrabold text-xs text-purple-100 tabular-nums drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
                             {formatPhpCurrency(item.unit_price_php)}
                           </span>
                           {item.badge && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-velvet text-purple-300 border border-purple-500/25 truncate">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-midnight/85 text-purple-200 border border-purple-400/35 truncate backdrop-blur-sm">
                               {item.badge}
                             </span>
                           )}

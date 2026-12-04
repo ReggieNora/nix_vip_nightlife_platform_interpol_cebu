@@ -12,6 +12,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     category: 'bottle',
     unit_price_php: 6500,
     badge: 'Best Seller',
+    imageUrl: '/bottles/greygoose-750.png',
   },
   {
     sku_id: 'hennessy-vsop',
@@ -20,6 +21,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     category: 'bottle',
     unit_price_php: 7800,
     badge: 'VIP Classic',
+    imageUrl: '/bottles/hennessy-vsop.png',
   },
   {
     sku_id: 'dj-1942',
@@ -28,6 +30,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     category: 'bottle',
     unit_price_php: 18500,
     badge: 'Sparklers',
+    imageUrl: '/bottles/dj-1942.png',
   },
   {
     sku_id: 'moet-imperial',
@@ -36,6 +39,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     category: 'bottle',
     unit_price_php: 8500,
     badge: 'Parade',
+    imageUrl: '/bottles/moet-imperial.png',
   },
   {
     sku_id: 'johnnie-black',
@@ -43,6 +47,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     shortName: 'JW Black',
     category: 'bottle',
     unit_price_php: 5200,
+    imageUrl: '/bottles/johnnie-black.png',
   },
   {
     sku_id: 'belvedere-700',
@@ -51,6 +56,7 @@ export const VIP_DRINK_CATALOG: DrinkCatalogItem[] = [
     category: 'bottle',
     unit_price_php: 7200,
     badge: 'LED Bottle',
+    imageUrl: '/bottles/belvedere-700.png',
   },
   {
     sku_id: 'mixer-cranberry',

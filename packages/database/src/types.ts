@@ -80,6 +80,7 @@ export interface DrinkCatalogItem {
   category: DrinkCatalogCategory;
   unit_price_php: number;
   badge?: string;
+  imageUrl?: string;
 }
 
 export interface StaffTableSnapshot {
