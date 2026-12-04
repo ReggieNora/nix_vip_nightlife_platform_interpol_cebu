@@ -500,68 +500,76 @@ export function BarDispatchKiosk() {
       <div className="absolute top-0 inset-x-0 h-56 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-32 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
-      {/* Ultra-Minimal Bar Kiosk Top Header */}
-      <header className="relative z-30 shrink-0 px-5 py-3.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Centered Editorial INTERPOL / BAR Header with Watermarked Nix Cat */}
+      <header className="relative z-30 shrink-0 px-5 py-3.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md">
+        {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / BAR) */}
+        <div
+          className="absolute inset-x-0 top-0 h-[68px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
+          aria-hidden="true"
+        >
           <svg
-            className="w-9 h-9 shrink-0 text-purple-300 drop-shadow-[0_0_14px_rgba(168,85,247,0.48)]"
+            className="w-28 h-28 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
             viewBox={NIX_CAT_EMBLEM.viewBox}
             fill="none"
-            aria-hidden="true"
           >
             <path
               d={NIX_CAT_EMBLEM.silhouettePath}
               fill="currentColor"
               stroke={NIX_CAT_EMBLEM.strokeColor}
-              strokeWidth="1.2"
+              strokeWidth="1.1"
               strokeLinejoin="round"
             />
             <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
             <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
           </svg>
-          <div className="min-w-0">
-            <h1 className="font-display font-extrabold text-xl tracking-wide text-white leading-none truncate">
-              Nix Bar Dispatch
-            </h1>
-            <p className="text-[11px] uppercase tracking-[0.26em] text-purple-300/80 font-bold mt-1 truncate">
-              {INTERPOL_CEBU_BRAND.name} • {INTERPOL_CEBU_BRAND.city} Bar Kiosk
-            </p>
-          </div>
         </div>
 
-        {/* Compact Queue Readout + Clean Hamburger Utility Menu */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="hidden sm:flex items-center gap-2 rounded-xl bg-midnight/80 border border-purple-500/20 px-3 py-1.5 text-xs font-bold tabular-nums">
-            <span className="text-purple-200">
-              In Prep: <strong className="text-white">{visibleQueue.length}</strong>
-            </span>
-            <span className="text-purple-500/40">|</span>
-            <span className="text-emerald-300">
-              Ready: <strong>{completedBarCount}</strong>
-            </span>
-            {manualOverrideCount > 0 && (
-              <>
-                <span className="text-purple-500/40">|</span>
-                <span className="text-amber-300">
-                  Manual: <strong>{manualOverrideCount}</strong>
-                </span>
-              </>
-            )}
-          </div>
+        {/* Left Compact Queue Readout (Keeps Center Symmetrical) */}
+        <div className="hidden sm:flex items-center gap-2 rounded-xl bg-midnight/80 border border-purple-500/20 px-3 py-1.5 text-xs font-bold tabular-nums absolute left-5 top-1/2 -translate-y-1/2 z-20">
+          <span className="text-purple-200">
+            In Prep: <strong className="text-white">{visibleQueue.length}</strong>
+          </span>
+          <span className="text-purple-500/40">|</span>
+          <span className="text-emerald-300">
+            Ready: <strong>{completedBarCount}</strong>
+          </span>
+          {manualOverrideCount > 0 && (
+            <>
+              <span className="text-purple-500/40">|</span>
+              <span className="text-amber-300">
+                Manual: <strong>{manualOverrideCount}</strong>
+              </span>
+            </>
+          )}
+        </div>
 
-          <div ref={headerMenuRef} className="relative">
-            <button
-              type="button"
-              aria-label="Open bar kiosk menu"
-              aria-expanded={headerMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setHeaderMenuOpen((prev) => !prev)}
-              className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
-                headerMenuOpen
-                  ? 'bg-purple-600/30 border-purple-400/50 text-white'
-                  : 'bg-white/5 hover:bg-white/10 border-purple-500/25 text-purple-200 hover:text-white'
-              }`}
-            >
+        {/* Centered Editorial INTERPOL / BAR Lockup */}
+        <div className="relative flex flex-col items-center justify-center text-center select-none px-12">
+          <h1 className="font-display font-extrabold text-[20px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+            INTERPOL
+          </h1>
+          <span className="text-[10px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+            BAR
+          </span>
+          <p className="text-[10px] text-purple-300/75 font-semibold mt-1 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
+            {INTERPOL_CEBU_BRAND.city} Dispatch Kiosk
+          </p>
+        </div>
+
+        {/* Floating Top-Right Clean Hamburger Utility Menu */}
+        <div ref={headerMenuRef} className="absolute right-5 top-1/2 -translate-y-1/2 z-40">
+          <button
+            type="button"
+            aria-label="Open bar kiosk menu"
+            aria-expanded={headerMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => setHeaderMenuOpen((prev) => !prev)}
+            className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
+              headerMenuOpen
+                ? 'bg-purple-600/30 border-purple-400/50 text-white'
+                : 'bg-white/5 hover:bg-white/10 border-purple-500/25 text-purple-200 hover:text-white'
+            }`}
+          >
               <svg
                 className="w-5 h-5"
                 fill="none"
@@ -714,7 +722,6 @@ export function BarDispatchKiosk() {
               </div>
             )}
           </div>
-        </div>
       </header>
 
       {/* Main Active Dispatch Grid (Dedicated exclusively to acknowledged In-Prep tickets) */}

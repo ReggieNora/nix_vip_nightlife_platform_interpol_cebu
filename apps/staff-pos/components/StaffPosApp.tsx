@@ -883,37 +883,45 @@ export function StaffPosApp() {
           />
         ) : (
           <>
-            {/* Ultra-Minimal Top Staff Header */}
-            <header className="relative z-30 shrink-0 px-3.5 pt-3 pb-2.5 border-b border-purple-500/15 bg-plum/85 backdrop-blur-md flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+            {/* Centered Editorial INTERPOL / STAFF Header with Watermarked Nix Cat */}
+            <header className="relative z-30 shrink-0 px-4 pt-3 pb-2.5 border-b border-purple-500/15 bg-plum/85 backdrop-blur-md">
+              {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / STAFF) */}
+              <div
+                className="absolute inset-x-0 top-0 h-[62px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
+                aria-hidden="true"
+              >
                 <svg
-                  className="w-7 h-7 shrink-0 text-purple-300 drop-shadow-[0_0_10px_rgba(168,85,247,0.45)]"
+                  className="w-24 h-24 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
                   viewBox={NIX_CAT_EMBLEM.viewBox}
                   fill="none"
-                  aria-hidden="true"
                 >
                   <path
                     d={NIX_CAT_EMBLEM.silhouettePath}
                     fill="currentColor"
                     stroke={NIX_CAT_EMBLEM.strokeColor}
-                    strokeWidth="1.2"
+                    strokeWidth="1.1"
                     strokeLinejoin="round"
                   />
                   <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
                   <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
                 </svg>
-                <div className="min-w-0">
-                  <h1 className="font-display font-extrabold text-xs text-white leading-tight truncate">
-                    Nix Staff BYOD
-                  </h1>
-                  <p className="text-[10px] text-purple-300/80 font-semibold truncate mt-0.5">
-                    {staffName}
-                  </p>
-                </div>
               </div>
 
-              {/* Single Clean Hamburger Utility Menu Button with Live Sync Dot */}
-              <div ref={headerMenuRef} className="relative shrink-0">
+              {/* Symmetrical Centered Lockup + Active Staff Subtitle */}
+              <div className="relative flex flex-col items-center justify-center text-center select-none px-12">
+                <h1 className="font-display font-extrabold text-[18px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+                  INTERPOL
+                </h1>
+                <span className="text-[9px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+                  STAFF
+                </span>
+                <p className="text-[10px] text-purple-300/80 font-semibold mt-1 truncate max-w-full drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
+                  {staffName}
+                </p>
+              </div>
+
+              {/* Floating Top-Right Hamburger Utility Menu Button with Live Sync Dot */}
+              <div ref={headerMenuRef} className="absolute top-4 right-4 z-40">
                 <button
                   type="button"
                   aria-label="Open staff menu"
