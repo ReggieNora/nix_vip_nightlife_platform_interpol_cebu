@@ -35,88 +35,83 @@ body {
   border-radius: 9999px;
 }
 
-@keyframes manualOverrideFlash {
+/* Soft borderless pulse for manual-override alert cards */
+@keyframes manualOverrideAmbient {
   0%,
   100% {
+    box-shadow:
+      0 0 28px rgba(245, 158, 11, 0.24),
+      inset 0 0 36px rgba(245, 158, 11, 0.16);
     opacity: 1;
-    border-color: rgba(245, 158, 11, 0.75);
   }
   50% {
-    opacity: 0.78;
-    border-color: rgba(244, 63, 94, 0.75);
+    box-shadow:
+      0 0 38px rgba(244, 63, 94, 0.28),
+      inset 0 0 46px rgba(244, 63, 94, 0.2);
+    opacity: 0.88;
   }
 }
 
 .manual-override-flash {
-  animation: manualOverrideFlash 1s ease-in-out infinite;
+  border: none;
+  outline: none;
+  animation: manualOverrideAmbient 1.2s ease-in-out infinite;
 }
 
-/* 3-second full-viewport purple/cyan peripheral strobe for dark club bars */
-@keyframes peripheralStrobeFrame {
-  0% {
+/* Soft borderless pulse for unacknowledged incoming ticket cards */
+@keyframes incomingCardAmbient {
+  0%,
+  100% {
     box-shadow:
-      inset 0 0 0 10px rgba(34, 211, 238, 0.95),
-      inset 0 0 90px 24px rgba(168, 85, 247, 0.85);
-    background: radial-gradient(
-      circle at center,
-      rgba(34, 211, 238, 0.14) 0%,
-      rgba(168, 85, 247, 0.34) 68%,
-      rgba(34, 211, 238, 0.48) 100%
-    );
-    opacity: 1;
+      0 12px 36px rgba(139, 92, 246, 0.26),
+      inset 0 0 28px rgba(34, 211, 238, 0.16);
   }
-  25% {
+  50% {
     box-shadow:
-      inset 0 0 0 14px rgba(168, 85, 247, 0.98),
-      inset 0 0 120px 34px rgba(34, 211, 238, 0.85);
+      0 14px 42px rgba(34, 211, 238, 0.26),
+      inset 0 0 38px rgba(168, 85, 247, 0.22);
+  }
+}
+
+.incoming-card-glow {
+  border: none;
+  outline: none;
+  animation: incomingCardAmbient 1.8s ease-in-out infinite;
+}
+
+/* Seamless, borderless continuous peripheral edge vignette & radial wash */
+@keyframes peripheralAmbientWash {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 90px 24px rgba(168, 85, 247, 0.62),
+      inset 0 0 150px 44px rgba(34, 211, 238, 0.32);
     background: radial-gradient(
-      circle at center,
-      rgba(168, 85, 247, 0.16) 0%,
-      rgba(34, 211, 238, 0.28) 68%,
-      rgba(168, 85, 247, 0.52) 100%
+      ellipse at center,
+      rgba(7, 4, 15, 0) 46%,
+      rgba(168, 85, 247, 0.18) 80%,
+      rgba(34, 211, 238, 0.34) 100%
     );
     opacity: 0.92;
   }
   50% {
     box-shadow:
-      inset 0 0 0 8px rgba(34, 211, 238, 0.9),
-      inset 0 0 80px 18px rgba(168, 85, 247, 0.72);
+      inset 0 0 115px 32px rgba(34, 211, 238, 0.64),
+      inset 0 0 170px 52px rgba(168, 85, 247, 0.38);
     background: radial-gradient(
-      circle at center,
-      rgba(34, 211, 238, 0.1) 0%,
-      rgba(168, 85, 247, 0.26) 72%,
-      rgba(34, 211, 238, 0.42) 100%
-    );
-    opacity: 0.85;
-  }
-  75% {
-    box-shadow:
-      inset 0 0 0 14px rgba(168, 85, 247, 0.95),
-      inset 0 0 110px 30px rgba(34, 211, 238, 0.8);
-    background: radial-gradient(
-      circle at center,
-      rgba(168, 85, 247, 0.14) 0%,
-      rgba(34, 211, 238, 0.24) 70%,
-      rgba(168, 85, 247, 0.45) 100%
-    );
-    opacity: 0.95;
-  }
-  100% {
-    box-shadow:
-      inset 0 0 0 10px rgba(34, 211, 238, 0.95),
-      inset 0 0 90px 24px rgba(168, 85, 247, 0.85);
-    background: radial-gradient(
-      circle at center,
-      rgba(34, 211, 238, 0.14) 0%,
-      rgba(168, 85, 247, 0.34) 68%,
-      rgba(34, 211, 238, 0.48) 100%
+      ellipse at center,
+      rgba(7, 4, 15, 0) 42%,
+      rgba(34, 211, 238, 0.16) 78%,
+      rgba(168, 85, 247, 0.38) 100%
     );
     opacity: 1;
   }
 }
 
 .peripheral-strobe-overlay {
-  animation: peripheralStrobeFrame 0.55s ease-in-out infinite;
+  border: none;
+  outline: none;
+  animation: peripheralAmbientWash 1.4s ease-in-out infinite;
 }
 
 button:focus-visible {

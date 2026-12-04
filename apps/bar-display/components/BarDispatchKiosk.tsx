@@ -126,41 +126,17 @@ export function BarDispatchKiosk() {
   });
 
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [audioUnlocked, setAudioUnlocked] = useState(false);
-  const [strobeActive, setStrobeActive] = useState(false);
+  const [testFlashActive, setTestFlashActive] = useState(false);
+  const [acknowledgedKeys, setAcknowledgedKeys] = useState<Record<string, true>>({});
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   // Tracks tickets in manual override alert state: idempotency_key -> dismiss timestamp (ms)
   const [manualFlashUntil, setManualFlashUntil] = useState<Record<string, number>>({});
   const [dismissedManualKeys, setDismissedManualKeys] = useState<Record<string, true>>({});
 
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const strobeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenSentKeysRef = useRef<Set<string>>(new Set());
   const seenManualKeysRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
-
-  const triggerPeripheralStrobe = useCallback(
-    (forceAudio = false) => {
-      setStrobeActive(true);
-      if (strobeTimerRef.current) {
-        clearTimeout(strobeTimerRef.current);
-      }
-      strobeTimerRef.current = setTimeout(() => {
-        setStrobeActive(false);
-      }, 3000);
-
-      if (soundEnabled || forceAudio) {
-        playDispatchChime(audioCtxRef);
-      }
-    },
-    [soundEnabled]
-  );
-
-  useEffect(() => {
-    return () => {
-      if (strobeTimerRef.current) clearTimeout(strobeTimerRef.current);
-    };
-  }, []);
 
   // 500ms ticker for crisp elapsed timers and 5-second manual-override auto-dismiss
   useEffect(() => {
@@ -192,7 +168,7 @@ export function BarDispatchKiosk() {
     return () => clearInterval(id);
   }, []);
 
-  // Detect newly arrived 'sent' tickets (3s purple/cyan peripheral strobe + chime) & manual overrides (5s flash)
+  // Detect newly arrived 'sent' tickets (play chime) & manual overrides (5s flash)
   useEffect(() => {
     if (!hydrated) return;
 
@@ -223,8 +199,8 @@ export function BarDispatchKiosk() {
       }
     }
 
-    if (hasNewSent) {
-      triggerPeripheralStrobe(false);
+    if (hasNewSent && soundEnabled) {
+      playDispatchChime(audioCtxRef);
     }
 
     if (newManualKeys.length > 0) {
@@ -237,7 +213,7 @@ export function BarDispatchKiosk() {
         return next;
       });
     }
-  }, [hydrated, tickets, triggerPeripheralStrobe]);
+  }, [hydrated, soundEnabled, tickets]);
 
   // Active kiosk queue: oldest-first 'sent' tickets + currently flashing manual-override alerts (5s window)
   const visibleQueue = useMemo(() => {
@@ -252,6 +228,17 @@ export function BarDispatchKiosk() {
       })
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }, [dismissedManualKeys, manualFlashUntil, nowMs, tickets]);
+
+  // Continuous peripheral flash stays active until all incoming 'sent' tickets are acknowledged (or test toggle is turned off)
+  const unacknowledgedCount = useMemo(
+    () =>
+      visibleQueue.filter(
+        (t) => t.status === 'sent' && !acknowledgedKeys[t.idempotency_key]
+      ).length,
+    [acknowledgedKeys, visibleQueue]
+  );
+
+  const isPeripheralFlashActive = testFlashActive || unacknowledgedCount > 0;
 
   const completedBarCount = useMemo(
     () => tickets.filter((t) => isBarCompletedStatus(t.status)).length,
@@ -276,23 +263,38 @@ export function BarDispatchKiosk() {
     [tickets]
   );
 
-  const handleTestStrobeAndChime = () => {
-    setSoundEnabled(true);
-    setAudioUnlocked(true);
-    triggerPeripheralStrobe(true);
+  const acknowledgeTicket = useCallback((idempotencyKey: string) => {
+    setAcknowledgedKeys((prev) =>
+      prev[idempotencyKey] ? prev : { ...prev, [idempotencyKey]: true }
+    );
+  }, []);
+
+  const handleMarkReady = useCallback(
+    async (idempotencyKey: string) => {
+      acknowledgeTicket(idempotencyKey);
+      await markReady(idempotencyKey);
+    },
+    [acknowledgeTicket, markReady]
+  );
+
+  const handleToggleTestFlash = () => {
+    const next = !testFlashActive;
+    setTestFlashActive(next);
+    if (next) {
+      setSoundEnabled(true);
+      playDispatchChime(audioCtxRef);
+    }
   };
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
     if (next) {
-      setAudioUnlocked(true);
       playDispatchChime(audioCtxRef);
     }
   };
 
   const handleSimulateIncoming = useCallback(async () => {
-    setAudioUnlocked(true);
     const table = DEMO_TABLES[Math.floor(Math.random() * DEMO_TABLES.length)];
     const staff = DEMO_SERVERS[Math.floor(Math.random() * DEMO_SERVERS.length)];
     const bottle = VIP_DRINK_CATALOG[Math.floor(Math.random() * 6)];
@@ -322,13 +324,14 @@ export function BarDispatchKiosk() {
   const handleSimulateManualOverride = useCallback(async () => {
     const firstActiveSent = visibleQueue.find((t) => t.status === 'sent');
     if (!firstActiveSent) return;
+    acknowledgeTicket(firstActiveSent.idempotency_key);
     await fulfillManually(firstActiveSent.idempotency_key);
-  }, [fulfillManually, visibleQueue]);
+  }, [acknowledgeTicket, fulfillManually, visibleQueue]);
 
   return (
     <main className="relative h-[100dvh] w-full bg-midnight text-purple-50 flex flex-col overflow-hidden select-none">
-      {/* 3-Second Full-Viewport Purple/Cyan Peripheral Strobe Alert */}
-      {strobeActive && (
+      {/* Continuous Borderless Purple/Cyan Peripheral Edge Vignette & Ambient Radial Wash */}
+      {isPeripheralFlashActive && (
         <div
           aria-hidden="true"
           className="fixed inset-0 z-50 pointer-events-none peripheral-strobe-overlay"
@@ -369,7 +372,7 @@ export function BarDispatchKiosk() {
           </div>
         </div>
 
-        {/* Live Counters + Strobe/Audio Unlock + Demo Controls */}
+        {/* Live Counters + Test Flash Toggle + Demo Controls */}
         <div className="flex items-center flex-wrap gap-2">
           <div className="flex items-center gap-2 rounded-2xl bg-midnight/85 border border-purple-500/25 px-3.5 py-2 text-xs font-bold tabular-nums">
             <span className="text-purple-200">
@@ -387,10 +390,15 @@ export function BarDispatchKiosk() {
 
           <button
             type="button"
-            onClick={handleTestStrobeAndChime}
-            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600/40 to-cyan-500/35 hover:brightness-110 active:scale-95 border border-cyan-400/55 text-xs font-extrabold text-white shadow-[0_0_16px_rgba(34,211,238,0.22)] transition-all"
+            aria-pressed={testFlashActive}
+            onClick={handleToggleTestFlash}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95 ${
+              testFlashActive
+                ? 'bg-cyan-400 text-midnight shadow-[0_0_24px_rgba(34,211,238,0.45)]'
+                : 'bg-gradient-to-r from-purple-600/40 to-cyan-500/35 hover:brightness-110 border border-cyan-400/40 text-white shadow-[0_0_16px_rgba(34,211,238,0.2)]'
+            }`}
           >
-            {audioUnlocked ? 'Test Strobe & Chime' : 'Test Strobe & Chime'}
+            {testFlashActive ? 'Stop Test Flash' : 'Start Test Flash'}
           </button>
 
           <button
@@ -449,7 +457,7 @@ export function BarDispatchKiosk() {
         className="relative z-10 flex-1 min-h-0 overflow-y-auto thin-scroll p-5"
       >
         {visibleQueue.length === 0 ? (
-          <div className="h-full min-h-[360px] rounded-3xl border-2 border-dashed border-purple-500/25 bg-plum/40 flex flex-col items-center justify-center text-center p-8">
+          <div className="h-full min-h-[360px] rounded-3xl border border-dashed border-purple-500/25 bg-plum/40 flex flex-col items-center justify-center text-center p-8">
             <div className="w-16 h-16 rounded-3xl bg-purple-500/15 border border-purple-400/30 flex items-center justify-center mb-4">
               <svg
                 className="w-8 h-8 text-purple-300"
@@ -466,8 +474,8 @@ export function BarDispatchKiosk() {
               Bar Queue All Clear
             </h2>
             <p className="text-sm text-purple-200/75 mt-1.5 max-w-md">
-              Incoming VIP bottle &amp; mixer tickets from Nix Staff BYOD trigger a 3-second
-              purple/cyan peripheral strobe and chime.
+              Incoming VIP bottle &amp; mixer tickets from Nix Staff BYOD pulse continuously with a
+              borderless ambient glow until acknowledged or marked ready.
             </p>
           </div>
         ) : (
@@ -478,6 +486,8 @@ export function BarDispatchKiosk() {
                 Math.floor((nowMs - new Date(ticket.created_at).getTime()) / 1000)
               );
               const isManualAlert = isManualOverrideStatus(ticket.status);
+              const isUnacknowledged =
+                ticket.status === 'sent' && !acknowledgedKeys[ticket.idempotency_key];
               const remainingAlertMs = Math.max(
                 0,
                 (manualFlashUntil[ticket.idempotency_key] ?? 0) - nowMs
@@ -495,21 +505,26 @@ export function BarDispatchKiosk() {
               return (
                 <article
                   key={ticket.idempotency_key}
-                  className={`relative rounded-3xl border-2 p-5 flex flex-col justify-between gap-4 transition-all ${
+                  onClick={() => {
+                    if (isUnacknowledged) acknowledgeTicket(ticket.idempotency_key);
+                  }}
+                  className={`relative rounded-3xl p-5 flex flex-col justify-between gap-4 transition-all ${
                     isManualAlert
-                      ? 'bg-zinc-900/90 border-amber-400/75 manual-override-flash'
-                      : isUrgent
-                        ? 'bg-plum/95 border-rose-400/70 shadow-[0_0_32px_rgba(244,63,94,0.2)]'
-                        : isWarning
-                          ? 'bg-plum/95 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.16)]'
-                          : 'bg-plum/95 border-purple-400/50 shadow-[0_12px_36px_rgba(139,92,246,0.22)]'
+                      ? 'bg-zinc-900/90 manual-override-flash'
+                      : isUnacknowledged
+                        ? 'bg-plum/95 incoming-card-glow cursor-pointer'
+                        : isUrgent
+                          ? 'bg-plum/95 shadow-[0_0_32px_rgba(244,63,94,0.24),inset_0_0_24px_rgba(244,63,94,0.14)]'
+                          : isWarning
+                            ? 'bg-plum/95 shadow-[0_0_26px_rgba(245,158,11,0.2),inset_0_0_20px_rgba(245,158,11,0.1)]'
+                            : 'bg-plum/95 border border-purple-500/20 shadow-[0_12px_32px_rgba(139,92,246,0.16)]'
                   }`}
                 >
                   {/* Manual Override Flash Banner (Auto-Dismisses after 5s) */}
                   {isManualAlert && (
                     <div
                       role="alert"
-                      className="rounded-2xl bg-amber-500/20 border border-amber-400/60 px-3.5 py-2.5 space-y-1.5"
+                      className="rounded-2xl bg-amber-500/20 px-3.5 py-2.5 space-y-1.5 shadow-[inset_0_0_18px_rgba(245,158,11,0.25)]"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-display font-extrabold text-xs tracking-wider uppercase text-amber-200">
@@ -532,10 +547,12 @@ export function BarDispatchKiosk() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div
-                        className={`min-w-[68px] h-16 px-3 rounded-2xl border flex flex-col items-center justify-center ${
+                        className={`min-w-[68px] h-16 px-3 rounded-2xl flex flex-col items-center justify-center ${
                           isManualAlert
-                            ? 'bg-zinc-800 border-amber-400/40 text-amber-200'
-                            : 'bg-gradient-to-br from-violet-600/45 to-cyan-500/25 border-cyan-300/55 text-white'
+                            ? 'bg-zinc-800 text-amber-200'
+                            : isUnacknowledged
+                              ? 'bg-gradient-to-br from-violet-600/50 to-cyan-500/35 text-white shadow-[0_0_20px_rgba(34,211,238,0.28)]'
+                              : 'bg-gradient-to-br from-violet-600/35 to-purple-800/40 text-white'
                         }`}
                       >
                         <span className="text-[9px] uppercase tracking-widest opacity-80 font-bold">
@@ -551,10 +568,15 @@ export function BarDispatchKiosk() {
                           <span className="text-[11px] uppercase tracking-wider text-purple-300/75 font-bold">
                             Server
                           </span>
-                          {!isManualAlert && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/60 text-[10px] font-extrabold tracking-wider text-cyan-200 animate-pulse">
+                          {isUnacknowledged && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-400/20 text-[10px] font-extrabold tracking-wider text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.3)] animate-pulse">
                               <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
                               NEW
+                            </span>
+                          )}
+                          {!isManualAlert && !isUnacknowledged && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/25 text-[10px] font-bold text-purple-200">
+                              IN PREP
                             </span>
                           )}
                         </div>
@@ -569,14 +591,14 @@ export function BarDispatchKiosk() {
 
                     {/* Elapsed Timer Badge */}
                     <div
-                      className={`px-3 py-1.5 rounded-xl border font-mono font-extrabold text-sm tabular-nums ${
+                      className={`px-3 py-1.5 rounded-xl font-mono font-extrabold text-sm tabular-nums ${
                         isManualAlert
-                          ? 'bg-zinc-800 border-zinc-600 text-zinc-300 line-through'
+                          ? 'bg-zinc-800 text-zinc-300 line-through'
                           : isUrgent
-                            ? 'bg-rose-500/25 border-rose-400 text-rose-200 animate-pulse'
+                            ? 'bg-rose-500/25 text-rose-200 animate-pulse'
                             : isWarning
-                              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                              : 'bg-midnight border-purple-400/35 text-purple-100'
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : 'bg-midnight/90 text-purple-100'
                       }`}
                     >
                       {formatElapsed(elapsedSec)}
@@ -585,7 +607,7 @@ export function BarDispatchKiosk() {
 
                   {/* Large Legible Itemized Bottles & Mixers */}
                   <ul
-                    className={`space-y-2.5 border-y border-purple-500/20 py-3.5 ${
+                    className={`space-y-2.5 border-y border-purple-500/15 py-3.5 ${
                       isManualAlert ? 'opacity-55 line-through' : ''
                     }`}
                   >
@@ -595,7 +617,7 @@ export function BarDispatchKiosk() {
                         className="flex items-center justify-between gap-3 text-base"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="shrink-0 min-w-[36px] h-9 px-2 rounded-xl bg-purple-500/25 border border-purple-400/45 text-white font-display font-extrabold text-base flex items-center justify-center tabular-nums">
+                          <span className="shrink-0 min-w-[36px] h-9 px-2 rounded-xl bg-purple-500/25 text-white font-display font-extrabold text-base flex items-center justify-center tabular-nums">
                             {item.qty}×
                           </span>
                           <span className="font-bold text-white leading-snug">{item.name}</span>
@@ -605,24 +627,41 @@ export function BarDispatchKiosk() {
                   </ul>
 
                   {ticket.notes && (
-                    <div className="rounded-xl bg-midnight/90 border border-purple-400/30 px-3.5 py-2 text-xs font-semibold text-purple-200">
+                    <div className="rounded-xl bg-midnight/90 px-3.5 py-2 text-xs font-semibold text-purple-200">
                       Prep Note: <span className="text-white">{ticket.notes}</span>
                     </div>
                   )}
 
-                  {/* Primary Action CTA: Mark Ready / Poured -> status: 'ready' */}
+                  {/* Actions: Acknowledge / On It (stops continuous flash) + Mark Ready / Poured */}
                   {isManualAlert ? (
-                    <div className="w-full min-h-[56px] rounded-2xl bg-zinc-800/90 border border-amber-400/40 text-amber-200 font-display font-extrabold text-sm flex items-center justify-center text-center px-4">
+                    <div className="w-full min-h-[56px] rounded-2xl bg-zinc-800/90 text-amber-200 font-display font-extrabold text-sm flex items-center justify-center text-center px-4">
                       DO NOT POUR — CLEARING IN {remainingAlertSec}s
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => void markReady(ticket.idempotency_key)}
-                      className="w-full min-h-[56px] rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition-all"
-                    >
-                      Mark Ready / Poured
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {isUnacknowledged && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            acknowledgeTicket(ticket.idempotency_key);
+                          }}
+                          className="shrink-0 min-h-[56px] px-4 rounded-2xl bg-cyan-400/20 hover:bg-cyan-400/30 active:scale-[0.98] text-cyan-100 font-display font-extrabold text-xs tracking-wide shadow-[0_0_18px_rgba(34,211,238,0.22)] transition-all"
+                        >
+                          On It
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleMarkReady(ticket.idempotency_key);
+                        }}
+                        className="flex-1 min-h-[56px] rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition-all"
+                      >
+                        Mark Ready / Poured
+                      </button>
+                    </div>
                   )}
                 </article>
               );
@@ -643,12 +682,12 @@ export function BarDispatchKiosk() {
             recentCleared.map((t) => (
               <span
                 key={t.idempotency_key}
-                className={`shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
                   isManualOverrideStatus(t.status)
-                    ? 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                    ? 'bg-amber-500/15 text-amber-200'
                     : t.status === 'delivered'
-                      ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200'
-                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                      ? 'bg-cyan-500/15 text-cyan-200'
+                      : 'bg-emerald-500/15 text-emerald-200'
                 }`}
               >
                 {t.table_id} •{' '}

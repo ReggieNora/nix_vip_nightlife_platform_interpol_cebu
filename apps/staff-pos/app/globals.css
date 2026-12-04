@@ -55,37 +55,69 @@ body {
   box-shadow: 0 6px 24px rgba(139, 92, 246, 0.42);
 }
 
-/* Repeating 3-second high-visibility emerald-green pickup alert flash */
-@keyframes emeraldPickupFlash {
+/* Repeating 3-second seamless, borderless emerald ambient edge vignette */
+@keyframes emeraldPickupAmbient {
   0%,
   100% {
     box-shadow:
-      inset 0 0 0 8px rgba(52, 211, 153, 0.98),
-      inset 0 0 95px 28px rgba(16, 185, 129, 0.72);
-    background-color: rgba(6, 78, 59, 0.96);
+      inset 0 0 90px 26px rgba(16, 185, 129, 0.68),
+      inset 0 0 150px 44px rgba(52, 211, 153, 0.32);
+    background: radial-gradient(
+      ellipse at center,
+      rgba(2, 44, 34, 0.88) 28%,
+      rgba(6, 95, 70, 0.94) 74%,
+      rgba(16, 185, 129, 0.85) 100%
+    );
   }
-  20% {
+  28% {
     box-shadow:
-      inset 0 0 0 14px rgba(110, 231, 183, 1),
-      inset 0 0 130px 42px rgba(52, 211, 153, 0.9);
-    background-color: rgba(4, 120, 87, 0.97);
+      inset 0 0 120px 36px rgba(52, 211, 153, 0.88),
+      inset 0 0 180px 56px rgba(16, 185, 129, 0.45);
+    background: radial-gradient(
+      ellipse at center,
+      rgba(4, 60, 46, 0.86) 24%,
+      rgba(5, 122, 85, 0.94) 72%,
+      rgba(52, 211, 153, 0.88) 100%
+    );
   }
-  45% {
+  60% {
     box-shadow:
-      inset 0 0 0 6px rgba(16, 185, 129, 0.75),
-      inset 0 0 70px 16px rgba(6, 95, 70, 0.65);
-    background-color: rgba(2, 44, 34, 0.96);
-  }
-  70% {
-    box-shadow:
-      inset 0 0 0 12px rgba(52, 211, 153, 0.95),
-      inset 0 0 110px 32px rgba(16, 185, 129, 0.8);
-    background-color: rgba(6, 95, 70, 0.96);
+      inset 0 0 75px 20px rgba(16, 185, 129, 0.48),
+      inset 0 0 125px 34px rgba(6, 95, 70, 0.28);
+    background: radial-gradient(
+      ellipse at center,
+      rgba(2, 34, 27, 0.92) 32%,
+      rgba(4, 72, 54, 0.95) 78%,
+      rgba(16, 185, 129, 0.62) 100%
+    );
   }
 }
 
 .pickup-emerald-flash {
-  animation: emeraldPickupFlash 3s ease-in-out infinite;
+  border: none;
+  outline: none;
+  animation: emeraldPickupAmbient 3s ease-in-out infinite;
+}
+
+/* Soft borderless ambient glow for Ready at Bar ticket cards */
+@keyframes readyCardAmbient {
+  0%,
+  100% {
+    box-shadow:
+      0 0 24px rgba(16, 185, 129, 0.22),
+      inset 0 0 24px rgba(52, 211, 153, 0.16);
+  }
+  50% {
+    box-shadow:
+      0 0 34px rgba(52, 211, 153, 0.3),
+      inset 0 0 34px rgba(16, 185, 129, 0.24);
+  }
+}
+
+.ready-card-glow {
+  border: none;
+  outline: none;
+  animation: readyCardAmbient 2.2s ease-in-out infinite;
 }
 
 button:focus-visible,

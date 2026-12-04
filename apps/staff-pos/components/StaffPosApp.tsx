@@ -877,16 +877,16 @@ export function StaffPosApp() {
                       return (
                         <article
                           key={ticket.idempotency_key}
-                          className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                          className={`rounded-2xl p-3.5 space-y-2.5 ${
                             isReadyAtBar
-                              ? 'bg-emerald-950/50 border-emerald-400/70 shadow-[0_0_24px_rgba(16,185,129,0.22)]'
+                              ? 'bg-emerald-950/60 ready-card-glow'
                               : isCached
-                                ? 'bg-amber-950/30 border-amber-400/45'
+                                ? 'bg-amber-950/35 shadow-[0_0_20px_rgba(245,158,11,0.16),inset_0_0_18px_rgba(245,158,11,0.1)]'
                                 : isSent
-                                  ? 'bg-plum/90 border-purple-400/40'
+                                  ? 'bg-plum/90 border border-purple-500/20'
                                   : isManual
-                                    ? 'bg-zinc-900/70 border-amber-500/30 opacity-85'
-                                    : 'bg-emerald-950/25 border-emerald-400/30 opacity-85'
+                                    ? 'bg-zinc-900/70 border border-amber-500/20 opacity-85'
+                                    : 'bg-emerald-950/25 border border-emerald-500/20 opacity-85'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -1186,17 +1186,26 @@ export function StaffPosApp() {
             </nav>
 
             {/* =============================================================== */}
-            {/* FULL-SCREEN EMERALD PICKUP ALERT OVERLAY (REPEATING 3s FLASH)   */}
+            {/* FULL-SCREEN BORDERLESS EMERALD PICKUP ALERT OVERLAY (3s WASH)   */}
             {/* =============================================================== */}
             {activePickupTicket && (
               <div
                 role="alertdialog"
                 aria-modal="true"
                 aria-labelledby="pickup-alert-title"
-                className="absolute inset-0 z-50 pickup-emerald-flash flex flex-col justify-between p-5 text-white overflow-y-auto"
+                className="fixed sm:absolute inset-0 z-50 pickup-emerald-flash flex flex-col justify-between p-5 text-white overflow-y-auto"
               >
-                <div className="space-y-2 text-center pt-3">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-300/25 border border-emerald-200/70 text-[11px] font-extrabold uppercase tracking-[0.24em] text-emerald-100">
+                {/* Dedicated pointer-events-none radial edge vignette layer */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none fixed inset-0 z-0"
+                  style={{
+                    boxShadow: 'inset 0 0 90px 24px rgba(16, 185, 129, 0.45)',
+                    border: 'none',
+                  }}
+                />
+                <div className="relative z-10 space-y-2 text-center pt-3">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-300/20 text-[11px] font-extrabold uppercase tracking-[0.24em] text-emerald-100 shadow-[0_0_18px_rgba(52,211,153,0.3)]">
                     <span className="w-2 h-2 rounded-full bg-emerald-200 animate-ping" />
                     BAR DISPATCH READY
                   </div>
@@ -1218,7 +1227,7 @@ export function StaffPosApp() {
                 </div>
 
                 {/* Itemized Bottles & Mixers Ready for Runner */}
-                <div className="my-4 rounded-3xl bg-black/45 border border-emerald-300/45 backdrop-blur-md p-4 space-y-2.5">
+                <div className="relative z-10 my-4 rounded-3xl bg-black/45 backdrop-blur-md p-4 space-y-2.5 shadow-[inset_0_0_28px_rgba(52,211,153,0.18)]">
                   <span className="text-[10px] uppercase tracking-widest text-emerald-200 font-bold block">
                     Collect From Main VIP Bar
                   </span>
@@ -1236,14 +1245,14 @@ export function StaffPosApp() {
                     ))}
                   </ul>
                   {activePickupTicket.notes && (
-                    <p className="text-xs font-semibold text-emerald-100 bg-emerald-950/70 border border-emerald-400/35 rounded-xl px-3 py-2">
+                    <p className="text-xs font-semibold text-emerald-100 bg-emerald-950/70 rounded-xl px-3 py-2">
                       Note: {activePickupTicket.notes}
                     </p>
                   )}
                 </div>
 
                 {/* Prominent Confirm Pickup Button */}
-                <div className="space-y-2 pb-2">
+                <div className="relative z-10 space-y-2 pb-2">
                   <button
                     type="button"
                     disabled={confirmingPickup}
