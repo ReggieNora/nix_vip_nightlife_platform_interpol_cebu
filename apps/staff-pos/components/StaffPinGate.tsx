@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { NIX_CAT_EMBLEM } from '@nix/ui';
 import { OWNER_DEMO_PIN } from './OwnerPinModal';
 import {
   evaluateClockInEligibility,
@@ -81,11 +81,11 @@ export function StaffPinGate({ attendanceRecords, onUnlock }: StaffPinGateProps)
           <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
         </svg>
 
-        <h1 className="font-display font-extrabold text-xl text-white tracking-wide mt-2.5">
-          Nix Staff BYOD
+        <h1 className="font-display font-extrabold text-[20px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] mt-3 drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+          INTERPOL
         </h1>
-        <p className="text-[11px] uppercase tracking-[0.26em] text-purple-300/80 font-bold mt-0.5">
-          {INTERPOL_CEBU_BRAND.name} • {INTERPOL_CEBU_BRAND.city}
+        <p className="text-[10px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-1 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+          STAFF
         </p>
       </div>
 
