@@ -10,6 +10,13 @@ import {
 } from '@nix/database';
 import type { SettledTabRecord } from './CustomerTabModal';
 import { ShiftZReadModal, type ShiftZReadData } from './ShiftZReadModal';
+import {
+  evaluateClockInEligibility,
+  formatClockDuration,
+  formatClockTime,
+  type StaffAttendanceRecord,
+  type StaffProfileId,
+} from './staffAttendance';
 
 export interface LiveTableWithSpend extends StaffTableSnapshot {
   currentSpendPhp: number;
@@ -23,15 +30,18 @@ interface OwnerDashboardProps {
   outOfStockSkus: Record<string, true>;
   customMinSpends: Record<string, number>;
   recalledTicketKeys: Record<string, string>;
+  attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
+  nowMs: number;
   onToggleOutOfStock: (skuId: string) => void;
   onRestoreAllStock: () => void;
   onAdjustBoothMinSpend: (tableCode: string, nextMinPhp: number) => void;
   onResetBoothMinSpends: () => void;
+  onToggleShiftOverride: (id: StaffProfileId) => void;
   onInspectTicket: (idempotencyKey: string) => void;
   onLockOwnerView: () => void;
 }
 
-type OwnerSectionFilter = 'all' | 'kpis' | 'stock' | 'booths' | 'audit';
+type OwnerSectionFilter = 'all' | 'kpis' | 'roster' | 'stock' | 'booths' | 'audit';
 
 const QUICK_MIN_PRESETS = [10000, 15000, 25000, 40000] as const;
 
@@ -91,10 +101,13 @@ export function OwnerDashboard({
   outOfStockSkus,
   customMinSpends,
   recalledTicketKeys,
+  attendanceRecords,
+  nowMs,
   onToggleOutOfStock,
   onRestoreAllStock,
   onAdjustBoothMinSpend,
   onResetBoothMinSpends,
+  onToggleShiftOverride,
   onInspectTicket,
   onLockOwnerView,
 }: OwnerDashboardProps) {
@@ -339,7 +352,15 @@ export function OwnerDashboard({
   const topBottleMaxRev = metrics.topBottles[0]?.revenuePhp || 1;
   const topStaffMaxSales = metrics.staffLeaderboard[0]?.salesPhp || 1;
 
+  const rosterList = useMemo(
+    () => [attendanceRecords.marco, attendanceRecords.ken, attendanceRecords.bea],
+    [attendanceRecords]
+  );
+  const totalBlockedAttempts = rosterList.reduce((sum, r) => sum + r.blockedAttemptCount, 0);
+  const clockedInCount = rosterList.filter((r) => r.clockedIn).length;
+
   const showKpis = section === 'all' || section === 'kpis';
+  const showRoster = section === 'all' || section === 'roster';
   const showStock = section === 'all' || section === 'stock';
   const showBooths = section === 'all' || section === 'booths';
   const showAudit = section === 'all' || section === 'audit';
@@ -400,6 +421,13 @@ export function OwnerDashboard({
             [
               { id: 'all', label: 'All' },
               { id: 'kpis', label: 'KPIs' },
+              {
+                id: 'roster',
+                label:
+                  totalBlockedAttempts > 0
+                    ? `Roster (${clockedInCount}/3 • ${totalBlockedAttempts}!)`
+                    : `Roster (${clockedInCount}/3)`,
+              },
               {
                 id: 'stock',
                 label: metrics.outOfStockCount > 0 ? `86 Stock (${metrics.outOfStockCount})` : '86 Stock',
@@ -661,7 +689,151 @@ export function OwnerDashboard({
         )}
 
         {/* ============================================================= */}
-        {/* 2. 86 / OUT-OF-STOCK BOTTLE TOGGLES                           */}
+        {/* 2. STAFF ATTENDANCE & SHIFT ROSTER (GEOFENCED + OVERRIDE)     */}
+        {/* ============================================================= */}
+        {showRoster && (
+          <section
+            aria-label="Staff Attendance and Shift Roster"
+            className="rounded-2xl bg-plum/85 border border-purple-500/25 p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
+                  Staff Attendance &amp; Shift Roster
+                </h3>
+                <p className="text-[10px] text-purple-300/75 mt-0.5">
+                  75m Interpol Cebu GPS perimeter &amp; shift schedule gate
+                </p>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-extrabold text-emerald-200 tabular-nums">
+                {clockedInCount}/{rosterList.length} On Duty
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {rosterList.map((emp) => {
+                const elig = evaluateClockInEligibility(emp);
+                const isBlocked = !emp.clockedIn && !elig.canClockIn;
+                const needsOverrideControl = !emp.inSchedule || emp.ownerShiftOverride;
+
+                return (
+                  <div
+                    key={emp.id}
+                    className={`rounded-xl p-3 border space-y-2 transition-colors ${
+                      emp.clockedIn
+                        ? 'bg-emerald-950/25 border-emerald-500/30'
+                        : isBlocked
+                          ? 'bg-rose-950/30 border-rose-500/35'
+                          : 'bg-midnight/85 border-purple-500/20'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-display font-extrabold text-xs text-white">
+                            {emp.name}
+                          </span>
+                          {emp.ownerShiftOverride && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/45 text-[8px] font-extrabold uppercase text-amber-200">
+                              Override Approved
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-purple-300/80 tabular-nums mt-0.5">
+                          Shift: {emp.shiftWindow} •{' '}
+                          {emp.clockedIn
+                            ? `In ${formatClockTime(emp.clockedInAt)} (${formatClockDuration(
+                                emp.clockedInAt,
+                                nowMs
+                              )})`
+                            : emp.clockedOutAt
+                              ? `Out ${formatClockTime(emp.clockedOutAt)}`
+                              : 'Not clocked in yet'}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase border ${
+                          emp.clockedIn
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                            : isBlocked
+                              ? 'bg-rose-500/25 border-rose-400/55 text-rose-100'
+                              : 'bg-cyan-500/20 border-cyan-400/45 text-cyan-200'
+                        }`}
+                      >
+                        {emp.clockedIn
+                          ? 'Clocked In'
+                          : isBlocked
+                            ? 'Blocked'
+                            : 'Ready'}
+                      </span>
+                    </div>
+
+                    {/* Geofence Telemetry Pill */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-bold ${
+                          elig.withinGeofence
+                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                            : 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            elig.withinGeofence ? 'bg-emerald-400' : 'bg-rose-400'
+                          }`}
+                        />
+                        {elig.withinGeofence
+                          ? `GPS Verified • ${elig.distanceLabel}`
+                          : `Outside Perimeter • ${elig.distanceLabel} away`}
+                      </span>
+                      <span className="text-purple-300/70 truncate">{emp.locationLabel}</span>
+                    </div>
+
+                    {/* Blocked Clock-In Attempt Alert */}
+                    {emp.blockedAttemptCount > 0 && (
+                      <div className="rounded-lg bg-rose-950/60 border border-rose-500/35 px-2.5 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="font-extrabold text-rose-200 uppercase tracking-wider">
+                            Blocked Clock-In Alert ({emp.blockedAttemptCount})
+                          </span>
+                          <span className="font-mono text-rose-300/80 tabular-nums">
+                            {formatAuditTime(emp.lastBlockedAttemptAt)}
+                          </span>
+                        </div>
+                        {emp.lastBlockedReason && (
+                          <p className="text-[10px] text-rose-100/85 leading-snug">
+                            {emp.lastBlockedReason}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* One-Tap Owner Shift Override for Unscheduled / Blocked Staff */}
+                    {needsOverrideControl && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleShiftOverride(emp.id)}
+                        className={`w-full py-2 px-3 rounded-xl border text-[11px] font-extrabold transition-all active:scale-[0.99] ${
+                          emp.ownerShiftOverride
+                            ? 'bg-white/5 hover:bg-rose-500/20 border-amber-400/40 text-amber-200'
+                            : 'bg-gradient-to-r from-amber-500/90 to-orange-500/90 hover:brightness-110 border-amber-300/60 text-midnight shadow-[0_4px_16px_rgba(245,158,11,0.28)]'
+                        }`}
+                      >
+                        {emp.ownerShiftOverride
+                          ? `Revoke Shift Override for ${emp.shortName}`
+                          : `Approve Shift Override for ${emp.shortName}`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ============================================================= */}
+        {/* 3. 86 / OUT-OF-STOCK BOTTLE TOGGLES                           */}
         {/* ============================================================= */}
         {showStock && (
           <section

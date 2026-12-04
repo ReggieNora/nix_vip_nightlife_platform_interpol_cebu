@@ -15,7 +15,19 @@ import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
+import { ShiftClockModal } from './ShiftClockModal';
 import { StaffPinGate } from './StaffPinGate';
+import {
+  ATTENDANCE_STORAGE_KEY,
+  createDefaultAttendanceRecords,
+  evaluateClockInEligibility,
+  findAttendanceByStaffName,
+  formatClockDuration,
+  formatDistanceLabel,
+  INTERPOL_CEBU_COORDS,
+  type StaffAttendanceRecord,
+  type StaffProfileId,
+} from './staffAttendance';
 import { TicketBottleBackdrop } from './TicketBottleBackdrop';
 import { TicketDetailModal } from './TicketDetailModal';
 
@@ -166,6 +178,10 @@ export function StaffPosApp() {
   const [outOfStockSkus, setOutOfStockSkus] = useState<Record<string, true>>({});
   const [customMinSpends, setCustomMinSpends] = useState<Record<string, number>>({});
   const [recalledTicketKeys, setRecalledTicketKeys] = useState<Record<string, string>>({});
+  const [attendanceRecords, setAttendanceRecords] = useState<
+    Record<StaffProfileId, StaffAttendanceRecord>
+  >(() => createDefaultAttendanceRecords());
+  const [clockModalOpen, setClockModalOpen] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
   const lastBoothTapRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
@@ -229,6 +245,18 @@ export function StaffPosApp() {
       const rawMins = window.localStorage.getItem(CUSTOM_MIN_SPENDS_STORAGE_KEY);
       if (rawMins) {
         setCustomMinSpends(JSON.parse(rawMins) as Record<string, number>);
+      }
+      const rawAttendance = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+      if (rawAttendance) {
+        const parsed = JSON.parse(rawAttendance) as Partial<
+          Record<StaffProfileId, StaffAttendanceRecord>
+        >;
+        const defaults = createDefaultAttendanceRecords();
+        setAttendanceRecords({
+          marco: parsed.marco ? { ...defaults.marco, ...parsed.marco } : defaults.marco,
+          ken: parsed.ken ? { ...defaults.ken, ...parsed.ken } : defaults.ken,
+          bea: parsed.bea ? { ...defaults.bea, ...parsed.bea } : defaults.bea,
+        });
       }
     } catch {
       // Ignore storage errors
@@ -398,6 +426,8 @@ export function StaffPosApp() {
       setOutOfStockSkus({});
       setCustomMinSpends({});
       setRecalledTicketKeys({});
+      setAttendanceRecords(createDefaultAttendanceRecords(Date.now()));
+      setClockModalOpen(false);
       setOwnerUnlocked(false);
       setOwnerPinModalOpen(false);
       setActiveTab((prev) => (prev === 'owner' ? 'order' : prev));
@@ -405,6 +435,7 @@ export function StaffPosApp() {
         window.localStorage.removeItem(SETTLED_TABS_STORAGE_KEY);
         window.localStorage.removeItem(OUT_OF_STOCK_STORAGE_KEY);
         window.localStorage.removeItem(CUSTOM_MIN_SPENDS_STORAGE_KEY);
+        window.localStorage.removeItem(ATTENDANCE_STORAGE_KEY);
       } catch {
         // Ignore
       }
@@ -489,6 +520,178 @@ export function StaffPosApp() {
     showToast('Booth minimums restored to default', 'info');
   };
 
+  const updateAttendanceRecord = useCallback(
+    (id: StaffProfileId, updater: (prev: StaffAttendanceRecord) => StaffAttendanceRecord) => {
+      setAttendanceRecords((prev) => {
+        const next: Record<StaffProfileId, StaffAttendanceRecord> = {
+          ...prev,
+          [id]: updater(prev[id]),
+        };
+        try {
+          window.localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleRecordBlockedAttempt = useCallback(
+    (id: StaffProfileId) => {
+      const current = attendanceRecords[id];
+      const elig = evaluateClockInEligibility(current);
+      const reasons = [elig.geofenceRejection, elig.scheduleRejection].filter(Boolean).join(' • ');
+      const nowIso = new Date().toISOString();
+
+      updateAttendanceRecord(id, (prev) => ({
+        ...prev,
+        blockedAttemptCount: prev.blockedAttemptCount + 1,
+        lastBlockedAttemptAt: nowIso,
+        lastBlockedReason: reasons || 'Outside shift/geofence window',
+      }));
+      showToast(
+        `${current.shortName}: Clock-In Blocked — logged to Owner Roster`,
+        'warn'
+      );
+    },
+    [attendanceRecords, showToast, updateAttendanceRecord]
+  );
+
+  const handleClockIn = useCallback(
+    (id: StaffProfileId) => {
+      const current = attendanceRecords[id];
+      const elig = evaluateClockInEligibility(current);
+      if (!elig.canClockIn) {
+        handleRecordBlockedAttempt(id);
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      updateAttendanceRecord(id, (prev) => ({
+        ...prev,
+        clockedIn: true,
+        clockedInAt: nowIso,
+        gpsVerified: elig.withinGeofence,
+      }));
+      setClockModalOpen(false);
+      showToast(
+        current.ownerShiftOverride
+          ? `${current.shortName} Clocked In (Owner Shift Override)`
+          : `${current.shortName} Clocked In • GPS Verified (${elig.distanceLabel})`,
+        'success'
+      );
+    },
+    [attendanceRecords, handleRecordBlockedAttempt, showToast, updateAttendanceRecord]
+  );
+
+  const handleClockOut = useCallback(
+    (id: StaffProfileId) => {
+      const current = attendanceRecords[id];
+      const nowIso = new Date().toISOString();
+      updateAttendanceRecord(id, (prev) => ({
+        ...prev,
+        clockedIn: false,
+        clockedOutAt: nowIso,
+      }));
+      setClockModalOpen(false);
+      showToast(`${current.shortName} Clocked Out — shift ended`, 'info');
+    },
+    [attendanceRecords, showToast, updateAttendanceRecord]
+  );
+
+  const handleToggleDemoLocation = useCallback(
+    (id: StaffProfileId) => {
+      const current = attendanceRecords[id];
+      const isCurrentlyInside = current.distanceMeters <= INTERPOL_CEBU_COORDS.radiusMeters;
+      updateAttendanceRecord(id, (prev) =>
+        isCurrentlyInside
+          ? {
+              ...prev,
+              distanceMeters: 3400,
+              locationLabel: 'Off-Site • 3.4 km away (AS Fortuna)',
+              gpsVerified: false,
+              gpsSource: 'demo',
+            }
+          : {
+              ...prev,
+              distanceMeters: 18,
+              locationLabel: 'On-Site • 18m from Interpol Cebu',
+              gpsVerified: true,
+              gpsSource: 'demo',
+            }
+      );
+      showToast(
+        isCurrentlyInside
+          ? `Demo GPS: ${current.shortName} moved Off-Site (3.4 km)`
+          : `Demo GPS: ${current.shortName} moved On-Site (18m)`,
+        'info'
+      );
+    },
+    [attendanceRecords, showToast, updateAttendanceRecord]
+  );
+
+  const handleApplyLiveGps = useCallback(
+    (id: StaffProfileId, distanceMeters: number) => {
+      const within = distanceMeters <= INTERPOL_CEBU_COORDS.radiusMeters;
+      const distText = formatDistanceLabel(distanceMeters);
+      updateAttendanceRecord(id, (prev) => ({
+        ...prev,
+        distanceMeters,
+        locationLabel: within
+          ? `On-Site • ${distText} from Interpol Cebu`
+          : `Off-Site • ${distText} away (Live GPS)`,
+        gpsVerified: within,
+        gpsSource: 'live',
+      }));
+    },
+    [updateAttendanceRecord]
+  );
+
+  const handleResetDemoGps = useCallback(
+    (id: StaffProfileId) => {
+      const defaults = createDefaultAttendanceRecords();
+      const base = defaults[id];
+      updateAttendanceRecord(id, (prev) => ({
+        ...prev,
+        distanceMeters: base.distanceMeters,
+        locationLabel: base.locationLabel,
+        gpsVerified: base.gpsVerified,
+        gpsSource: 'demo',
+      }));
+    },
+    [updateAttendanceRecord]
+  );
+
+  const handleToggleShiftOverride = useCallback(
+    (id: StaffProfileId) => {
+      const current = attendanceRecords[id];
+      const nextOverride = !current.ownerShiftOverride;
+      updateAttendanceRecord(id, (prev) => ({
+        ...prev,
+        ownerShiftOverride: nextOverride,
+      }));
+      showToast(
+        nextOverride
+          ? `Shift Override approved for ${current.shortName} — clock-in authorized`
+          : `Shift Override revoked for ${current.shortName}`,
+        nextOverride ? 'success' : 'warn'
+      );
+    },
+    [attendanceRecords, showToast, updateAttendanceRecord]
+  );
+
+  const activeAttendance = useMemo(
+    () => findAttendanceByStaffName(attendanceRecords, staffName),
+    [attendanceRecords, staffName]
+  );
+
+  const activeAttendanceEligibility = useMemo(
+    () => (activeAttendance ? evaluateClockInEligibility(activeAttendance) : null),
+    [activeAttendance]
+  );
+
   const handleBoothPillTap = (tableCode: string) => {
     const now = Date.now();
     const prev = lastBoothTapRef.current;
@@ -567,6 +770,11 @@ export function StaffPosApp() {
   );
 
   const adjustCart = (skuId: string, delta: number) => {
+    if (activeAttendance && !activeAttendance.clockedIn) {
+      setClockModalOpen(true);
+      showToast('Clock in on-site to unlock order entry', 'warn');
+      return;
+    }
     if (delta > 0 && outOfStockSkus[skuId]) {
       const item = VIP_DRINK_CATALOG.find((c) => c.sku_id === skuId);
       showToast(`${item?.shortName || 'Item'} is 86'd / Sold Out`, 'warn');
@@ -692,6 +900,7 @@ export function StaffPosApp() {
 
         {!staffName ? (
           <StaffPinGate
+            attendanceRecords={attendanceRecords}
             onUnlock={(name, options) => {
               unlockStaffAudio(audioCtxRef);
               initializedTicketsRef.current = false;
@@ -706,7 +915,18 @@ export function StaffPosApp() {
               } else {
                 setOwnerUnlocked(false);
                 setActiveTab('order');
-                showToast(`Signed in as ${name}`, 'success');
+                const matchedAttendance = findAttendanceByStaffName(attendanceRecords, name);
+                const elig = matchedAttendance
+                  ? evaluateClockInEligibility(matchedAttendance)
+                  : null;
+                if (matchedAttendance && !matchedAttendance.clockedIn && elig && !elig.canClockIn) {
+                  showToast(
+                    `${matchedAttendance.shortName}: Clock-In Blocked (${elig.distanceLabel} • Off-Schedule)`,
+                    'warn'
+                  );
+                } else {
+                  showToast(`Signed in as ${name}`, 'success');
+                }
               }
             }}
           />
@@ -737,9 +957,40 @@ export function StaffPosApp() {
                   <h1 className="font-display font-extrabold text-xs text-white leading-tight truncate">
                     Nix Staff BYOD
                   </h1>
-                  <p className="text-[10px] text-purple-300/80 font-semibold truncate">
-                    {staffName} • {demoMode ? 'Demo' : 'Live'}
-                  </p>
+                  <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                    <p className="text-[10px] text-purple-300/80 font-semibold truncate">
+                      {staffName}
+                    </p>
+                    {activeAttendance && activeAttendanceEligibility && (
+                      <button
+                        type="button"
+                        onClick={() => setClockModalOpen(true)}
+                        title="Open Shift & GPS Geofence Clock-In"
+                        className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-extrabold tabular-nums transition-all active:scale-95 ${
+                          activeAttendance.clockedIn
+                            ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/25'
+                            : activeAttendanceEligibility.canClockIn
+                              ? 'bg-cyan-500/15 border-cyan-400/45 text-cyan-200 hover:bg-cyan-500/25'
+                              : 'bg-rose-500/20 border-rose-400/55 text-rose-200 hover:bg-rose-500/30 animate-pulse'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            activeAttendance.clockedIn
+                              ? 'bg-emerald-400'
+                              : activeAttendanceEligibility.canClockIn
+                                ? 'bg-cyan-300'
+                                : 'bg-rose-400'
+                          }`}
+                        />
+                        {activeAttendance.clockedIn
+                          ? `In • ${formatClockDuration(activeAttendance.clockedInAt, nowMs)}`
+                          : activeAttendanceEligibility.canClockIn
+                            ? 'Clock In'
+                            : `Blocked • ${activeAttendanceEligibility.distanceLabel}`}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -826,6 +1077,98 @@ export function StaffPosApp() {
             {/* =============================================================== */}
             {activeTab === 'order' && (
               <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* Shift & Geofence Clock-In Gate when active employee is NOT clocked in */}
+                {activeAttendance &&
+                  !activeAttendance.clockedIn &&
+                  activeAttendanceEligibility && (
+                    <div className="shrink-0 mx-3.5 mt-2.5 rounded-2xl p-3.5 border space-y-2.5 bg-plum/95 shadow-[0_10px_28px_rgba(0,0,0,0.45)] border-purple-400/35">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span
+                            className={`text-[9px] uppercase tracking-[0.2em] font-extrabold block ${
+                              activeAttendanceEligibility.canClockIn
+                                ? 'text-cyan-300'
+                                : 'text-rose-300'
+                            }`}
+                          >
+                            {activeAttendanceEligibility.canClockIn
+                              ? 'Shift Ready • Clock In to Unlock POS'
+                              : 'Clock-In Blocked • Order Entry Locked'}
+                          </span>
+                          <p className="font-display font-extrabold text-sm text-white mt-0.5">
+                            {activeAttendance.name} • {activeAttendance.shiftWindow}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setClockModalOpen(true)}
+                          className="shrink-0 px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-purple-500/25 text-[10px] font-bold text-purple-200"
+                        >
+                          GPS / Demo
+                        </button>
+                      </div>
+
+                      {/* Live GPS & Schedule Badges */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeAttendanceEligibility.withinGeofence ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-200">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                            Within 75m Club Perimeter ({activeAttendanceEligibility.distanceLabel})
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/55 text-[10px] font-extrabold text-rose-100">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                            {activeAttendanceEligibility.geofenceRejection}
+                          </span>
+                        )}
+
+                        {activeAttendance.ownerShiftOverride ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">
+                            Owner Shift Override Approved
+                          </span>
+                        ) : activeAttendanceEligibility.scheduleAllowed ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-200">
+                            Scheduled Shift Active
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-100">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            {activeAttendanceEligibility.scheduleRejection}
+                          </span>
+                        )}
+                      </div>
+
+                      {activeAttendanceEligibility.canClockIn ? (
+                        <button
+                          type="button"
+                          onClick={() => handleClockIn(activeAttendance.id)}
+                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.99] text-midnight font-display font-extrabold text-xs tracking-wide shadow-lg shadow-emerald-500/25 transition-all"
+                        >
+                          Clock In • Verify GPS &amp; Unlock Order Entry
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled
+                            aria-disabled="true"
+                            className="flex-1 py-2.5 rounded-xl bg-rose-950/75 border border-rose-500/45 text-rose-200/75 font-display font-extrabold text-xs cursor-not-allowed"
+                          >
+                            Clock In Disabled
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRecordBlockedAttempt(activeAttendance.id)}
+                            className="px-3 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-[11px] font-extrabold text-rose-100 transition-colors"
+                          >
+                            Test Alert
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                 {/* VIP Table Selector with Min-Spend Progress Bars + Double-Tap Tab Trigger */}
                 <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-purple-500/15 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -950,7 +1293,13 @@ export function StaffPosApp() {
                 </div>
 
                 {/* One-Tap Catalog Grid (Unified dark-studio photography for all bottles, mixers & chasers) */}
-                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start">
+                <div
+                  className={`flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start ${
+                    activeAttendance && !activeAttendance.clockedIn
+                      ? 'opacity-35 pointer-events-none select-none'
+                      : ''
+                  }`}
+                >
                   {filteredCatalog.map((item) => {
                     const qty = cart[item.sku_id] ?? 0;
                     const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
@@ -1513,10 +1862,13 @@ export function StaffPosApp() {
                 outOfStockSkus={outOfStockSkus}
                 customMinSpends={customMinSpends}
                 recalledTicketKeys={recalledTicketKeys}
+                attendanceRecords={attendanceRecords}
+                nowMs={nowMs}
                 onToggleOutOfStock={handleToggleOutOfStock}
                 onRestoreAllStock={handleRestoreAllStock}
                 onAdjustBoothMinSpend={handleAdjustBoothMinSpend}
                 onResetBoothMinSpends={handleResetBoothMinSpends}
+                onToggleShiftOverride={handleToggleShiftOverride}
                 onInspectTicket={(key) => setSelectedTicketKey(key)}
                 onLockOwnerView={() => {
                   setOwnerUnlocked(false);
@@ -1705,6 +2057,20 @@ export function StaffPosApp() {
               }
               onClose={() => setCustomerTabTableCode(null)}
               onConfirmSettlement={handleConfirmTabSettlement}
+            />
+
+            {/* GEOFENCED SHIFT CLOCK IN / CLOCK OUT MODAL */}
+            <ShiftClockModal
+              open={clockModalOpen}
+              record={activeAttendance}
+              nowMs={nowMs}
+              onClose={() => setClockModalOpen(false)}
+              onClockIn={handleClockIn}
+              onClockOut={handleClockOut}
+              onToggleDemoLocation={handleToggleDemoLocation}
+              onApplyLiveGps={handleApplyLiveGps}
+              onResetDemoGps={handleResetDemoGps}
+              onRecordBlockedAttempt={handleRecordBlockedAttempt}
             />
 
             {/* OWNER 4-DIGIT PIN PAD MODAL (DEMO PIN: 1942) */}

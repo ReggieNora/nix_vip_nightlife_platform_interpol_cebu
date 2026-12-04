@@ -3,21 +3,27 @@
 import { useState } from 'react';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { OWNER_DEMO_PIN } from './OwnerPinModal';
+import {
+  evaluateClockInEligibility,
+  type StaffAttendanceRecord,
+  type StaffProfileId,
+} from './staffAttendance';
 
 const STAFF_PROFILES = [
-  { id: 'marco', name: 'Marco (VIP Lead)', isOwner: false },
-  { id: 'bea', name: 'Bea (Runner)', isOwner: false },
-  { id: 'ken', name: 'Ken (Floor)', isOwner: false },
-  { id: 'owner', name: 'Owner / GM', isOwner: true },
+  { id: 'marco' as const, name: 'Marco (VIP Lead)', isOwner: false },
+  { id: 'ken' as const, name: 'Ken (Floor)', isOwner: false },
+  { id: 'bea' as const, name: 'Bea (Runner)', isOwner: false },
+  { id: 'owner' as const, name: 'Owner / GM', isOwner: true },
 ] as const;
 
 const STAFF_PIN = '1234';
 
 interface StaffPinGateProps {
+  attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
   onUnlock: (staffName: string, options?: { isOwner?: boolean }) => void;
 }
 
-export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
+export function StaffPinGate({ attendanceRecords, onUnlock }: StaffPinGateProps) {
   const [selectedProfileId, setSelectedProfileId] = useState<string>(STAFF_PROFILES[0].id);
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -25,6 +31,11 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
   const activeProfile =
     STAFF_PROFILES.find((p) => p.id === selectedProfileId) || STAFF_PROFILES[0];
   const expectedPin = activeProfile.isOwner ? OWNER_DEMO_PIN : STAFF_PIN;
+  const activeAttendance =
+    !activeProfile.isOwner ? attendanceRecords[activeProfile.id] : null;
+  const activeEligibility = activeAttendance
+    ? evaluateClockInEligibility(activeAttendance)
+    : null;
 
   const handleDigit = (digit: string) => {
     if (pin.length >= 4) return;
@@ -84,6 +95,10 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
           <div className="flex flex-wrap justify-center gap-1.5" role="group" aria-label="Staff or Owner role">
             {STAFF_PROFILES.map((profile) => {
               const active = selectedProfileId === profile.id;
+              const rec = !profile.isOwner ? attendanceRecords[profile.id] : null;
+              const elig = rec ? evaluateClockInEligibility(rec) : null;
+              const isBlocked = Boolean(rec && !rec.clockedIn && elig && !elig.canClockIn);
+              const isClockedIn = Boolean(rec?.clockedIn);
               return (
                 <button
                   key={profile.id}
@@ -94,17 +109,21 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
                     setPin('');
                     setErrorMsg('');
                   }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
                     active
                       ? profile.isOwner
                         ? 'bg-amber-500/25 border-amber-300 text-amber-100 shadow-[0_0_14px_rgba(245,158,11,0.28)]'
-                        : 'bg-purple-600/35 border-purple-400 text-white shadow-[0_0_14px_rgba(168,85,247,0.28)]'
+                        : isBlocked
+                          ? 'bg-rose-500/25 border-rose-400 text-rose-100 shadow-[0_0_14px_rgba(244,63,94,0.25)]'
+                          : 'bg-purple-600/35 border-purple-400 text-white shadow-[0_0_14px_rgba(168,85,247,0.28)]'
                       : profile.isOwner
                         ? 'bg-plum/80 border-amber-400/25 text-amber-200/80 hover:text-amber-100'
-                        : 'bg-plum/80 border-purple-500/20 text-purple-300/75 hover:text-white'
+                        : isBlocked
+                          ? 'bg-plum/80 border-rose-500/30 text-rose-200/80 hover:text-rose-100'
+                          : 'bg-plum/80 border-purple-500/20 text-purple-300/75 hover:text-white'
                   }`}
                 >
-                  {profile.isOwner && (
+                  {profile.isOwner ? (
                     <svg
                       className="w-3 h-3 text-amber-300"
                       fill="none"
@@ -119,12 +138,59 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
                         d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
                       />
                     </svg>
+                  ) : (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isClockedIn
+                          ? 'bg-emerald-400'
+                          : isBlocked
+                            ? 'bg-rose-400'
+                            : 'bg-cyan-300'
+                      }`}
+                    />
                   )}
                   <span>{profile.name}</span>
                 </button>
               );
             })}
           </div>
+
+          {/* Live Shift & Geofence Preview for Selected Employee */}
+          {activeAttendance && activeEligibility && (
+            <div
+              className={`mt-2.5 mx-auto max-w-[330px] rounded-xl px-3 py-2 border text-[10px] flex items-center justify-between gap-2 ${
+                activeAttendance.clockedIn
+                  ? 'bg-emerald-950/35 border-emerald-500/30 text-emerald-200'
+                  : activeEligibility.canClockIn
+                    ? 'bg-plum/90 border-cyan-400/30 text-cyan-100'
+                    : 'bg-rose-950/40 border-rose-500/35 text-rose-200'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="font-bold truncate">
+                  Shift: {activeAttendance.shiftWindow}
+                </p>
+                <p className="text-[9px] opacity-85 truncate">
+                  {activeAttendance.locationLabel}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase border ${
+                  activeAttendance.clockedIn
+                    ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                    : activeEligibility.canClockIn
+                      ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-100'
+                      : 'bg-rose-500/25 border-rose-400/50 text-rose-100'
+                }`}
+              >
+                {activeAttendance.clockedIn
+                  ? 'Clocked In'
+                  : activeEligibility.canClockIn
+                    ? 'Ready'
+                    : 'Blocked'}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* 4-Digit PIN Dots */}
