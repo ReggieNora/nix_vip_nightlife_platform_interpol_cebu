@@ -51,6 +51,74 @@ body {
   animation: manualOverrideFlash 1s ease-in-out infinite;
 }
 
+/* 3-second full-viewport purple/cyan peripheral strobe for dark club bars */
+@keyframes peripheralStrobeFrame {
+  0% {
+    box-shadow:
+      inset 0 0 0 10px rgba(34, 211, 238, 0.95),
+      inset 0 0 90px 24px rgba(168, 85, 247, 0.85);
+    background: radial-gradient(
+      circle at center,
+      rgba(34, 211, 238, 0.14) 0%,
+      rgba(168, 85, 247, 0.34) 68%,
+      rgba(34, 211, 238, 0.48) 100%
+    );
+    opacity: 1;
+  }
+  25% {
+    box-shadow:
+      inset 0 0 0 14px rgba(168, 85, 247, 0.98),
+      inset 0 0 120px 34px rgba(34, 211, 238, 0.85);
+    background: radial-gradient(
+      circle at center,
+      rgba(168, 85, 247, 0.16) 0%,
+      rgba(34, 211, 238, 0.28) 68%,
+      rgba(168, 85, 247, 0.52) 100%
+    );
+    opacity: 0.92;
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 8px rgba(34, 211, 238, 0.9),
+      inset 0 0 80px 18px rgba(168, 85, 247, 0.72);
+    background: radial-gradient(
+      circle at center,
+      rgba(34, 211, 238, 0.1) 0%,
+      rgba(168, 85, 247, 0.26) 72%,
+      rgba(34, 211, 238, 0.42) 100%
+    );
+    opacity: 0.85;
+  }
+  75% {
+    box-shadow:
+      inset 0 0 0 14px rgba(168, 85, 247, 0.95),
+      inset 0 0 110px 30px rgba(34, 211, 238, 0.8);
+    background: radial-gradient(
+      circle at center,
+      rgba(168, 85, 247, 0.14) 0%,
+      rgba(34, 211, 238, 0.24) 70%,
+      rgba(168, 85, 247, 0.45) 100%
+    );
+    opacity: 0.95;
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 10px rgba(34, 211, 238, 0.95),
+      inset 0 0 90px 24px rgba(168, 85, 247, 0.85);
+    background: radial-gradient(
+      circle at center,
+      rgba(34, 211, 238, 0.14) 0%,
+      rgba(168, 85, 247, 0.34) 68%,
+      rgba(34, 211, 238, 0.48) 100%
+    );
+    opacity: 1;
+  }
+}
+
+.peripheral-strobe-overlay {
+  animation: peripheralStrobeFrame 0.55s ease-in-out infinite;
+}
+
 button:focus-visible {
   outline: 2px solid rgba(192, 132, 252, 0.9);
   outline-offset: 2px;

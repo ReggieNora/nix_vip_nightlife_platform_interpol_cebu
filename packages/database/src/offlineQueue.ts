@@ -376,6 +376,95 @@ export async function markFulfilledManually(
 }
 
 /**
+ * Marks a ticket as ready / poured at the bar (`status: 'ready'`, `updated_at: now()`),
+ * triggering the Server Pickup Alert on `apps/staff-pos`.
+ */
+export async function markTicketReady(
+  idempotencyKey: string
+): Promise<DrinkTicket | null> {
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  const nowIso = new Date().toISOString();
+
+  const updatedTicket: DrinkTicket = existing
+    ? { ...existing, status: 'ready', updated_at: nowIso }
+    : {
+        id: generateUuid(),
+        idempotency_key: idempotencyKey,
+        table_id: 'VIP',
+        items: [],
+        status: 'ready',
+        created_at: nowIso,
+        updated_at: nowIso,
+        venue_id: 'interpol-cebu',
+      };
+
+  upsertLocalTicket(updatedTicket, true);
+
+  if (!isNixDemoMode()) {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase
+        .from('drink_tickets')
+        .update({ status: 'ready', updated_at: nowIso })
+        .eq('idempotency_key', idempotencyKey);
+
+      if (error) {
+        await upsertTicketInSupabase(updatedTicket, 5000);
+      }
+    }
+  }
+
+  return updatedTicket;
+}
+
+/**
+ * Marks a ticket as picked up and delivered to the VIP booth (`status: 'delivered'`).
+ */
+export async function markTicketDelivered(
+  idempotencyKey: string
+): Promise<DrinkTicket | null> {
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  const nowIso = new Date().toISOString();
+
+  const updatedTicket: DrinkTicket = existing
+    ? { ...existing, status: 'delivered', updated_at: nowIso }
+    : {
+        id: generateUuid(),
+        idempotency_key: idempotencyKey,
+        table_id: 'VIP',
+        items: [],
+        status: 'delivered',
+        created_at: nowIso,
+        updated_at: nowIso,
+        venue_id: 'interpol-cebu',
+      };
+
+  upsertLocalTicket(updatedTicket, true);
+
+  if (!isNixDemoMode()) {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase
+        .from('drink_tickets')
+        .update({ status: 'delivered', updated_at: nowIso })
+        .eq('idempotency_key', idempotencyKey);
+
+      if (error) {
+        await upsertTicketInSupabase(updatedTicket, 5000);
+      }
+    }
+  }
+
+  return updatedTicket;
+}
+
+/**
  * Marks a ticket as poured & dispatched by the bar (`status: 'fulfilled_bar'`).
  */
 export async function markFulfilledBar(
@@ -429,14 +518,22 @@ export async function flushOfflineQueue(
   for (const ticket of queued) {
     const localMatch = localTickets.find((t) => t.idempotency_key === ticket.idempotency_key);
 
-    // Deduplication guard: never overwrite manual/bar fulfillment with 'sent'
+    // Deduplication guard: never overwrite manual/bar/ready/delivered fulfillment with 'sent'
     if (
       localMatch?.status === 'fulfilled_manual' ||
+      localMatch?.status === 'manual_override' ||
       localMatch?.status === 'fulfilled_bar' ||
-      ticket.status === 'fulfilled_manual'
+      localMatch?.status === 'ready' ||
+      localMatch?.status === 'poured' ||
+      localMatch?.status === 'completed' ||
+      localMatch?.status === 'delivered' ||
+      ticket.status === 'fulfilled_manual' ||
+      ticket.status === 'manual_override'
     ) {
       const targetStatus: DrinkTicketStatus =
-        localMatch?.status === 'fulfilled_bar' ? 'fulfilled_bar' : 'fulfilled_manual';
+        localMatch?.status && localMatch.status !== 'cached' && localMatch.status !== 'pending'
+          ? localMatch.status
+          : 'fulfilled_manual';
       const resolvedTicket: DrinkTicket = {
         ...(localMatch || ticket),
         status: targetStatus,

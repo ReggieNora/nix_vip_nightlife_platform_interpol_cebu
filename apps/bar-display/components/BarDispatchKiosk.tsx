@@ -52,8 +52,22 @@ function formatElapsed(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function isManualOverrideStatus(status: DrinkTicket['status']): boolean {
+  return status === 'fulfilled_manual' || status === 'manual_override';
+}
+
+function isBarCompletedStatus(status: DrinkTicket['status']): boolean {
+  return (
+    status === 'ready' ||
+    status === 'poured' ||
+    status === 'completed' ||
+    status === 'delivered' ||
+    status === 'fulfilled_bar'
+  );
+}
+
 /**
- * Subtle harmonic Web Audio API two-tone dispatch chime for incoming VIP orders.
+ * Unlocks & plays a crisp Web Audio API two-tone alert chime for incoming VIP bar orders.
  */
 function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
   if (typeof window === 'undefined') return;
@@ -84,7 +98,7 @@ function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | nu
       osc.frequency.setValueAtTime(tone.freq, now + tone.start);
 
       gain.gain.setValueAtTime(0.0001, now + tone.start);
-      gain.gain.exponentialRampToValueAtTime(0.11, now + tone.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + tone.start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.start + tone.duration);
 
       osc.connect(gain);
@@ -93,7 +107,7 @@ function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | nu
       osc.stop(now + tone.start + tone.duration + 0.02);
     }
   } catch {
-    // Ignore autoplay restriction errors before user gesture
+    // Ignore autoplay restrictions before first gesture
   }
 }
 
@@ -104,7 +118,7 @@ export function BarDispatchKiosk() {
     demoMode,
     hydrated,
     submit,
-    fulfillBar,
+    markReady,
     fulfillManually,
   } = useLiveTickets({
     venueId: INTERPOL_CEBU_BRAND.venueId,
@@ -112,15 +126,41 @@ export function BarDispatchKiosk() {
   });
 
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const [strobeActive, setStrobeActive] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  // Tracks tickets in 'fulfilled_manual' alert state: idempotency_key -> dismiss timestamp (ms)
+  // Tracks tickets in manual override alert state: idempotency_key -> dismiss timestamp (ms)
   const [manualFlashUntil, setManualFlashUntil] = useState<Record<string, number>>({});
   const [dismissedManualKeys, setDismissedManualKeys] = useState<Record<string, true>>({});
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const strobeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenSentKeysRef = useRef<Set<string>>(new Set());
   const seenManualKeysRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+
+  const triggerPeripheralStrobe = useCallback(
+    (forceAudio = false) => {
+      setStrobeActive(true);
+      if (strobeTimerRef.current) {
+        clearTimeout(strobeTimerRef.current);
+      }
+      strobeTimerRef.current = setTimeout(() => {
+        setStrobeActive(false);
+      }, 3000);
+
+      if (soundEnabled || forceAudio) {
+        playDispatchChime(audioCtxRef);
+      }
+    },
+    [soundEnabled]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (strobeTimerRef.current) clearTimeout(strobeTimerRef.current);
+    };
+  }, []);
 
   // 500ms ticker for crisp elapsed timers and 5-second manual-override auto-dismiss
   useEffect(() => {
@@ -152,7 +192,7 @@ export function BarDispatchKiosk() {
     return () => clearInterval(id);
   }, []);
 
-  // Detect newly arrived 'sent' tickets (play chime) and newly transitioned 'fulfilled_manual' tickets (5s flash alert)
+  // Detect newly arrived 'sent' tickets (3s purple/cyan peripheral strobe + chime) & manual overrides (5s flash)
   useEffect(() => {
     if (!hydrated) return;
 
@@ -160,7 +200,7 @@ export function BarDispatchKiosk() {
       initializedRef.current = true;
       for (const t of tickets) {
         if (t.status === 'sent') seenSentKeysRef.current.add(t.idempotency_key);
-        if (t.status === 'fulfilled_manual') {
+        if (isManualOverrideStatus(t.status)) {
           seenManualKeysRef.current.add(t.idempotency_key);
           setDismissedManualKeys((prev) => ({ ...prev, [t.idempotency_key]: true }));
         }
@@ -177,14 +217,14 @@ export function BarDispatchKiosk() {
         hasNewSent = true;
       }
 
-      if (t.status === 'fulfilled_manual' && !seenManualKeysRef.current.has(t.idempotency_key)) {
+      if (isManualOverrideStatus(t.status) && !seenManualKeysRef.current.has(t.idempotency_key)) {
         seenManualKeysRef.current.add(t.idempotency_key);
         newManualKeys.push(t.idempotency_key);
       }
     }
 
-    if (hasNewSent && soundEnabled) {
-      playDispatchChime(audioCtxRef);
+    if (hasNewSent) {
+      triggerPeripheralStrobe(false);
     }
 
     if (newManualKeys.length > 0) {
@@ -197,14 +237,14 @@ export function BarDispatchKiosk() {
         return next;
       });
     }
-  }, [hydrated, soundEnabled, tickets]);
+  }, [hydrated, tickets, triggerPeripheralStrobe]);
 
-  // Active kiosk queue: oldest-first 'sent' tickets + currently flashing 'fulfilled_manual' alerts (5s window)
+  // Active kiosk queue: oldest-first 'sent' tickets + currently flashing manual-override alerts (5s window)
   const visibleQueue = useMemo(() => {
     return tickets
       .filter((t) => {
         if (t.status === 'sent') return true;
-        if (t.status === 'fulfilled_manual') {
+        if (isManualOverrideStatus(t.status)) {
           const expiresAt = manualFlashUntil[t.idempotency_key];
           return Boolean(expiresAt && expiresAt > nowMs && !dismissedManualKeys[t.idempotency_key]);
         }
@@ -214,19 +254,19 @@ export function BarDispatchKiosk() {
   }, [dismissedManualKeys, manualFlashUntil, nowMs, tickets]);
 
   const completedBarCount = useMemo(
-    () => tickets.filter((t) => t.status === 'fulfilled_bar').length,
+    () => tickets.filter((t) => isBarCompletedStatus(t.status)).length,
     [tickets]
   );
 
   const manualOverrideCount = useMemo(
-    () => tickets.filter((t) => t.status === 'fulfilled_manual').length,
+    () => tickets.filter((t) => isManualOverrideStatus(t.status)).length,
     [tickets]
   );
 
   const recentCleared = useMemo(
     () =>
       tickets
-        .filter((t) => t.status === 'fulfilled_bar' || t.status === 'fulfilled_manual')
+        .filter((t) => isBarCompletedStatus(t.status) || isManualOverrideStatus(t.status))
         .sort(
           (a, b) =>
             new Date(b.updated_at || b.created_at).getTime() -
@@ -236,15 +276,23 @@ export function BarDispatchKiosk() {
     [tickets]
   );
 
+  const handleTestStrobeAndChime = () => {
+    setSoundEnabled(true);
+    setAudioUnlocked(true);
+    triggerPeripheralStrobe(true);
+  };
+
   const handleToggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
     if (next) {
+      setAudioUnlocked(true);
       playDispatchChime(audioCtxRef);
     }
   };
 
   const handleSimulateIncoming = useCallback(async () => {
+    setAudioUnlocked(true);
     const table = DEMO_TABLES[Math.floor(Math.random() * DEMO_TABLES.length)];
     const staff = DEMO_SERVERS[Math.floor(Math.random() * DEMO_SERVERS.length)];
     const bottle = VIP_DRINK_CATALOG[Math.floor(Math.random() * 6)];
@@ -279,6 +327,14 @@ export function BarDispatchKiosk() {
 
   return (
     <main className="relative h-[100dvh] w-full bg-midnight text-purple-50 flex flex-col overflow-hidden select-none">
+      {/* 3-Second Full-Viewport Purple/Cyan Peripheral Strobe Alert */}
+      {strobeActive && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-50 pointer-events-none peripheral-strobe-overlay"
+        />
+      )}
+
       <div className="absolute top-0 inset-x-0 h-56 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-32 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
@@ -313,15 +369,15 @@ export function BarDispatchKiosk() {
           </div>
         </div>
 
-        {/* Live Counters + Controls */}
-        <div className="flex items-center flex-wrap gap-2.5">
+        {/* Live Counters + Strobe/Audio Unlock + Demo Controls */}
+        <div className="flex items-center flex-wrap gap-2">
           <div className="flex items-center gap-2 rounded-2xl bg-midnight/85 border border-purple-500/25 px-3.5 py-2 text-xs font-bold tabular-nums">
             <span className="text-purple-200">
               Queue: <strong className="text-white text-sm">{visibleQueue.length}</strong>
             </span>
             <span className="text-purple-500/40">|</span>
             <span className="text-emerald-300">
-              Poured: <strong className="text-sm">{completedBarCount}</strong>
+              Ready/Poured: <strong className="text-sm">{completedBarCount}</strong>
             </span>
             <span className="text-purple-500/40">|</span>
             <span className="text-amber-300">
@@ -331,9 +387,17 @@ export function BarDispatchKiosk() {
 
           <button
             type="button"
+            onClick={handleTestStrobeAndChime}
+            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600/40 to-cyan-500/35 hover:brightness-110 active:scale-95 border border-cyan-400/55 text-xs font-extrabold text-white shadow-[0_0_16px_rgba(34,211,238,0.22)] transition-all"
+          >
+            {audioUnlocked ? 'Test Strobe & Chime' : 'Test Strobe & Chime'}
+          </button>
+
+          <button
+            type="button"
             aria-pressed={soundEnabled}
             onClick={handleToggleSound}
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all ${
+            className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
               soundEnabled
                 ? 'bg-purple-600/30 border-purple-400/50 text-white'
                 : 'bg-midnight/80 border-purple-500/25 text-purple-300/70'
@@ -347,7 +411,7 @@ export function BarDispatchKiosk() {
               <button
                 type="button"
                 onClick={() => void handleSimulateIncoming()}
-                className="px-3.5 py-2.5 rounded-xl bg-violet-600/30 hover:bg-violet-600/45 border border-violet-400/50 text-xs font-bold text-white transition-all"
+                className="px-3 py-2 rounded-xl bg-violet-600/30 hover:bg-violet-600/45 border border-violet-400/50 text-xs font-bold text-white transition-all"
               >
                 + Test Ticket
               </button>
@@ -355,7 +419,7 @@ export function BarDispatchKiosk() {
                 type="button"
                 disabled={!visibleQueue.some((t) => t.status === 'sent')}
                 onClick={() => void handleSimulateManualOverride()}
-                className="px-3.5 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/45 text-xs font-bold text-amber-200 transition-all"
+                className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/45 text-xs font-bold text-amber-200 transition-all"
               >
                 Test Manual Override
               </button>
@@ -402,8 +466,8 @@ export function BarDispatchKiosk() {
               Bar Queue All Clear
             </h2>
             <p className="text-sm text-purple-200/75 mt-1.5 max-w-md">
-              Incoming VIP bottle &amp; mixer tickets from Nix Staff BYOD appear here oldest-first
-              with an audible dispatch chime.
+              Incoming VIP bottle &amp; mixer tickets from Nix Staff BYOD trigger a 3-second
+              purple/cyan peripheral strobe and chime.
             </p>
           </div>
         ) : (
@@ -413,7 +477,7 @@ export function BarDispatchKiosk() {
                 0,
                 Math.floor((nowMs - new Date(ticket.created_at).getTime()) / 1000)
               );
-              const isManualAlert = ticket.status === 'fulfilled_manual';
+              const isManualAlert = isManualOverrideStatus(ticket.status);
               const remainingAlertMs = Math.max(
                 0,
                 (manualFlashUntil[ticket.idempotency_key] ?? 0) - nowMs
@@ -438,7 +502,7 @@ export function BarDispatchKiosk() {
                         ? 'bg-plum/95 border-rose-400/70 shadow-[0_0_32px_rgba(244,63,94,0.2)]'
                         : isWarning
                           ? 'bg-plum/95 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.16)]'
-                          : 'bg-plum/95 border-purple-400/45 shadow-[0_12px_36px_rgba(139,92,246,0.18)]'
+                          : 'bg-plum/95 border-purple-400/50 shadow-[0_12px_36px_rgba(139,92,246,0.22)]'
                   }`}
                 >
                   {/* Manual Override Flash Banner (Auto-Dismisses after 5s) */}
@@ -464,14 +528,14 @@ export function BarDispatchKiosk() {
                     </div>
                   )}
 
-                  {/* Ticket Header: Huge VIP Table Number + Elapsed Timer */}
+                  {/* Ticket Header: Huge VIP Table Number + Pulsing NEW Badge + Elapsed Timer */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div
                         className={`min-w-[68px] h-16 px-3 rounded-2xl border flex flex-col items-center justify-center ${
                           isManualAlert
                             ? 'bg-zinc-800 border-amber-400/40 text-amber-200'
-                            : 'bg-gradient-to-br from-violet-600/40 to-fuchsia-600/30 border-purple-300/50 text-white'
+                            : 'bg-gradient-to-br from-violet-600/45 to-cyan-500/25 border-cyan-300/55 text-white'
                         }`}
                       >
                         <span className="text-[9px] uppercase tracking-widest opacity-80 font-bold">
@@ -483,10 +547,18 @@ export function BarDispatchKiosk() {
                       </div>
 
                       <div>
-                        <span className="text-[11px] uppercase tracking-wider text-purple-300/75 font-bold block">
-                          Server
-                        </span>
-                        <h2 className="font-display font-extrabold text-base text-white">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] uppercase tracking-wider text-purple-300/75 font-bold">
+                            Server
+                          </span>
+                          {!isManualAlert && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/60 text-[10px] font-extrabold tracking-wider text-cyan-200 animate-pulse">
+                              <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
+                              NEW
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="font-display font-extrabold text-base text-white mt-0.5">
                           {ticket.staff_name || 'VIP Runner'}
                         </h2>
                         <span className="text-xs font-semibold text-purple-300 tabular-nums">
@@ -538,7 +610,7 @@ export function BarDispatchKiosk() {
                     </div>
                   )}
 
-                  {/* Huge One-Tap Fulfillment CTA (Disabled during Manual Override Alert) */}
+                  {/* Primary Action CTA: Mark Ready / Poured -> status: 'ready' */}
                   {isManualAlert ? (
                     <div className="w-full min-h-[56px] rounded-2xl bg-zinc-800/90 border border-amber-400/40 text-amber-200 font-display font-extrabold text-sm flex items-center justify-center text-center px-4">
                       DO NOT POUR — CLEARING IN {remainingAlertSec}s
@@ -546,10 +618,10 @@ export function BarDispatchKiosk() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void fulfillBar(ticket.idempotency_key)}
+                      onClick={() => void markReady(ticket.idempotency_key)}
                       className="w-full min-h-[56px] rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition-all"
                     >
-                      MARK POURED / DISPATCHED
+                      Mark Ready / Poured
                     </button>
                   )}
                 </article>
@@ -572,12 +644,19 @@ export function BarDispatchKiosk() {
               <span
                 key={t.idempotency_key}
                 className={`shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
-                  t.status === 'fulfilled_manual'
+                  isManualOverrideStatus(t.status)
                     ? 'bg-amber-500/15 border-amber-400/35 text-amber-200'
-                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                    : t.status === 'delivered'
+                      ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
                 }`}
               >
-                {t.table_id} • {t.status === 'fulfilled_manual' ? 'Manual' : 'Poured'}
+                {t.table_id} •{' '}
+                {isManualOverrideStatus(t.status)
+                  ? 'Manual'
+                  : t.status === 'delivered'
+                    ? 'Delivered'
+                    : 'Ready'}
               </span>
             ))
           )}

@@ -29,8 +29,13 @@ export type DrinkTicketStatus =
   | 'pending'
   | 'cached'
   | 'sent'
+  | 'ready'
+  | 'poured'
+  | 'completed'
+  | 'delivered'
   | 'fulfilled_manual'
-  | 'fulfilled_bar';
+  | 'fulfilled_bar'
+  | 'manual_override';
 
 export interface DrinkTicketItem {
   sku_id: string;

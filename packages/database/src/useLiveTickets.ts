@@ -8,6 +8,8 @@ import {
   getPendingOfflineTickets,
   markFulfilledBar,
   markFulfilledManually,
+  markTicketDelivered,
+  markTicketReady,
   readLocalTickets,
   submitTicket,
   TICKETS_CHANNEL_NAME,
@@ -18,7 +20,17 @@ import {
   type SubmitTicketInput,
   type TicketBroadcastMessage,
 } from './offlineQueue';
-import type { DrinkTicket } from './types';
+import type { DrinkTicket, DrinkTicketStatus } from './types';
+
+const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
+  'ready',
+  'poured',
+  'completed',
+  'delivered',
+  'fulfilled_manual',
+  'fulfilled_bar',
+  'manual_override',
+]);
 
 function sortTicketsOldestFirst(list: DrinkTicket[]): DrinkTicket[] {
   return [...list].sort(
@@ -31,10 +43,10 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
   for (const t of base) byKey.set(t.idempotency_key, t);
   for (const t of incoming) {
     const existing = byKey.get(t.idempotency_key);
-    // Preserve terminal fulfillment states over stale 'cached'/'pending' entries
+    // Preserve terminal/advanced fulfillment states over stale 'cached'/'pending' entries
     if (
       existing &&
-      (existing.status === 'fulfilled_manual' || existing.status === 'fulfilled_bar') &&
+      ADVANCED_STATUSES.has(existing.status) &&
       (t.status === 'cached' || t.status === 'pending')
     ) {
       continue;
@@ -62,10 +74,12 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
 export interface UseLiveTicketsOptions {
   venueId?: string;
   seedDemoTickets?: DrinkTicket[];
+  pollIntervalMs?: number;
 }
 
 export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
   const venueId = options.venueId || 'interpol-cebu';
+  const pollIntervalMs = options.pollIntervalMs ?? 5000;
   const demoMode = isNixDemoMode();
 
   const [tickets, setTickets] = useState<DrinkTicket[]>([]);
@@ -186,36 +200,68 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     };
   }, [refreshPendingCount]);
 
-  // 3. Live Supabase Realtime subscription when credentials are active
+  // 3. Live Supabase Realtime subscription (INSERT & UPDATE) + fallback poll
   useEffect(() => {
     if (demoMode) return;
     const supabase = createNixSupabaseClient();
     if (!supabase) return;
+
+    const handleRealtimeRow = (row: Record<string, unknown> | undefined) => {
+      if (!row || !row.idempotency_key) return;
+      const mapped = mapSupabaseTicketRow(row);
+      upsertLocalTicket(mapped, false);
+      setTickets((prev) => mergeTicketLists(prev, [mapped]));
+    };
 
     const channel = supabase
       .channel(`nix-drink-tickets-${venueId}`)
       .on(
         'postgres_changes',
         {
-          event: '*',
+          event: 'INSERT',
           schema: 'public',
           table: 'drink_tickets',
           filter: `venue_id=eq.${venueId}`,
         },
-        (payload) => {
-          const row = payload.new as Record<string, unknown> | undefined;
-          if (!row || !row.idempotency_key) return;
-          const mapped = mapSupabaseTicketRow(row);
-          upsertLocalTicket(mapped, false);
-          setTickets((prev) => mergeTicketLists(prev, [mapped]));
-        }
+        (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'drink_tickets',
+          filter: `venue_id=eq.${venueId}`,
+        },
+        (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
       )
       .subscribe();
 
+    // Fallback poll ensures dropped club Wi-Fi WebSocket frames still converge quickly
+    const pollId = setInterval(async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (simulateOfflineRef.current) return;
+
+      const { data, error } = await supabase
+        .from('drink_tickets')
+        .select('*')
+        .eq('venue_id', venueId)
+        .order('created_at', { ascending: true })
+        .limit(100);
+
+      if (!error && data) {
+        const remote = data.map((row) =>
+          mapSupabaseTicketRow(row as Record<string, unknown>)
+        );
+        setTickets((prev) => mergeTicketLists(prev, remote));
+      }
+    }, pollIntervalMs);
+
     return () => {
+      clearInterval(pollId);
       void supabase.removeChannel(channel);
     };
-  }, [demoMode, venueId]);
+  }, [demoMode, pollIntervalMs, venueId]);
 
   // 4. Online/Offline listeners + background retry loop for IndexedDB queue
   useEffect(() => {
@@ -280,6 +326,30 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     [refreshPendingCount]
   );
 
+  const markReady = useCallback(
+    async (idempotencyKey: string) => {
+      const updated = await markTicketReady(idempotencyKey);
+      if (updated) {
+        setTickets((prev) => mergeTicketLists(prev, [updated]));
+      }
+      await refreshPendingCount();
+      return updated;
+    },
+    [refreshPendingCount]
+  );
+
+  const markDelivered = useCallback(
+    async (idempotencyKey: string) => {
+      const updated = await markTicketDelivered(idempotencyKey);
+      if (updated) {
+        setTickets((prev) => mergeTicketLists(prev, [updated]));
+      }
+      await refreshPendingCount();
+      return updated;
+    },
+    [refreshPendingCount]
+  );
+
   const fulfillBar = useCallback(
     async (idempotencyKey: string) => {
       const updated = await markFulfilledBar(idempotencyKey);
@@ -310,6 +380,8 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     setSimulateOffline,
     submit,
     fulfillManually,
+    markReady,
+    markDelivered,
     fulfillBar,
     flushQueue: syncFlush,
     resetDemoQueue,

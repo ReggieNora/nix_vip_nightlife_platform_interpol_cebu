@@ -18,6 +18,100 @@ type StaffNavTab = 'order' | 'tickets' | 'promoters';
 
 const QUICK_NOTES = ['With Sparklers', 'Extra Ice', 'Rush VIP', 'Chilled Glasses'];
 
+function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
+  return status === 'ready' || status === 'poured' || status === 'completed';
+}
+
+function isManualOverrideStatus(status: DrinkTicket['status']): boolean {
+  return status === 'fulfilled_manual' || status === 'manual_override';
+}
+
+function staffNamesMatch(a: string | undefined | null, b: string | undefined | null): boolean {
+  if (!a || !b) return false;
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function formatPrepElapsed(createdAt: string, endMs: number): string {
+  const sec = Math.max(0, Math.floor((endMs - new Date(createdAt).getTime()) / 1000));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return mins > 0 ? `${mins}m ${String(rem).padStart(2, '0')}s` : `${rem}s`;
+}
+
+function unlockStaffAudio(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === 'suspended') {
+      void audioCtxRef.current.resume();
+    }
+  } catch {
+    // Ignore autoplay errors
+  }
+}
+
+/**
+ * Bright two-tone Web Audio API pickup chime (C6 -> G6) distinct from the bar chime.
+ */
+function playPickupChime(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 1046.5, start: 0, duration: 0.2 }, // C6
+      { freq: 1567.98, start: 0.16, duration: 0.36 }, // G6
+    ];
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+      gain.gain.setValueAtTime(0.0001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+  } catch {
+    // Ignore audio context errors
+  }
+}
+
+function triggerPickupVibration() {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([250, 100, 250, 100, 400]);
+    } catch {
+      // Ignore vibration restrictions on unsupported platforms
+    }
+  }
+}
+
 function legacyCopy(text: string): boolean {
   const previousFocus = document.activeElement as HTMLElement | null;
   const field = Object.assign(document.createElement('textarea'), { value: text });
@@ -51,6 +145,10 @@ export function StaffPosApp() {
     null
   );
 
+  // Full-screen emerald pickup alert queue (idempotency keys ready for THIS server)
+  const [pickupAlertQueue, setPickupAlertQueue] = useState<string[]>([]);
+  const [confirmingPickup, setConfirmingPickup] = useState(false);
+
   // Promoter link generator state
   const [selectedRef, setSelectedRef] = useState('marco');
   const [customRef, setCustomRef] = useState('');
@@ -58,15 +156,23 @@ export function StaffPosApp() {
   const [liveCopyAnnouncement, setLiveCopyAnnouncement] = useState('');
   const lastCopyMsgRef = useRef('');
 
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const previousStatusesRef = useRef<Map<string, DrinkTicket['status']>>(new Map());
+  const alertedReadyKeysRef = useRef<Set<string>>(new Set());
+  const initializedTicketsRef = useRef(false);
+
   const {
     tickets,
     pendingOfflineCount,
     isOnline,
     demoMode,
+    hydrated,
     simulateOffline,
     setSimulateOffline,
     submit,
     fulfillManually,
+    markReady,
+    markDelivered,
     flushQueue,
   } = useLiveTickets({ venueId: INTERPOL_CEBU_BRAND.venueId });
 
@@ -85,6 +191,108 @@ export function StaffPosApp() {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Watch UPDATE transitions to 'ready' / 'poured' / 'completed' matching active staff_name
+  useEffect(() => {
+    if (!hydrated || !staffName) return;
+
+    if (!initializedTicketsRef.current) {
+      initializedTicketsRef.current = true;
+      for (const t of tickets) {
+        previousStatusesRef.current.set(t.idempotency_key, t.status);
+        // Surface any already-ready ticket for this server on sign-in
+        if (
+          isPickupReadyStatus(t.status) &&
+          staffNamesMatch(t.staff_name, staffName) &&
+          !alertedReadyKeysRef.current.has(t.idempotency_key)
+        ) {
+          alertedReadyKeysRef.current.add(t.idempotency_key);
+          setPickupAlertQueue((prev) =>
+            prev.includes(t.idempotency_key) ? prev : [...prev, t.idempotency_key]
+          );
+        }
+      }
+      return;
+    }
+
+    const newlyReadyForMe: string[] = [];
+
+    for (const t of tickets) {
+      const prevStatus = previousStatusesRef.current.get(t.idempotency_key);
+      previousStatusesRef.current.set(t.idempotency_key, t.status);
+
+      const transitionedToReady =
+        isPickupReadyStatus(t.status) && (!prevStatus || !isPickupReadyStatus(prevStatus));
+
+      if (
+        transitionedToReady &&
+        staffNamesMatch(t.staff_name, staffName) &&
+        !alertedReadyKeysRef.current.has(t.idempotency_key)
+      ) {
+        alertedReadyKeysRef.current.add(t.idempotency_key);
+        newlyReadyForMe.push(t.idempotency_key);
+      }
+    }
+
+    // Remove alerts for tickets that already became 'delivered' elsewhere
+    setPickupAlertQueue((prev) => {
+      const stillReady = prev.filter((key) => {
+        const match = tickets.find((t) => t.idempotency_key === key);
+        return Boolean(match && isPickupReadyStatus(match.status));
+      });
+      if (newlyReadyForMe.length === 0) {
+        return stillReady.length === prev.length ? prev : stillReady;
+      }
+      return [...stillReady, ...newlyReadyForMe.filter((k) => !stillReady.includes(k))];
+    });
+  }, [hydrated, staffName, tickets]);
+
+  // Active pickup alert ticket (head of queue)
+  const activePickupTicket = useMemo(() => {
+    for (const key of pickupAlertQueue) {
+      const match = tickets.find(
+        (t) => t.idempotency_key === key && isPickupReadyStatus(t.status)
+      );
+      if (match) return match;
+    }
+    return null;
+  }, [pickupAlertQueue, tickets]);
+
+  // Fire bright pickup chime + haptic vibration immediately & repeat every 3 seconds while overlay is open
+  useEffect(() => {
+    if (!activePickupTicket) return;
+
+    playPickupChime(audioCtxRef);
+    triggerPickupVibration();
+
+    const repeatId = setInterval(() => {
+      playPickupChime(audioCtxRef);
+      triggerPickupVibration();
+    }, 3000);
+
+    return () => {
+      clearInterval(repeatId);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(0);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+  }, [activePickupTicket]);
+
+  const handleConfirmPickup = async (ticket: DrinkTicket) => {
+    if (confirmingPickup) return;
+    setConfirmingPickup(true);
+    try {
+      await markDelivered(ticket.idempotency_key);
+      setPickupAlertQueue((prev) => prev.filter((k) => k !== ticket.idempotency_key));
+      showToast(`Confirmed delivery to Booth ${ticket.table_id}!`, 'success');
+    } finally {
+      setConfirmingPickup(false);
+    }
+  };
 
   // Compute live table spend including submitted tickets
   const tablesWithLiveSpend = useMemo(() => {
@@ -135,6 +343,7 @@ export function StaffPosApp() {
 
   const handleSendToBar = async () => {
     if (cartItems.length === 0 || submitting) return;
+    unlockStaffAudio(audioCtxRef);
     setSubmitting(true);
     try {
       const created = await submit({
@@ -192,7 +401,10 @@ export function StaffPosApp() {
     if (msg === lastCopyMsgRef.current) msg += '\u00A0';
     lastCopyMsgRef.current = msg;
     setLiveCopyAnnouncement(msg);
-    showToast(ok ? `Promoter link copied: ?ref=${activePromoRef}` : 'Clipboard unavailable', ok ? 'success' : 'warn');
+    showToast(
+      ok ? `Promoter link copied: ?ref=${activePromoRef}` : 'Clipboard unavailable',
+      ok ? 'success' : 'warn'
+    );
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
@@ -206,6 +418,7 @@ export function StaffPosApp() {
 
   const cachedCount = tickets.filter((t) => t.status === 'cached').length;
   const activeSentCount = tickets.filter((t) => t.status === 'sent').length;
+  const readyAtBarCount = tickets.filter((t) => isPickupReadyStatus(t.status)).length;
 
   return (
     <>
@@ -238,6 +451,11 @@ export function StaffPosApp() {
         {!staffName ? (
           <StaffPinGate
             onUnlock={(name) => {
+              unlockStaffAudio(audioCtxRef);
+              initializedTicketsRef.current = false;
+              previousStatusesRef.current.clear();
+              alertedReadyKeysRef.current.clear();
+              setPickupAlertQueue([]);
               setStaffName(name);
               showToast(`Signed in as ${name}`, 'success');
             }}
@@ -508,7 +726,8 @@ export function StaffPosApp() {
                             {activeTable.name} Ticket
                           </h2>
                           <p className="text-[11px] text-purple-300/75">
-                            {activeTable.guestName} • {isOnline ? 'Instant Bar Dispatch' : 'Offline IndexedDB Queue'}
+                            {activeTable.guestName} •{' '}
+                            {isOnline ? 'Instant Bar Dispatch' : 'Offline IndexedDB Queue'}
                           </p>
                         </div>
                         <button
@@ -603,31 +822,29 @@ export function StaffPosApp() {
             )}
 
             {/* =============================================================== */}
-            {/* TAB 2: LIVE TICKET STATUS & 8-SEC MANUAL DEDUPLICATION OVERRIDE */}
+            {/* TAB 2: LIVE TICKET STATUS, PICKUP READY & 8-SEC MANUAL OVERRIDE */}
             {/* =============================================================== */}
             {activeTab === 'tickets' && (
               <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
                 <div className="shrink-0 px-3.5 py-2.5 border-b border-purple-500/15 grid grid-cols-3 gap-2 tabular-nums">
                   <div className="rounded-xl bg-plum/90 border border-purple-500/20 px-2.5 py-1.5">
-                    <span className="text-[9px] uppercase text-purple-300/70 block">Sent to Bar</span>
+                    <span className="text-[9px] uppercase text-purple-300/70 block">Sent</span>
                     <span className="font-display font-extrabold text-sm text-purple-200">
                       {activeSentCount}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-plum/90 border border-emerald-500/30 px-2.5 py-1.5">
+                    <span className="text-[9px] uppercase text-emerald-300/80 block">
+                      Ready at Bar
+                    </span>
+                    <span className="font-display font-extrabold text-sm text-emerald-300">
+                      {readyAtBarCount}
                     </span>
                   </div>
                   <div className="rounded-xl bg-plum/90 border border-amber-500/25 px-2.5 py-1.5">
                     <span className="text-[9px] uppercase text-amber-300/80 block">Cached IDB</span>
                     <span className="font-display font-extrabold text-sm text-amber-300">
                       {cachedCount}
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-plum/90 border border-emerald-500/25 px-2.5 py-1.5">
-                    <span className="text-[9px] uppercase text-emerald-300/80 block">Completed</span>
-                    <span className="font-display font-extrabold text-sm text-emerald-300">
-                      {
-                        tickets.filter(
-                          (t) => t.status === 'fulfilled_bar' || t.status === 'fulfilled_manual'
-                        ).length
-                      }
                     </span>
                   </div>
                 </div>
@@ -652,20 +869,24 @@ export function StaffPosApp() {
                       const isCached = ticket.status === 'cached';
                       const showTimeoutOverride = isCached && elapsedSec >= 8;
                       const isSent = ticket.status === 'sent';
-                      const isManual = ticket.status === 'fulfilled_manual';
-                      const isBarDone = ticket.status === 'fulfilled_bar';
+                      const isReadyAtBar = isPickupReadyStatus(ticket.status);
+                      const isDelivered = ticket.status === 'delivered';
+                      const isManual = isManualOverrideStatus(ticket.status);
+                      const isBarLegacy = ticket.status === 'fulfilled_bar';
 
                       return (
                         <article
                           key={ticket.idempotency_key}
                           className={`rounded-2xl border p-3.5 space-y-2.5 ${
-                            isCached
-                              ? 'bg-amber-950/30 border-amber-400/45'
-                              : isSent
-                                ? 'bg-plum/90 border-purple-400/40'
-                                : isManual
-                                  ? 'bg-zinc-900/70 border-amber-500/30 opacity-85'
-                                  : 'bg-emerald-950/25 border-emerald-400/30 opacity-85'
+                            isReadyAtBar
+                              ? 'bg-emerald-950/50 border-emerald-400/70 shadow-[0_0_24px_rgba(16,185,129,0.22)]'
+                              : isCached
+                                ? 'bg-amber-950/30 border-amber-400/45'
+                                : isSent
+                                  ? 'bg-plum/90 border-purple-400/40'
+                                  : isManual
+                                    ? 'bg-zinc-900/70 border-amber-500/30 opacity-85'
+                                    : 'bg-emerald-950/25 border-emerald-400/30 opacity-85'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -696,12 +917,23 @@ export function StaffPosApp() {
                                 Sent
                               </span>
                             )}
+                            {isReadyAtBar && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/70 text-[10px] font-extrabold text-emerald-200 animate-pulse">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
+                                Ready at Bar
+                              </span>
+                            )}
+                            {isDelivered && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-300">
+                                Delivered
+                              </span>
+                            )}
                             {isManual && (
                               <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-200">
                                 Run Manually
                               </span>
                             )}
-                            {isBarDone && (
+                            {isBarLegacy && (
                               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300">
                                 Poured by Bar
                               </span>
@@ -755,14 +987,36 @@ export function StaffPosApp() {
                             </button>
                           )}
 
-                          {isSent && (
+                          {isReadyAtBar && (
                             <button
                               type="button"
-                              onClick={() => void handleManualOverride(ticket)}
-                              className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-amber-500/15 border border-amber-400/30 text-amber-200 font-bold text-[11px] transition-colors"
+                              disabled={confirmingPickup}
+                              onClick={() => void handleConfirmPickup(ticket)}
+                              className="w-full py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-midnight font-display font-extrabold text-xs shadow-lg shadow-emerald-500/25 transition-all"
                             >
-                              Running Manually? Alert Bar — Do Not Pour
+                              Confirm Pickup → Mark Delivered
                             </button>
+                          )}
+
+                          {isSent && (
+                            <div className="flex flex-col gap-1.5">
+                              {demoMode && staffNamesMatch(ticket.staff_name, staffName) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void markReady(ticket.idempotency_key)}
+                                  className="w-full py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-bold text-[11px] transition-colors"
+                                >
+                                  Demo: Simulate Bar Marked Ready (Test Pickup Alert)
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleManualOverride(ticket)}
+                                className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-amber-500/15 border border-amber-400/30 text-amber-200 font-bold text-[11px] transition-colors"
+                              >
+                                Running Manually? Alert Bar — Do Not Pour
+                              </button>
+                            </div>
                           )}
                         </article>
                       );
@@ -893,7 +1147,7 @@ export function StaffPosApp() {
                   {
                     id: 'tickets',
                     label: 'Tickets',
-                    badge: activeSentCount + cachedCount,
+                    badge: activeSentCount + cachedCount + readyAtBarCount,
                   },
                   { id: 'promoters', label: 'Promoters' },
                 ] as const
@@ -916,9 +1170,11 @@ export function StaffPosApp() {
                     {badgeCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
-                          cachedCount > 0
-                            ? 'bg-amber-500/30 text-amber-200'
-                            : 'bg-purple-500/35 text-purple-100'
+                          readyAtBarCount > 0
+                            ? 'bg-emerald-500/35 text-emerald-100'
+                            : cachedCount > 0
+                              ? 'bg-amber-500/30 text-amber-200'
+                              : 'bg-purple-500/35 text-purple-100'
                         }`}
                       >
                         {badgeCount}
@@ -928,6 +1184,82 @@ export function StaffPosApp() {
                 );
               })}
             </nav>
+
+            {/* =============================================================== */}
+            {/* FULL-SCREEN EMERALD PICKUP ALERT OVERLAY (REPEATING 3s FLASH)   */}
+            {/* =============================================================== */}
+            {activePickupTicket && (
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="pickup-alert-title"
+                className="absolute inset-0 z-50 pickup-emerald-flash flex flex-col justify-between p-5 text-white overflow-y-auto"
+              >
+                <div className="space-y-2 text-center pt-3">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-300/25 border border-emerald-200/70 text-[11px] font-extrabold uppercase tracking-[0.24em] text-emerald-100">
+                    <span className="w-2 h-2 rounded-full bg-emerald-200 animate-ping" />
+                    BAR DISPATCH READY
+                  </div>
+                  <h2
+                    id="pickup-alert-title"
+                    className="font-display font-extrabold text-3xl tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]"
+                  >
+                    PICKUP READY • {activePickupTicket.table_id}
+                  </h2>
+                  <p className="text-xs font-bold text-emerald-100/90 tabular-nums">
+                    Server: {activePickupTicket.staff_name} • Prep Time:{' '}
+                    {formatPrepElapsed(
+                      activePickupTicket.created_at,
+                      activePickupTicket.updated_at
+                        ? new Date(activePickupTicket.updated_at).getTime()
+                        : nowMs
+                    )}
+                  </p>
+                </div>
+
+                {/* Itemized Bottles & Mixers Ready for Runner */}
+                <div className="my-4 rounded-3xl bg-black/45 border border-emerald-300/45 backdrop-blur-md p-4 space-y-2.5">
+                  <span className="text-[10px] uppercase tracking-widest text-emerald-200 font-bold block">
+                    Collect From Main VIP Bar
+                  </span>
+                  <ul className="space-y-2">
+                    {activePickupTicket.items.map((item) => (
+                      <li
+                        key={item.sku_id}
+                        className="flex items-center gap-2.5 text-sm font-bold text-white"
+                      >
+                        <span className="shrink-0 min-w-[32px] h-8 px-2 rounded-xl bg-emerald-400 text-midnight font-display font-extrabold text-sm flex items-center justify-center tabular-nums">
+                          {item.qty}×
+                        </span>
+                        <span className="leading-snug">{item.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {activePickupTicket.notes && (
+                    <p className="text-xs font-semibold text-emerald-100 bg-emerald-950/70 border border-emerald-400/35 rounded-xl px-3 py-2">
+                      Note: {activePickupTicket.notes}
+                    </p>
+                  )}
+                </div>
+
+                {/* Prominent Confirm Pickup Button */}
+                <div className="space-y-2 pb-2">
+                  <button
+                    type="button"
+                    disabled={confirmingPickup}
+                    onClick={() => void handleConfirmPickup(activePickupTicket)}
+                    className="w-full py-4 rounded-2xl bg-white hover:bg-emerald-50 active:scale-[0.98] disabled:opacity-60 text-emerald-950 font-display font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-all"
+                  >
+                    {confirmingPickup ? 'Confirming Pickup...' : 'Confirm Pickup'}
+                  </button>
+                  {pickupAlertQueue.length > 1 && (
+                    <p className="text-center text-[11px] font-bold text-emerald-100/85">
+                      +{pickupAlertQueue.length - 1} more order ready after this
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         )}
       </main>

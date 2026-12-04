@@ -163,7 +163,7 @@ create table if not exists public.drink_tickets (
   staff_name text not null default 'VIP Server',
   items jsonb not null default '[]'::jsonb,
   status text not null default 'pending'
-    check (status in ('pending', 'cached', 'sent', 'fulfilled_manual', 'fulfilled_bar')),
+    check (status in ('pending', 'cached', 'sent', 'ready', 'poured', 'completed', 'delivered', 'fulfilled_manual', 'fulfilled_bar', 'manual_override')),
   notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
