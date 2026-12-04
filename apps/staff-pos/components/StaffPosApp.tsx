@@ -13,13 +13,17 @@ import {
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
+import { OwnerDashboard } from './OwnerDashboard';
+import { OwnerPinModal } from './OwnerPinModal';
 import { StaffPinGate } from './StaffPinGate';
 import { TicketBottleBackdrop } from './TicketBottleBackdrop';
 import { TicketDetailModal } from './TicketDetailModal';
 
 const SETTLED_TABS_STORAGE_KEY = 'nix_interpol_settled_tabs_v1';
+const OUT_OF_STOCK_STORAGE_KEY = 'nix_interpol_86_skus_v1';
+const CUSTOM_MIN_SPENDS_STORAGE_KEY = 'nix_interpol_booth_mins_v1';
 
-type StaffNavTab = 'order' | 'tickets' | 'promoters';
+type StaffNavTab = 'order' | 'tickets' | 'promoters' | 'owner';
 
 const QUICK_NOTES = ['With Sparklers', 'Extra Ice', 'Rush VIP', 'Chilled Glasses'];
 
@@ -157,6 +161,11 @@ export function StaffPosApp() {
   const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
   const [customerTabTableCode, setCustomerTabTableCode] = useState<string | null>(null);
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
+  const [ownerUnlocked, setOwnerUnlocked] = useState(false);
+  const [ownerPinModalOpen, setOwnerPinModalOpen] = useState(false);
+  const [outOfStockSkus, setOutOfStockSkus] = useState<Record<string, true>>({});
+  const [customMinSpends, setCustomMinSpends] = useState<Record<string, number>>({});
+  const [recalledTicketKeys, setRecalledTicketKeys] = useState<Record<string, string>>({});
   const [resettingDemo, setResettingDemo] = useState(false);
   const lastBoothTapRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
@@ -205,13 +214,21 @@ export function StaffPosApp() {
     return () => clearInterval(id);
   }, []);
 
-  // Hydrate persisted settled VIP tabs
+  // Hydrate persisted settled VIP tabs, 86'd SKUs, and dynamic booth minimums
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const raw = window.localStorage.getItem(SETTLED_TABS_STORAGE_KEY);
       if (raw) {
         setSettledTabs(JSON.parse(raw) as Record<string, SettledTabRecord>);
+      }
+      const raw86 = window.localStorage.getItem(OUT_OF_STOCK_STORAGE_KEY);
+      if (raw86) {
+        setOutOfStockSkus(JSON.parse(raw86) as Record<string, true>);
+      }
+      const rawMins = window.localStorage.getItem(CUSTOM_MIN_SPENDS_STORAGE_KEY);
+      if (rawMins) {
+        setCustomMinSpends(JSON.parse(rawMins) as Record<string, number>);
       }
     } catch {
       // Ignore storage errors
@@ -242,10 +259,22 @@ export function StaffPosApp() {
     }
 
     const newlyReadyForMe: string[] = [];
+    const newlyRecalled: string[] = [];
 
     for (const t of tickets) {
       const prevStatus = previousStatusesRef.current.get(t.idempotency_key);
       previousStatusesRef.current.set(t.idempotency_key, t.status);
+
+      const wasClearedOrManual =
+        prevStatus &&
+        (isPickupReadyStatus(prevStatus) ||
+          isManualOverrideStatus(prevStatus) ||
+          prevStatus === 'delivered' ||
+          prevStatus === 'fulfilled_bar');
+
+      if (wasClearedOrManual && t.status === 'sent') {
+        newlyRecalled.push(t.idempotency_key);
+      }
 
       const transitionedToReady =
         isPickupReadyStatus(t.status) && (!prevStatus || !isPickupReadyStatus(prevStatus));
@@ -258,6 +287,17 @@ export function StaffPosApp() {
         alertedReadyKeysRef.current.add(t.idempotency_key);
         newlyReadyForMe.push(t.idempotency_key);
       }
+    }
+
+    if (newlyRecalled.length > 0) {
+      const nowIso = new Date().toISOString();
+      setRecalledTicketKeys((prev) => {
+        const next = { ...prev };
+        for (const key of newlyRecalled) {
+          next[key] = nowIso;
+        }
+        return next;
+      });
     }
 
     // Remove alerts for tickets that already became 'delivered' elsewhere
@@ -320,18 +360,28 @@ export function StaffPosApp() {
     }
   };
 
-  // Compute live table spend including submitted tickets (respects Reset Demo -> ₱0)
+  // Compute live table spend including submitted tickets & Owner dynamic booth minimums (respects Reset Demo -> ₱0)
   const tablesWithLiveSpend = useMemo(() => {
     return INTERPOL_VIP_TABLES.map((table) => {
       const ticketSpend = tickets
         .filter((t) => t.table_id === table.code)
         .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
       const baseSpend = demoZeroBaseSpend ? 0 : table.baseSpendPhp;
+      const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
       const currentSpendPhp = baseSpend + ticketSpend;
-      const pct = Math.min(100, Math.round((currentSpendPhp / table.minSpendPhp) * 100));
-      return { ...table, baseSpendPhp: baseSpend, currentSpendPhp, pct };
+      const pct =
+        effectiveMinSpend <= 0
+          ? 100
+          : Math.min(100, Math.round((currentSpendPhp / effectiveMinSpend) * 100));
+      return {
+        ...table,
+        minSpendPhp: effectiveMinSpend,
+        baseSpendPhp: baseSpend,
+        currentSpendPhp,
+        pct,
+      };
     });
-  }, [demoZeroBaseSpend, tickets]);
+  }, [customMinSpends, demoZeroBaseSpend, tickets]);
 
   const handleResetDemo = async () => {
     if (resettingDemo) return;
@@ -345,8 +395,16 @@ export function StaffPosApp() {
       setSelectedTicketKey(null);
       setCustomerTabTableCode(null);
       setSettledTabs({});
+      setOutOfStockSkus({});
+      setCustomMinSpends({});
+      setRecalledTicketKeys({});
+      setOwnerUnlocked(false);
+      setOwnerPinModalOpen(false);
+      setActiveTab((prev) => (prev === 'owner' ? 'order' : prev));
       try {
         window.localStorage.removeItem(SETTLED_TABS_STORAGE_KEY);
+        window.localStorage.removeItem(OUT_OF_STOCK_STORAGE_KEY);
+        window.localStorage.removeItem(CUSTOM_MIN_SPENDS_STORAGE_KEY);
       } catch {
         // Ignore
       }
@@ -356,6 +414,79 @@ export function StaffPosApp() {
     } finally {
       setResettingDemo(false);
     }
+  };
+
+  const handleToggleOutOfStock = (skuId: string) => {
+    const catalogItem = VIP_DRINK_CATALOG.find((item) => item.sku_id === skuId);
+    const willBeOut = !outOfStockSkus[skuId];
+
+    setOutOfStockSkus((prev) => {
+      const next = { ...prev };
+      if (willBeOut) {
+        next[skuId] = true;
+      } else {
+        delete next[skuId];
+      }
+      try {
+        window.localStorage.setItem(OUT_OF_STOCK_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+
+    if (willBeOut) {
+      // Remove from active cart if currently staged
+      setCart((prev) => {
+        if (!prev[skuId]) return prev;
+        const clone = { ...prev };
+        delete clone[skuId];
+        return clone;
+      });
+      showToast(`86'd: ${catalogItem?.shortName || skuId} — disabled on Order menu`, 'warn');
+    } else {
+      showToast(`Back in stock: ${catalogItem?.shortName || skuId}`, 'success');
+    }
+  };
+
+  const handleRestoreAllStock = () => {
+    setOutOfStockSkus({});
+    try {
+      window.localStorage.removeItem(OUT_OF_STOCK_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    showToast('All bottles & mixers restored In Stock', 'success');
+  };
+
+  const handleAdjustBoothMinSpend = (tableCode: string, nextMinPhp: number) => {
+    const clamped = Math.max(0, Math.round(nextMinPhp));
+    const defaultMin = INTERPOL_VIP_TABLES.find((t) => t.code === tableCode)?.minSpendPhp;
+
+    setCustomMinSpends((prev) => {
+      const next = { ...prev };
+      if (defaultMin !== undefined && clamped === defaultMin) {
+        delete next[tableCode];
+      } else {
+        next[tableCode] = clamped;
+      }
+      try {
+        window.localStorage.setItem(CUSTOM_MIN_SPENDS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
+
+  const handleResetBoothMinSpends = () => {
+    setCustomMinSpends({});
+    try {
+      window.localStorage.removeItem(CUSTOM_MIN_SPENDS_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    showToast('Booth minimums restored to default', 'info');
   };
 
   const handleBoothPillTap = (tableCode: string) => {
@@ -436,6 +567,11 @@ export function StaffPosApp() {
   );
 
   const adjustCart = (skuId: string, delta: number) => {
+    if (delta > 0 && outOfStockSkus[skuId]) {
+      const item = VIP_DRINK_CATALOG.find((c) => c.sku_id === skuId);
+      showToast(`${item?.shortName || 'Item'} is 86'd / Sold Out`, 'warn');
+      return;
+    }
     setCart((prev) => {
       const nextQty = Math.max(0, (prev[skuId] ?? 0) + delta);
       if (nextQty === 0) {
@@ -556,14 +692,22 @@ export function StaffPosApp() {
 
         {!staffName ? (
           <StaffPinGate
-            onUnlock={(name) => {
+            onUnlock={(name, options) => {
               unlockStaffAudio(audioCtxRef);
               initializedTicketsRef.current = false;
               previousStatusesRef.current.clear();
               alertedReadyKeysRef.current.clear();
               setPickupAlertQueue([]);
               setStaffName(name);
-              showToast(`Signed in as ${name}`, 'success');
+              if (options?.isOwner) {
+                setOwnerUnlocked(true);
+                setActiveTab('owner');
+                showToast('Owner Command Unlocked', 'success');
+              } else {
+                setOwnerUnlocked(false);
+                setActiveTab('order');
+                showToast(`Signed in as ${name}`, 'success');
+              }
             }}
           />
         ) : (
@@ -640,7 +784,12 @@ export function StaffPosApp() {
 
                 <button
                   type="button"
-                  onClick={() => setStaffName(null)}
+                  onClick={() => {
+                    setStaffName(null);
+                    setOwnerUnlocked(false);
+                    setOwnerPinModalOpen(false);
+                    setActiveTab('order');
+                  }}
                   className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-purple-500/20 text-[10px] font-bold text-purple-200"
                 >
                   Lock
@@ -804,6 +953,7 @@ export function StaffPosApp() {
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start">
                   {filteredCatalog.map((item) => {
                     const qty = cart[item.sku_id] ?? 0;
+                    const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
                     const showProductPhoto = Boolean(
                       item.imageUrl && !failedImageSkus[item.sku_id]
                     );
@@ -812,13 +962,17 @@ export function StaffPosApp() {
                       <button
                         key={item.sku_id}
                         type="button"
+                        disabled={isOutOfStock}
+                        aria-disabled={isOutOfStock}
                         onClick={() => adjustCart(item.sku_id, 1)}
-                        className={`group relative overflow-hidden rounded-2xl p-3 border text-left transition-all active:scale-[0.98] flex flex-col justify-between ${
+                        className={`group relative overflow-hidden rounded-2xl p-3 border text-left transition-all flex flex-col justify-between ${
                           showProductPhoto ? 'min-h-[112px] bg-[#090514]' : 'min-h-[88px] bg-plum/85'
                         } ${
-                          qty > 0
-                            ? 'border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
-                            : 'border-purple-500/20 hover:border-purple-400/45'
+                          isOutOfStock
+                            ? 'cursor-not-allowed border-rose-500/40 opacity-65'
+                            : qty > 0
+                              ? 'active:scale-[0.98] border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
+                              : 'active:scale-[0.98] border-purple-500/20 hover:border-purple-400/45'
                         }`}
                       >
                         {/* Studio Product Photography Background + Legibility Gradient Scrim */}
@@ -832,37 +986,54 @@ export function StaffPosApp() {
                               onError={() =>
                                 setFailedImageSkus((prev) => ({ ...prev, [item.sku_id]: true }))
                               }
-                              className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[66%] object-contain object-right-bottom opacity-95 transition-transform duration-300 ease-out group-hover:scale-105 group-active:scale-105"
+                              className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[66%] object-contain object-right-bottom transition-transform duration-300 ease-out ${
+                                isOutOfStock
+                                  ? 'opacity-35 grayscale'
+                                  : 'opacity-95 group-hover:scale-105 group-active:scale-105'
+                              }`}
                             />
                             <div
                               aria-hidden="true"
                               className="pointer-events-none absolute inset-0"
                               style={{
-                                background:
-                                  'linear-gradient(135deg, rgba(18, 12, 32, 0.92) 35%, rgba(18, 12, 32, 0.45) 100%)',
+                                background: isOutOfStock
+                                  ? 'linear-gradient(135deg, rgba(24, 8, 22, 0.92) 35%, rgba(24, 8, 22, 0.72) 100%)'
+                                  : 'linear-gradient(135deg, rgba(18, 12, 32, 0.92) 35%, rgba(18, 12, 32, 0.45) 100%)',
                               }}
                             />
                           </>
                         )}
 
                         <div className="relative z-10 flex items-start justify-between gap-1">
-                          <span className="font-display font-bold text-xs text-white leading-snug drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] pr-1">
+                          <span
+                            className={`font-display font-bold text-xs leading-snug drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] pr-1 ${
+                              isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
+                            }`}
+                          >
                             {item.shortName}
                           </span>
-                          {qty > 0 && (
+                          {!isOutOfStock && qty > 0 && (
                             <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
                               {qty}
                             </span>
                           )}
                         </div>
                         <div className="relative z-10 mt-2 flex items-center justify-between gap-1">
-                          <span className="font-display font-extrabold text-xs text-purple-100 tabular-nums drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
-                            {formatPhpCurrency(item.unit_price_php)}
-                          </span>
-                          {item.badge && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-midnight/85 text-purple-200 border border-purple-400/35 truncate backdrop-blur-sm">
-                              {item.badge}
+                          {isOutOfStock ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-600/90 border border-rose-300/60 text-[9px] font-extrabold tracking-wider uppercase text-white shadow">
+                              86&apos;D / SOLD OUT
                             </span>
+                          ) : (
+                            <>
+                              <span className="font-display font-extrabold text-xs text-purple-100 tabular-nums drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+                                {formatPhpCurrency(item.unit_price_php)}
+                              </span>
+                              {item.badge && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-midnight/85 text-purple-200 border border-purple-400/35 truncate backdrop-blur-sm">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                       </button>
@@ -1331,10 +1502,34 @@ export function StaffPosApp() {
               </div>
             )}
 
-            {/* Bottom 3-Tab Staff Navigation */}
+            {/* =============================================================== */}
+            {/* TAB 4: PIN-GATED OWNER / GM COMMAND CENTER                      */}
+            {/* =============================================================== */}
+            {activeTab === 'owner' && ownerUnlocked && (
+              <OwnerDashboard
+                tickets={tickets}
+                tablesWithLiveSpend={tablesWithLiveSpend}
+                settledTabs={settledTabs}
+                outOfStockSkus={outOfStockSkus}
+                customMinSpends={customMinSpends}
+                recalledTicketKeys={recalledTicketKeys}
+                onToggleOutOfStock={handleToggleOutOfStock}
+                onRestoreAllStock={handleRestoreAllStock}
+                onAdjustBoothMinSpend={handleAdjustBoothMinSpend}
+                onResetBoothMinSpends={handleResetBoothMinSpends}
+                onInspectTicket={(key) => setSelectedTicketKey(key)}
+                onLockOwnerView={() => {
+                  setOwnerUnlocked(false);
+                  setActiveTab('order');
+                  showToast('Owner View Locked', 'info');
+                }}
+              />
+            )}
+
+            {/* Bottom 4-Tab Staff & Owner Navigation */}
             <nav
               aria-label="Staff POS navigation"
-              className="relative z-20 shrink-0 grid grid-cols-3 border-t border-purple-500/20 bg-plum"
+              className="relative z-20 shrink-0 grid grid-cols-4 border-t border-purple-500/20 bg-plum"
             >
               {(
                 [
@@ -1345,23 +1540,60 @@ export function StaffPosApp() {
                     badge: activeSentCount + cachedCount + readyAtBarCount,
                   },
                   { id: 'promoters', label: 'Promoters' },
+                  { id: 'owner', label: 'Owner', isOwnerTab: true },
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.id;
                 const badgeCount = 'badge' in tab ? tab.badge : 0;
+                const isOwnerTab = 'isOwnerTab' in tab && tab.isOwnerTab;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     aria-current={active ? 'page' : undefined}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`py-2.5 text-xs border-t-2 flex items-center justify-center gap-1.5 transition-colors ${
+                    onClick={() => {
+                      if (isOwnerTab && !ownerUnlocked) {
+                        setOwnerPinModalOpen(true);
+                        return;
+                      }
+                      setActiveTab(tab.id);
+                    }}
+                    className={`py-2.5 px-1 text-[11px] border-t-2 flex items-center justify-center gap-1 transition-colors ${
                       active
-                        ? 'font-bold text-white bg-purple-600/25 border-purple-400'
-                        : 'font-semibold text-purple-300/70 hover:text-white border-transparent'
+                        ? isOwnerTab
+                          ? 'font-bold text-amber-100 bg-amber-500/15 border-amber-300'
+                          : 'font-bold text-white bg-purple-600/25 border-purple-400'
+                        : isOwnerTab
+                          ? 'font-semibold text-amber-200/75 hover:text-amber-100 border-transparent'
+                          : 'font-semibold text-purple-300/70 hover:text-white border-transparent'
                     }`}
                   >
-                    <span>{tab.label}</span>
+                    {isOwnerTab && (
+                      <svg
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          ownerUnlocked ? 'text-amber-300' : 'text-amber-300/75'
+                        }`}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
+                        />
+                        {ownerUnlocked && (
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M9.5 12l1.8 1.8 3.5-3.8"
+                          />
+                        )}
+                      </svg>
+                    )}
+                    <span className="truncate">{tab.label}</span>
                     {badgeCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
@@ -1473,6 +1705,18 @@ export function StaffPosApp() {
               }
               onClose={() => setCustomerTabTableCode(null)}
               onConfirmSettlement={handleConfirmTabSettlement}
+            />
+
+            {/* OWNER 4-DIGIT PIN PAD MODAL (DEMO PIN: 1942) */}
+            <OwnerPinModal
+              open={ownerPinModalOpen}
+              onClose={() => setOwnerPinModalOpen(false)}
+              onUnlocked={() => {
+                setOwnerUnlocked(true);
+                setOwnerPinModalOpen(false);
+                setActiveTab('owner');
+                showToast('Owner Command Unlocked', 'success');
+              }}
             />
 
             {/* EXPANDED TICKET DETAIL MODAL */}

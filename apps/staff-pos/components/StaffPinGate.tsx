@@ -2,23 +2,29 @@
 
 import { useState } from 'react';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { OWNER_DEMO_PIN } from './OwnerPinModal';
 
 const STAFF_PROFILES = [
-  { id: 'marco', name: 'Marco (VIP Lead)' },
-  { id: 'bea', name: 'Bea (Runner)' },
-  { id: 'ken', name: 'Ken (Floor)' },
-];
+  { id: 'marco', name: 'Marco (VIP Lead)', isOwner: false },
+  { id: 'bea', name: 'Bea (Runner)', isOwner: false },
+  { id: 'ken', name: 'Ken (Floor)', isOwner: false },
+  { id: 'owner', name: 'Owner / GM', isOwner: true },
+] as const;
 
 const STAFF_PIN = '1234';
 
 interface StaffPinGateProps {
-  onUnlock: (staffName: string) => void;
+  onUnlock: (staffName: string, options?: { isOwner?: boolean }) => void;
 }
 
 export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
-  const [selectedStaff, setSelectedStaff] = useState(STAFF_PROFILES[0].name);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(STAFF_PROFILES[0].id);
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const activeProfile =
+    STAFF_PROFILES.find((p) => p.id === selectedProfileId) || STAFF_PROFILES[0];
+  const expectedPin = activeProfile.isOwner ? OWNER_DEMO_PIN : STAFF_PIN;
 
   const handleDigit = (digit: string) => {
     if (pin.length >= 4) return;
@@ -27,10 +33,17 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
     setPin(next);
 
     if (next.length === 4) {
-      if (next === STAFF_PIN) {
-        setTimeout(() => onUnlock(selectedStaff), 120);
+      if (next === expectedPin) {
+        setTimeout(
+          () => onUnlock(activeProfile.name, { isOwner: activeProfile.isOwner }),
+          120
+        );
       } else {
-        setErrorMsg('Invalid PIN — use 1234 or Demo Server below');
+        setErrorMsg(
+          activeProfile.isOwner
+            ? `Invalid Owner PIN — Demo PIN: ${OWNER_DEMO_PIN}`
+            : 'Invalid PIN — use 1234 or Demo Server below'
+        );
         setTimeout(() => setPin(''), 300);
       }
     }
@@ -62,28 +75,52 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
         </p>
       </div>
 
-      {/* Server Profile Pills */}
+      {/* Server / Owner Role Pills */}
       <div className="space-y-4 my-auto py-3">
         <div>
           <span className="block text-[10px] uppercase tracking-wider text-purple-300/75 font-bold text-center mb-2">
-            Select Active Runner
+            Select Active Role
           </span>
-          <div className="flex flex-wrap justify-center gap-1.5" role="group" aria-label="Staff profile">
+          <div className="flex flex-wrap justify-center gap-1.5" role="group" aria-label="Staff or Owner role">
             {STAFF_PROFILES.map((profile) => {
-              const active = selectedStaff === profile.name;
+              const active = selectedProfileId === profile.id;
               return (
                 <button
                   key={profile.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedStaff(profile.name)}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                  onClick={() => {
+                    setSelectedProfileId(profile.id);
+                    setPin('');
+                    setErrorMsg('');
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
                     active
-                      ? 'bg-purple-600/35 border-purple-400 text-white shadow-[0_0_14px_rgba(168,85,247,0.28)]'
-                      : 'bg-plum/80 border-purple-500/20 text-purple-300/75 hover:text-white'
+                      ? profile.isOwner
+                        ? 'bg-amber-500/25 border-amber-300 text-amber-100 shadow-[0_0_14px_rgba(245,158,11,0.28)]'
+                        : 'bg-purple-600/35 border-purple-400 text-white shadow-[0_0_14px_rgba(168,85,247,0.28)]'
+                      : profile.isOwner
+                        ? 'bg-plum/80 border-amber-400/25 text-amber-200/80 hover:text-amber-100'
+                        : 'bg-plum/80 border-purple-500/20 text-purple-300/75 hover:text-white'
                   }`}
                 >
-                  {profile.name}
+                  {profile.isOwner && (
+                    <svg
+                      className="w-3 h-3 text-amber-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
+                      />
+                    </svg>
+                  )}
+                  <span>{profile.name}</span>
                 </button>
               );
             })}
@@ -98,14 +135,19 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
                 key={i}
                 className={
                   i < pin.length
-                    ? 'w-3.5 h-3.5 rounded-full bg-purple-400 shadow-[0_0_10px_#a855f7] transition-all'
+                    ? activeProfile.isOwner
+                      ? 'w-3.5 h-3.5 rounded-full bg-amber-300 shadow-[0_0_10px_#fcd34d] transition-all'
+                      : 'w-3.5 h-3.5 rounded-full bg-purple-400 shadow-[0_0_10px_#a855f7] transition-all'
                     : 'w-3.5 h-3.5 rounded-full border border-purple-400/50 bg-midnight transition-all'
                 }
               />
             ))}
           </div>
           <p role="alert" className="min-h-[16px] text-[11px] font-medium text-amber-300 mt-1">
-            {errorMsg || 'Enter 4-digit Staff PIN (1234)'}
+            {errorMsg ||
+              (activeProfile.isOwner
+                ? `Enter 4-digit Owner PIN (Demo PIN: ${OWNER_DEMO_PIN})`
+                : 'Enter 4-digit Staff PIN (1234)')}
           </p>
         </div>
 
@@ -152,10 +194,12 @@ export function StaffPinGate({ onUnlock }: StaffPinGateProps) {
       <div className="pt-2">
         <button
           type="button"
-          onClick={() => onUnlock(selectedStaff)}
+          onClick={() => onUnlock(activeProfile.name, { isOwner: activeProfile.isOwner })}
           className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] text-white font-display font-bold text-sm tracking-wide violet-glow-btn transition-all"
         >
-          Demo Server — Instant Pitch Bypass
+          {activeProfile.isOwner
+            ? 'Owner Command — Instant Pitch Bypass'
+            : 'Demo Server — Instant Pitch Bypass'}
         </button>
       </div>
     </div>
