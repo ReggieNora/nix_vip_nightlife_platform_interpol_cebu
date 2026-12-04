@@ -172,6 +172,7 @@ export function StaffPosApp() {
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
   const [ownerPinModalOpen, setOwnerPinModalOpen] = useState(false);
+  const [zReadOpen, setZReadOpen] = useState(false);
   const [outOfStockSkus, setOutOfStockSkus] = useState<Record<string, true>>({});
   const [customMinSpends, setCustomMinSpends] = useState<Record<string, number>>({});
   const [recalledTicketKeys, setRecalledTicketKeys] = useState<Record<string, string>>({});
@@ -448,6 +449,7 @@ export function StaffPosApp() {
       setClockModalOpen(false);
       setOwnerUnlocked(false);
       setOwnerPinModalOpen(false);
+      setZReadOpen(false);
       setActiveTab((prev) => (prev === 'owner' ? 'order' : prev));
       try {
         window.localStorage.removeItem(SETTLED_TABS_STORAGE_KEY);
@@ -824,6 +826,7 @@ export function StaffPosApp() {
   const cachedCount = tickets.filter((t) => t.status === 'cached').length;
   const activeSentCount = tickets.filter((t) => t.status === 'sent').length;
   const readyAtBarCount = tickets.filter((t) => isPickupReadyStatus(t.status)).length;
+  const isOwnerView = activeTab === 'owner' && ownerUnlocked;
 
   return (
     <>
@@ -883,22 +886,30 @@ export function StaffPosApp() {
           />
         ) : (
           <>
-            {/* Centered Editorial INTERPOL / STAFF Header with Watermarked Nix Cat */}
-            <header className="relative z-30 shrink-0 px-4 pt-3 pb-2.5 border-b border-purple-500/15 bg-plum/85 backdrop-blur-md">
-              {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / STAFF) */}
+            {/* Centered Editorial INTERPOL / STAFF (or Gold OWNER) Header with Watermarked Nix Cat */}
+            <header
+              className={`relative z-30 shrink-0 px-4 pt-3 pb-2.5 border-b bg-plum/85 backdrop-blur-md transition-colors duration-300 ${
+                isOwnerView ? 'border-amber-400/25' : 'border-purple-500/15'
+              }`}
+            >
+              {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / STAFF or OWNER) */}
               <div
                 className="absolute inset-x-0 top-0 h-[62px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
                 aria-hidden="true"
               >
                 <svg
-                  className="w-24 h-24 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
+                  className={`w-24 h-24 opacity-[0.26] transition-all duration-300 ${
+                    isOwnerView
+                      ? 'text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.52)]'
+                      : 'text-purple-400 drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]'
+                  }`}
                   viewBox={NIX_CAT_EMBLEM.viewBox}
                   fill="none"
                 >
                   <path
                     d={NIX_CAT_EMBLEM.silhouettePath}
                     fill="currentColor"
-                    stroke={NIX_CAT_EMBLEM.strokeColor}
+                    stroke={isOwnerView ? '#FBBF24' : NIX_CAT_EMBLEM.strokeColor}
                     strokeWidth="1.1"
                     strokeLinejoin="round"
                   />
@@ -912,8 +923,14 @@ export function StaffPosApp() {
                 <h1 className="font-display font-extrabold text-[18px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
                   INTERPOL
                 </h1>
-                <span className="text-[9px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
-                  STAFF
+                <span
+                  className={`text-[9px] font-bold tracking-[0.36em] uppercase mt-0.5 pl-[0.36em] transition-colors duration-300 ${
+                    isOwnerView
+                      ? 'text-amber-400 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
+                      : 'text-purple-200 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
+                  }`}
+                >
+                  {isOwnerView ? 'OWNER' : 'STAFF'}
                 </span>
                 <p className="text-[10px] text-purple-300/80 font-semibold mt-1 truncate max-w-full drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
                   {staffName}
@@ -964,6 +981,57 @@ export function StaffPosApp() {
                     aria-label="Staff utilities"
                     className="absolute right-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
                   >
+                    {/* Owner Mode Controls (Shown prominently at top when Owner Mode is unlocked) */}
+                    {ownerUnlocked && (
+                      <div className="bg-amber-500/10 divide-y divide-amber-400/15">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setActiveTab('owner');
+                            setZReadOpen(true);
+                          }}
+                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
+                        >
+                          <div>
+                            <span className="block text-xs font-extrabold text-amber-200">
+                              View Shift Z-Read
+                            </span>
+                            <span className="block text-[10px] text-amber-200/70">
+                              End-of-night reconciliation receipt
+                            </span>
+                          </div>
+                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-[9px] font-extrabold uppercase text-amber-200">
+                            Z-Read
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setZReadOpen(false);
+                            setOwnerUnlocked(false);
+                            setActiveTab('order');
+                            showToast('Owner View Locked', 'info');
+                          }}
+                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/15 transition-colors"
+                        >
+                          <div>
+                            <span className="block text-xs font-bold text-white">
+                              Lock Owner View
+                            </span>
+                            <span className="block text-[10px] text-purple-300/75">
+                              Return header to STAFF mode
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-bold text-amber-300">Lock GM</span>
+                        </button>
+                      </div>
+                    )}
+
                     {/* 1. Connection & Sync Status */}
                     <div className="p-3 space-y-2 bg-midnight/45">
                       <div className="flex items-center justify-between gap-2">
@@ -1064,6 +1132,7 @@ export function StaffPosApp() {
                         setStaffName(null);
                         setOwnerUnlocked(false);
                         setOwnerPinModalOpen(false);
+                        setZReadOpen(false);
                         setClockModalOpen(false);
                         setActiveTab('order');
                       }}
@@ -1823,17 +1892,14 @@ export function StaffPosApp() {
                 recalledTicketKeys={recalledTicketKeys}
                 attendanceRecords={attendanceRecords}
                 nowMs={nowMs}
+                zReadOpen={zReadOpen}
+                onCloseZRead={() => setZReadOpen(false)}
                 onToggleOutOfStock={handleToggleOutOfStock}
                 onRestoreAllStock={handleRestoreAllStock}
                 onAdjustBoothMinSpend={handleAdjustBoothMinSpend}
                 onResetBoothMinSpends={handleResetBoothMinSpends}
                 onToggleShiftOverride={handleToggleShiftOverride}
                 onInspectTicket={(key) => setSelectedTicketKey(key)}
-                onLockOwnerView={() => {
-                  setOwnerUnlocked(false);
-                  setActiveTab('order');
-                  showToast('Owner View Locked', 'info');
-                }}
               />
             )}
 

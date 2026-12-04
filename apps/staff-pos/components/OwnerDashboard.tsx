@@ -32,13 +32,14 @@ interface OwnerDashboardProps {
   recalledTicketKeys: Record<string, string>;
   attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
   nowMs: number;
+  zReadOpen: boolean;
+  onCloseZRead: () => void;
   onToggleOutOfStock: (skuId: string) => void;
   onRestoreAllStock: () => void;
   onAdjustBoothMinSpend: (tableCode: string, nextMinPhp: number) => void;
   onResetBoothMinSpends: () => void;
   onToggleShiftOverride: (id: StaffProfileId) => void;
   onInspectTicket: (idempotencyKey: string) => void;
-  onLockOwnerView: () => void;
 }
 
 type OwnerSectionFilter = 'all' | 'kpis' | 'roster' | 'stock' | 'booths' | 'audit';
@@ -103,17 +104,17 @@ export function OwnerDashboard({
   recalledTicketKeys,
   attendanceRecords,
   nowMs,
+  zReadOpen,
+  onCloseZRead,
   onToggleOutOfStock,
   onRestoreAllStock,
   onAdjustBoothMinSpend,
   onResetBoothMinSpends,
   onToggleShiftOverride,
   onInspectTicket,
-  onLockOwnerView,
 }: OwnerDashboardProps) {
   const [section, setSection] = useState<OwnerSectionFilter>('all');
   const [expandedBoothCode, setExpandedBoothCode] = useState<string | null>(null);
-  const [zReadOpen, setZReadOpen] = useState(false);
 
   const metrics = useMemo(() => {
     const settledList = Object.values(settledTabs);
@@ -368,7 +369,7 @@ export function OwnerDashboard({
   return (
     <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Owner Command Sub-Header */}
-      <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-purple-500/20 bg-plum/75 space-y-2">
+      <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-amber-400/20 bg-plum/75 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-7 h-7 shrink-0 rounded-xl bg-amber-500/20 border border-amber-400/45 flex items-center justify-center">
@@ -388,31 +389,18 @@ export function OwnerDashboard({
               </svg>
             </span>
             <div className="min-w-0">
-              <h2 className="font-display font-extrabold text-xs text-white leading-tight truncate">
+              <h2 className="font-display font-extrabold text-xs text-white leading-tight">
                 Owner Command
               </h2>
-              <p className="text-[10px] text-amber-200/80 font-semibold truncate">
+              <p className="text-[10px] text-amber-200/80 font-semibold">
                 Interpol Cebu • Live GM Controls
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setZReadOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600/85 to-fuchsia-600/85 hover:brightness-110 active:scale-95 border border-purple-300/35 text-[10px] font-extrabold text-white shadow-[0_0_14px_rgba(168,85,247,0.3)] transition-all"
-            >
-              View Shift Z-Read
-            </button>
-            <button
-              type="button"
-              onClick={onLockOwnerView}
-              className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-purple-500/25 hover:border-rose-400/45 text-[10px] font-bold text-purple-200 hover:text-rose-200 transition-colors"
-            >
-              Lock Owner View
-            </button>
-          </div>
+          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9px] font-extrabold uppercase tracking-wider text-amber-300">
+            GM Unlocked
+          </span>
         </div>
 
         {/* Sub-section Quick Jump Pills */}
@@ -1149,7 +1137,7 @@ export function OwnerDashboard({
       <ShiftZReadModal
         open={zReadOpen}
         data={metrics.zReadData}
-        onClose={() => setZReadOpen(false)}
+        onClose={onCloseZRead}
       />
     </div>
   );
