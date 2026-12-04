@@ -500,15 +500,15 @@ export function BarDispatchKiosk() {
       <div className="absolute top-0 inset-x-0 h-56 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-32 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
-      {/* Centered Editorial INTERPOL / BAR Header with Watermarked Nix Cat */}
-      <header className="relative z-30 shrink-0 px-5 py-3.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md">
-        {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / BAR) */}
+      {/* Centered Editorial INTERPOL / DISPATCH Header with Watermarked Nix Cat */}
+      <header className="relative z-30 shrink-0 px-4 pt-3 pb-2.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md">
+        {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / DISPATCH) */}
         <div
-          className="absolute inset-x-0 top-0 h-[68px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
+          className="absolute inset-x-0 top-0 h-[66px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
           aria-hidden="true"
         >
           <svg
-            className="w-28 h-28 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
+            className="w-24 sm:w-28 h-24 sm:h-28 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
             viewBox={NIX_CAT_EMBLEM.viewBox}
             fill="none"
           >
@@ -524,204 +524,236 @@ export function BarDispatchKiosk() {
           </svg>
         </div>
 
-        {/* Left Compact Queue Readout (Keeps Center Symmetrical) */}
-        <div className="hidden sm:flex items-center gap-2 rounded-xl bg-midnight/80 border border-purple-500/20 px-3 py-1.5 text-xs font-bold tabular-nums absolute left-5 top-1/2 -translate-y-1/2 z-20">
-          <span className="text-purple-200">
-            In Prep: <strong className="text-white">{visibleQueue.length}</strong>
-          </span>
-          <span className="text-purple-500/40">|</span>
-          <span className="text-emerald-300">
-            Ready: <strong>{completedBarCount}</strong>
-          </span>
-          {manualOverrideCount > 0 && (
-            <>
-              <span className="text-purple-500/40">|</span>
-              <span className="text-amber-300">
-                Manual: <strong>{manualOverrideCount}</strong>
-              </span>
-            </>
-          )}
-        </div>
-
-        {/* Centered Editorial INTERPOL / BAR Lockup */}
+        {/* Symmetrical Centered Editorial INTERPOL / DISPATCH Lockup + Subtle Live Metrics Line */}
         <div className="relative flex flex-col items-center justify-center text-center select-none px-12">
-          <h1 className="font-display font-extrabold text-[20px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+          <h1 className="font-display font-extrabold text-[18px] sm:text-[20px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
             INTERPOL
           </h1>
-          <span className="text-[10px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
-            BAR
+          <span className="text-[9px] sm:text-[10px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+            DISPATCH
           </span>
-          <p className="text-[10px] text-purple-300/75 font-semibold mt-1 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
-            {INTERPOL_CEBU_BRAND.city} Dispatch Kiosk
+          <p className="text-[10px] text-purple-300/80 font-semibold mt-1 tabular-nums drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
+            In Prep: <span className="text-white">{visibleQueue.length}</span> • Ready:{' '}
+            <span className="text-emerald-300">{completedBarCount}</span>
+            {manualOverrideCount > 0 && (
+              <>
+                {' '}
+                • Manual: <span className="text-amber-300">{manualOverrideCount}</span>
+              </>
+            )}
           </p>
         </div>
 
         {/* Floating Top-Right Clean Hamburger Utility Menu */}
-        <div ref={headerMenuRef} className="absolute right-5 top-1/2 -translate-y-1/2 z-40">
+        <div ref={headerMenuRef} className="absolute top-4 right-4 z-40">
           <button
             type="button"
             aria-label="Open bar kiosk menu"
             aria-expanded={headerMenuOpen}
             aria-haspopup="menu"
             onClick={() => setHeaderMenuOpen((prev) => !prev)}
-            className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
+            className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
               headerMenuOpen
                 ? 'bg-purple-600/30 border-purple-400/50 text-white'
-                : 'bg-white/5 hover:bg-white/10 border-purple-500/25 text-purple-200 hover:text-white'
+                : 'bg-white/5 hover:bg-white/10 border-purple-500/20 text-purple-200 hover:text-white'
             }`}
           >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                {headerMenuOpen ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
-                )}
-              </svg>
-              {/* Subtle Live Sync Status Dot */}
-              <span
-                aria-hidden="true"
-                className={`absolute top-2 right-2 w-2 h-2 rounded-full ring-2 ring-plum ${
-                  isOnline ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'
-                }`}
-              />
-            </button>
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              {headerMenuOpen ? (
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              ) : (
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
+              )}
+            </svg>
+            {/* Subtle Live Sync Status Dot */}
+            <span
+              aria-hidden="true"
+              className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-plum ${
+                isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+              }`}
+            />
+          </button>
 
-            {/* Midnight-Purple Bar Utility Dropdown Menu */}
-            {headerMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Bar kiosk utilities"
-                className="absolute right-0 top-[calc(100%+8px)] z-50 w-[280px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
-              >
-                {/* Connection & Queue Status */}
-                <div className="px-4 py-3 bg-midnight/45 flex items-center justify-between gap-2">
+          {/* Midnight-Purple Bar Utility Dropdown Menu */}
+          {headerMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Bar kiosk utilities"
+              className="absolute right-0 top-[calc(100%+8px)] z-50 w-[280px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
+            >
+              {/* Connection Status & Shift Counts */}
+              <div className="px-4 py-3 bg-midnight/45 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+                        isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
                       }`}
                     />
                     <span className="text-xs font-extrabold text-white">
-                      {demoMode ? 'Demo Sync • Online' : isOnline ? 'Live • Synced' : 'Offline'}
+                      {demoMode ? 'DEMO SYNC • Live' : isOnline ? 'LIVE • Synced' : 'Offline'}
                     </span>
                   </div>
-                  <span className="text-[11px] font-bold text-purple-300 tabular-nums">
-                    {visibleQueue.length} in prep
+                  <span className="text-[10px] font-semibold text-purple-300/75">
+                    {INTERPOL_CEBU_BRAND.city}
                   </span>
                 </div>
 
-                {/* Recently Cleared (N) */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    setClearedDrawerOpen(true);
-                  }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                >
-                  <div>
-                    <span className="block text-xs font-bold text-white">Recently Cleared</span>
-                    <span className="block text-[10px] text-purple-300/75">
-                      Inspect history or recall orders
+                <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
+                  <div className="rounded-lg bg-plum/85 border border-purple-500/20 py-1.5 px-1">
+                    <span className="block text-[9px] uppercase text-purple-300/70 font-bold">
+                      In Prep
+                    </span>
+                    <span className="block text-xs font-extrabold text-white">
+                      {visibleQueue.length}
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-purple-500/35 border border-purple-400/40 text-[10px] font-extrabold text-white tabular-nums">
-                    {allClearedTickets.length}
-                  </span>
-                </button>
-
-                {/* Test Strobe & Chime */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    void handleSimulateIncoming();
-                  }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-cyan-500/10 transition-colors"
-                >
-                  <div>
-                    <span className="block text-xs font-bold text-cyan-200">
-                      Test Strobe &amp; Chime
+                  <div className="rounded-lg bg-plum/85 border border-emerald-500/20 py-1.5 px-1">
+                    <span className="block text-[9px] uppercase text-emerald-300/75 font-bold">
+                      Ready/Poured
                     </span>
-                    <span className="block text-[10px] text-purple-300/75">
-                      Simulate incoming VIP bar order
+                    <span className="block text-xs font-extrabold text-emerald-300">
+                      {completedBarCount}
                     </span>
                   </div>
-                </button>
-
-                {/* Chime Audio Toggle */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    handleToggleSound();
-                  }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                >
-                  <span className="text-xs font-bold text-white">Alert Chime Audio</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
-                      soundEnabled
-                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                        : 'bg-white/5 border-purple-500/25 text-purple-300/70'
-                    }`}
-                  >
-                    {soundEnabled ? 'ON' : 'MUTED'}
-                  </span>
-                </button>
-
-                {/* Demo Manual Override */}
-                {demoMode && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!visibleQueue.some((t) => t.status === 'sent')}
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      void handleSimulateManualOverride();
-                    }}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 disabled:opacity-40 transition-colors"
-                  >
-                    <div>
-                      <span className="block text-xs font-bold text-amber-200">
-                        Test Manual Override
-                      </span>
-                      <span className="block text-[10px] text-purple-300/75">
-                        Flash DO NOT POUR deduplication alert
-                      </span>
-                    </div>
-                  </button>
-                )}
-
-                {/* Reset Demo */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    void handleResetDemo();
-                  }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 transition-colors"
-                >
-                  <div>
-                    <span className="block text-xs font-bold text-rose-200">Reset Demo</span>
-                    <span className="block text-[10px] text-purple-300/70">
-                      Clear active queue &amp; demo balances
+                  <div className="rounded-lg bg-plum/85 border border-amber-500/20 py-1.5 px-1">
+                    <span className="block text-[9px] uppercase text-amber-300/75 font-bold">
+                      Manual
+                    </span>
+                    <span className="block text-xs font-extrabold text-amber-300">
+                      {manualOverrideCount}
                     </span>
                   </div>
-                </button>
+                </div>
               </div>
-            )}
-          </div>
+
+              {/* Recently Cleared (N) */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setHeaderMenuOpen(false);
+                  setClearedDrawerOpen(true);
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+              >
+                <div>
+                  <span className="block text-xs font-bold text-white">Recently Cleared</span>
+                  <span className="block text-[10px] text-purple-300/75">
+                    Inspect history or recall orders
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-purple-500/35 border border-purple-400/40 text-[10px] font-extrabold text-white tabular-nums">
+                  {allClearedTickets.length}
+                </span>
+              </button>
+
+              {/* Chime Audio Toggle (Chime: ON / OFF) */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleToggleSound();
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+              >
+                <div>
+                  <span className="block text-xs font-bold text-white">
+                    Chime: {soundEnabled ? 'ON' : 'OFF'}
+                  </span>
+                  <span className="block text-[10px] text-purple-300/75">
+                    Unlock &amp; toggle bar alert chime
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
+                    soundEnabled
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                      : 'bg-white/5 border-purple-500/25 text-purple-300/70'
+                  }`}
+                >
+                  {soundEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              {/* Test Strobe & Chime */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setHeaderMenuOpen(false);
+                  if (unacknowledgedTickets.length > 0) {
+                    handleAcknowledgeBatch();
+                  } else {
+                    void handleSimulateIncoming();
+                  }
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-cyan-500/10 transition-colors"
+              >
+                <div>
+                  <span className="block text-xs font-bold text-cyan-200">
+                    {unacknowledgedTickets.length > 0
+                      ? 'Stop Test Strobe & Alert'
+                      : 'Test Strobe & Chime'}
+                  </span>
+                  <span className="block text-[10px] text-purple-300/75">
+                    {unacknowledgedTickets.length > 0
+                      ? 'Silence active strobe & acknowledge batch'
+                      : 'Trigger peripheral flash & On It modal'}
+                  </span>
+                </div>
+              </button>
+
+              {/* Demo Manual Override */}
+              {demoMode && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!visibleQueue.some((t) => t.status === 'sent')}
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    void handleSimulateManualOverride();
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 disabled:opacity-40 transition-colors"
+                >
+                  <div>
+                    <span className="block text-xs font-bold text-amber-200">
+                      Test Manual Override
+                    </span>
+                    <span className="block text-[10px] text-purple-300/75">
+                      Flash DO NOT POUR deduplication alert
+                    </span>
+                  </div>
+                </button>
+              )}
+
+              {/* Reset Demo */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setHeaderMenuOpen(false);
+                  void handleResetDemo();
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 transition-colors"
+              >
+                <div>
+                  <span className="block text-xs font-bold text-rose-200">Reset Demo</span>
+                  <span className="block text-[10px] text-purple-300/70">
+                    Clear active queue &amp; test tickets
+                  </span>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       {/* Main Active Dispatch Grid (Dedicated exclusively to acknowledged In-Prep tickets) */}
