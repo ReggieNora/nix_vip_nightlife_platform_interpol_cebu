@@ -9,6 +9,7 @@ import {
   type StaffTableSnapshot,
 } from '@nix/database';
 import type { SettledTabRecord } from './CustomerTabModal';
+import type { CompDiscountRequest } from './compRequests';
 import { ShiftZReadModal, type ShiftZReadData } from './ShiftZReadModal';
 import {
   evaluateClockInEligibility,
@@ -19,6 +20,9 @@ import {
 } from './staffAttendance';
 
 export interface LiveTableWithSpend extends StaffTableSnapshot {
+  grossSpendPhp: number;
+  approvedCompPhp: number;
+  pendingCompCount: number;
   currentSpendPhp: number;
   pct: number;
 }
@@ -31,6 +35,7 @@ interface OwnerDashboardProps {
   customMinSpends: Record<string, number>;
   recalledTicketKeys: Record<string, string>;
   attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
+  compRequests: CompDiscountRequest[];
   nowMs: number;
   zReadOpen: boolean;
   onCloseZRead: () => void;
@@ -39,6 +44,9 @@ interface OwnerDashboardProps {
   onAdjustBoothMinSpend: (tableCode: string, nextMinPhp: number) => void;
   onResetBoothMinSpends: () => void;
   onToggleShiftOverride: (id: StaffProfileId) => void;
+  onApproveCompRequest: (id: string) => void;
+  onDeclineCompRequest: (id: string) => void;
+  onOpenDirectComp: () => void;
   onInspectTicket: (idempotencyKey: string) => void;
 }
 
@@ -104,6 +112,7 @@ export function OwnerDashboard({
   customMinSpends,
   recalledTicketKeys,
   attendanceRecords,
+  compRequests,
   nowMs,
   zReadOpen,
   onCloseZRead,
@@ -112,6 +121,9 @@ export function OwnerDashboard({
   onAdjustBoothMinSpend,
   onResetBoothMinSpends,
   onToggleShiftOverride,
+  onApproveCompRequest,
+  onDeclineCompRequest,
+  onOpenDirectComp,
   onInspectTicket,
 }: OwnerDashboardProps) {
   const [section, setSection] = useState<OwnerSectionTab>('pulse');
@@ -362,6 +374,28 @@ export function OwnerDashboard({
   const totalBlockedAttempts = rosterList.reduce((sum, r) => sum + r.blockedAttemptCount, 0);
   const clockedInCount = rosterList.filter((r) => r.clockedIn).length;
 
+  const pendingCompRequests = useMemo(
+    () =>
+      compRequests
+        .filter((r) => r.status === 'pending')
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [compRequests]
+  );
+
+  const resolvedCompRequests = useMemo(
+    () =>
+      compRequests
+        .filter((r) => r.status !== 'pending')
+        .sort(
+          (a, b) =>
+            new Date(b.resolvedAt || b.createdAt).getTime() -
+            new Date(a.resolvedAt || a.createdAt).getTime()
+        ),
+    [compRequests]
+  );
+
+  const auditPillCount = pendingCompRequests.length + metrics.auditEntries.length;
+
   return (
     <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Pinned Compact KPI Summary + Exclusive Section Tabs */}
@@ -500,14 +534,13 @@ export function OwnerDashboard({
               },
               {
                 id: 'audit',
-                label:
-                  metrics.auditEntries.length > 0
-                    ? `Audit (${metrics.auditEntries.length})`
-                    : 'Audit',
+                label: auditPillCount > 0 ? `Audit (${auditPillCount})` : 'Audit',
+                hasPendingAlert: pendingCompRequests.length > 0,
               },
-            ] as const
+            ] as readonly { id: OwnerSectionTab; label: string; hasPendingAlert?: boolean }[]
           ).map((pill) => {
             const active = section === pill.id;
+            const highlightPending = Boolean(pill.hasPendingAlert);
             return (
               <button
                 key={pill.id}
@@ -515,13 +548,18 @@ export function OwnerDashboard({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSection(pill.id)}
-                className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all inline-flex items-center gap-1.5 ${
                   active
                     ? 'bg-amber-500/25 border border-amber-400/55 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
-                    : 'bg-plum/85 border border-purple-500/20 text-purple-300/80 hover:text-white'
+                    : highlightPending
+                      ? 'bg-amber-500/15 border border-amber-400/45 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.16)]'
+                      : 'bg-plum/85 border border-purple-500/20 text-purple-300/80 hover:text-white'
                 }`}
               >
-                {pill.label}
+                {highlightPending && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                )}
+                <span>{pill.label}</span>
               </button>
             );
           })}
@@ -1054,88 +1092,273 @@ export function OwnerDashboard({
         )}
 
         {/* ============================================================= */}
-        {/* 4. SHRINKAGE & MANUAL OVERRIDE AUDIT LOG                      */}
+        {/* 4. COMP APPROVALS, DIRECT GM COMP & OVERRIDE AUDIT LOG        */}
         {/* ============================================================= */}
         {section === 'audit' && (
-          <section
-            role="tabpanel"
-            aria-label="Override and Void Audit Log"
-            className="rounded-2xl bg-plum/85 border border-amber-500/25 p-3 space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
-                  Override &amp; Void Audit
-                </h3>
-                <p className="text-[10px] text-amber-200/75 mt-0.5">
-                  Manual off-network pours &amp; recalled bar tickets
-                </p>
-              </div>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums border ${
-                  metrics.auditEntries.length > 0
-                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                }`}
+          <div role="tabpanel" aria-label="Comp approvals and Audit Log" className="space-y-2.5">
+            {/* Compact Direct GM Comp / Discount Control */}
+            <button
+              type="button"
+              onClick={onOpenDirectComp}
+              className="w-full py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-amber-400/15 to-yellow-500/20 hover:from-amber-500/30 hover:to-yellow-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 font-display font-extrabold text-xs tracking-wide flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(245,158,11,0.14)] transition-all"
+            >
+              <svg
+                className="w-3.5 h-3.5 text-amber-300"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
               >
-                {metrics.auditEntries.length} flagged
-              </span>
-            </div>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+              </svg>
+              <span>+ Direct Table Comp / Discount</span>
+            </button>
 
-            {metrics.auditEntries.length === 0 ? (
-              <div className="rounded-xl bg-midnight/75 border border-emerald-500/20 p-4 text-center space-y-1">
-                <p className="text-xs font-bold text-emerald-200">Zero Shrinkage Flags Tonight</p>
-                <p className="text-[11px] text-purple-300/70">
-                  All drink tickets have flowed cleanly through Bar Dispatch with no manual
-                  overrides or recalls.
-                </p>
+            {/* Pending Comp & Discount Requests Queue */}
+            <section
+              aria-label="Pending Comp and Discount Requests"
+              className={`rounded-2xl p-3 space-y-2 border ${
+                pendingCompRequests.length > 0
+                  ? 'bg-amber-950/25 border-amber-400/40 shadow-[0_0_20px_rgba(245,158,11,0.1)]'
+                  : 'bg-plum/85 border-purple-500/20'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
+                    Pending Comp &amp; Discount Requests
+                  </h3>
+                  <p className="text-[10px] text-amber-200/75 mt-0.5">
+                    Staff requests awaiting Owner / GM approval
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums border ${
+                    pendingCompRequests.length > 0
+                      ? 'bg-amber-500/25 border-amber-300/60 text-amber-100'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                  }`}
+                >
+                  {pendingCompRequests.length} waiting
+                </span>
               </div>
-            ) : (
-              <div className="space-y-2">
-                {metrics.auditEntries.map(({ ticket, reason, totalPhp, eventTimestamp }) => (
-                  <button
-                    key={`${ticket.idempotency_key}-${reason}`}
-                    type="button"
-                    onClick={() => onInspectTicket(ticket.idempotency_key)}
-                    className="w-full text-left rounded-xl bg-midnight/85 hover:bg-velvet/70 border border-amber-500/30 p-3 space-y-1.5 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-display font-extrabold text-xs text-white">
-                          Booth {ticket.table_id}
-                        </span>
-                        <span className="text-[10px] text-purple-300/75 ml-1.5">
-                          {ticket.staff_name || 'VIP Runner'}
+
+              {pendingCompRequests.length === 0 ? (
+                <div className="rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-3 text-center">
+                  <p className="text-[11px] font-semibold text-purple-200/80">
+                    No pending staff comp or discount requests.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {pendingCompRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="rounded-xl bg-midnight/90 border border-amber-400/35 p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className="font-display font-extrabold text-xs text-white">
+                              Booth {req.tableCode}
+                            </span>
+                            <span className="text-[10px] text-purple-300/75 truncate">
+                              • {req.guestName}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-amber-200/85 mt-0.5">
+                            Requested by <strong className="text-white">{req.requestedByShort}</strong> •{' '}
+                            <span className="font-mono text-purple-300/70">
+                              {formatAuditTime(req.createdAt)}
+                            </span>
+                          </p>
+                        </div>
+
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/35 text-[9px] font-bold text-purple-100">
+                          {req.reason}
                         </span>
                       </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0 border ${
-                          reason === 'manual_override'
-                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                            : 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+
+                      <div className="rounded-lg bg-plum/75 border border-amber-400/20 px-2.5 py-2 flex items-center justify-between gap-2 tabular-nums">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-amber-100 leading-snug">
+                            {req.offerSummary}
+                          </p>
+                          {req.note && (
+                            <p className="text-[10px] text-purple-200/75 mt-0.5 truncate">
+                              “{req.note}”
+                            </p>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-display font-extrabold text-xs text-amber-300">
+                          -{formatPhpCurrency(req.discountAmountPhp)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onApproveCompRequest(req.id)}
+                          className="py-2 rounded-xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-amber-300 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] shadow-[0_4px_16px_rgba(16,185,129,0.28)] transition-all"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeclineCompRequest(req.id)}
+                          className="py-2 rounded-xl bg-rose-950/55 hover:bg-rose-900/60 active:scale-[0.98] border border-rose-500/40 text-rose-200 font-display font-bold text-[11px] transition-all"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Historical Audit Trail (Comp Approvals + Manual Overrides & Recalls) */}
+            <section
+              aria-label="Override, Comp and Void Audit Trail"
+              className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
+                    Audit Trail &amp; Overrides
+                  </h3>
+                  <p className="text-[10px] text-purple-300/75 mt-0.5">
+                    Comp resolutions, manual pours &amp; recalled tickets
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums border ${
+                    metrics.auditEntries.length + resolvedCompRequests.length > 0
+                      ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                  }`}
+                >
+                  {metrics.auditEntries.length + resolvedCompRequests.length} logged
+                </span>
+              </div>
+
+              {metrics.auditEntries.length === 0 && resolvedCompRequests.length === 0 ? (
+                <div className="rounded-xl bg-midnight/75 border border-emerald-500/20 p-4 text-center space-y-1">
+                  <p className="text-xs font-bold text-emerald-200">Clean Audit Trail Tonight</p>
+                  <p className="text-[11px] text-purple-300/70">
+                    No resolved comps, manual overrides, or bar recalls logged yet.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {/* Resolved Comp & Discount Audit Entries */}
+                  {resolvedCompRequests.map((entry) => {
+                    const isApproved = entry.status === 'approved';
+                    const isDirectGm = entry.approvalMode === 'direct_gm';
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`rounded-xl bg-midnight/85 border p-3 space-y-1.5 ${
+                          isApproved ? 'border-emerald-500/30' : 'border-rose-500/25'
                         }`}
                       >
-                        {reason === 'manual_override' ? 'Run Manually' : 'Recalled'}
-                      </span>
-                    </div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-display font-extrabold text-xs text-white">
+                              Booth {entry.tableCode}
+                            </span>
+                            <span className="text-[10px] text-purple-300/75 ml-1.5">
+                              {isDirectGm ? 'Owner / GM' : `Req: ${entry.requestedByShort}`}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0 border ${
+                              isDirectGm
+                                ? 'bg-amber-500/20 border-amber-300/55 text-amber-200'
+                                : isApproved
+                                  ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                                  : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                            }`}
+                          >
+                            {isDirectGm
+                              ? 'Approved (Direct GM)'
+                              : isApproved
+                                ? 'Approved by Owner / GM'
+                                : 'Declined'}
+                          </span>
+                        </div>
 
-                    <p className="text-[11px] text-purple-100/90 leading-snug">
-                      {ticket.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
-                    </p>
+                        <p className="text-[11px] text-purple-100/95 font-semibold leading-snug">
+                          {entry.offerSummary} •{' '}
+                          <span className="font-normal text-purple-300/80">{entry.reason}</span>
+                        </p>
+                        {entry.note && (
+                          <p className="text-[10px] text-purple-300/70 truncate">“{entry.note}”</p>
+                        )}
 
-                    <div className="flex items-center justify-between text-[10px] tabular-nums pt-1 border-t border-purple-500/15">
-                      <span className="font-extrabold text-amber-200">
-                        {formatPhpCurrency(totalPhp)}
-                      </span>
-                      <span className="font-mono text-purple-300/70">
-                        {formatAuditTime(eventTimestamp)}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
+                        <div className="flex items-center justify-between text-[10px] tabular-nums pt-1 border-t border-purple-500/15">
+                          <span
+                            className={`font-extrabold ${
+                              isApproved ? 'text-amber-200' : 'text-rose-300/75 line-through'
+                            }`}
+                          >
+                            -{formatPhpCurrency(entry.discountAmountPhp)}
+                          </span>
+                          <span className="font-mono text-purple-300/70">
+                            {formatAuditTime(entry.resolvedAt || entry.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Manual Override & Recalled Bar Ticket Entries */}
+                  {metrics.auditEntries.map(({ ticket, reason, totalPhp, eventTimestamp }) => (
+                    <button
+                      key={`${ticket.idempotency_key}-${reason}`}
+                      type="button"
+                      onClick={() => onInspectTicket(ticket.idempotency_key)}
+                      className="w-full text-left rounded-xl bg-midnight/85 hover:bg-velvet/70 border border-amber-500/30 p-3 space-y-1.5 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-display font-extrabold text-xs text-white">
+                            Booth {ticket.table_id}
+                          </span>
+                          <span className="text-[10px] text-purple-300/75 ml-1.5">
+                            {ticket.staff_name || 'VIP Runner'}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0 border ${
+                            reason === 'manual_override'
+                              ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                              : 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                          }`}
+                        >
+                          {reason === 'manual_override' ? 'Run Manually' : 'Recalled'}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] text-purple-100/90 leading-snug">
+                        {ticket.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
+                      </p>
+
+                      <div className="flex items-center justify-between text-[10px] tabular-nums pt-1 border-t border-purple-500/15">
+                        <span className="font-extrabold text-amber-200">
+                          {formatPhpCurrency(totalPhp)}
+                        </span>
+                        <span className="font-mono text-purple-300/70">
+                          {formatAuditTime(eventTimestamp)}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         )}
       </div>
 

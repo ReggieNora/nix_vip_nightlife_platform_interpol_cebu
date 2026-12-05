@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { formatPhpCurrency, type DrinkTicket } from '@nix/database';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
+import type { CompDiscountRequest } from './compRequests';
 
 export interface SettledTabRecord {
   tableCode: string;
@@ -21,6 +22,8 @@ export interface CustomerTabTableInfo {
   guestName: string;
   minSpendPhp: number;
   baseSpendPhp: number;
+  grossSpendPhp?: number;
+  approvedCompPhp?: number;
   currentSpendPhp: number;
   depositPhp: number;
   capacity: number;
@@ -30,6 +33,9 @@ interface CustomerTabModalProps {
   table: CustomerTabTableInfo | null;
   tickets: DrinkTicket[];
   settledRecord: SettledTabRecord | null;
+  compRequests?: CompDiscountRequest[];
+  isOwnerMode?: boolean;
+  onOpenCompDiscount?: (tableCode: string) => void;
   onClose: () => void;
   onConfirmSettlement: (record: SettledTabRecord) => void;
 }
@@ -58,6 +64,9 @@ export function CustomerTabModal({
   table,
   tickets,
   settledRecord,
+  compRequests = [],
+  isOwnerMode = false,
+  onOpenCompDiscount,
   onClose,
   onConfirmSettlement,
 }: CustomerTabModalProps) {
@@ -147,12 +156,31 @@ export function CustomerTabModal({
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }, [table, tickets]);
 
+  const boothComps = useMemo(() => {
+    if (!table) return [];
+    return compRequests.filter((r) => r.tableCode === table.code);
+  }, [table, compRequests]);
+
+  const pendingBoothComps = useMemo(
+    () => boothComps.filter((r) => r.status === 'pending'),
+    [boothComps]
+  );
+
+  const approvedBoothComps = useMemo(
+    () => boothComps.filter((r) => r.status === 'approved'),
+    [boothComps]
+  );
+
   const minSpend = table?.minSpendPhp ?? 0;
-  const totalTabSpend = table?.currentSpendPhp ?? 0;
-  const coveredByMinimum = Math.min(totalTabSpend, minSpend);
-  const remainingCredit = Math.max(0, minSpend - totalTabSpend);
-  const overageAmount = Math.max(0, totalTabSpend - minSpend);
-  const balanceDue = Math.max(minSpend, totalTabSpend);
+  const approvedCompPhp =
+    table?.approvedCompPhp ??
+    approvedBoothComps.reduce((sum, r) => sum + r.discountAmountPhp, 0);
+  const grossTabSpend = table?.grossSpendPhp ?? (table?.currentSpendPhp ?? 0) + approvedCompPhp;
+  const totalTabSpend = table?.currentSpendPhp ?? Math.max(0, grossTabSpend - approvedCompPhp);
+  const coveredByMinimum = Math.min(grossTabSpend, minSpend);
+  const remainingCredit = Math.max(0, minSpend - grossTabSpend);
+  const overageAmount = Math.max(0, grossTabSpend - minSpend);
+  const balanceDue = Math.max(0, Math.max(minSpend, grossTabSpend) - approvedCompPhp);
 
   // Sync default exact cash tender when entering cash view
   const openCashView = () => {
@@ -225,9 +253,16 @@ export function CustomerTabModal({
                     Settled
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/45 text-[10px] font-extrabold text-purple-100">
-                    Open Tab
-                  </span>
+                  <>
+                    <span className="px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/45 text-[10px] font-extrabold text-purple-100">
+                      Open Tab
+                    </span>
+                    {pendingBoothComps.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9px] font-extrabold text-amber-200">
+                        Pending Owner Approval
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               <p className="text-[11px] text-purple-300/80 mt-0.5">
@@ -382,7 +417,7 @@ export function CustomerTabModal({
                   </div>
                   <div className="flex justify-between text-purple-200/80">
                     <span>Total Tab Spend</span>
-                    <span>{formatPhpCurrency(totalTabSpend)}</span>
+                    <span>{formatPhpCurrency(grossTabSpend)}</span>
                   </div>
                   <div className="flex justify-between text-purple-200/80">
                     <span>Covered by Minimum</span>
@@ -392,6 +427,37 @@ export function CustomerTabModal({
                     <div className="flex justify-between text-fuchsia-200 font-semibold">
                       <span>Overage Above Minimum</span>
                       <span>+{formatPhpCurrency(overageAmount)}</span>
+                    </div>
+                  )}
+                  {approvedCompPhp > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-amber-400/20">
+                      <div className="flex justify-between text-amber-200 font-bold">
+                        <span>Comps &amp; Discounts ({approvedBoothComps.length})</span>
+                        <span>-{formatPhpCurrency(approvedCompPhp)}</span>
+                      </div>
+                      {approvedBoothComps.map((comp) => (
+                        <div
+                          key={comp.id}
+                          className="flex justify-between text-[10px] text-amber-200/80"
+                        >
+                          <span className="truncate pr-2">
+                            {comp.offerSummary} • {comp.reason}
+                          </span>
+                          <span className="shrink-0">
+                            -{formatPhpCurrency(comp.discountAmountPhp)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {pendingBoothComps.length > 0 && (
+                    <div className="rounded-xl bg-amber-950/35 border border-amber-400/35 px-2.5 py-1.5 text-[10px] text-amber-200 flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        Pending Owner Approval: {pendingBoothComps[0].offerSummary}
+                      </span>
+                      <span className="shrink-0 font-extrabold uppercase text-[9px] text-amber-300">
+                        Pending
+                      </span>
                     </div>
                   )}
                   <div className="pt-2 mt-1 border-t border-purple-500/20 flex justify-between items-baseline">
@@ -410,26 +476,56 @@ export function CustomerTabModal({
                 </div>
               </div>
 
-              {/* GCash & Cash Settlement Footer */}
-              <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={openGcashView}
-                  className="py-3.5 px-3 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.98] text-white font-display font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#007DFE]/30 transition-all"
-                >
-                  <span className="w-4 h-4 rounded-full bg-white text-[#007DFE] font-extrabold text-[10px] flex items-center justify-center">
-                    G
-                  </span>
-                  <span>Pay with GCash</span>
-                </button>
+              {/* Secondary Comp / Discount + GCash & Cash Settlement Footer */}
+              <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+                {onOpenCompDiscount && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCompDiscount(table.code)}
+                    className={`w-full py-2 px-3 rounded-xl border text-[11px] font-bold transition-all active:scale-[0.99] flex items-center justify-center gap-1.5 ${
+                      isOwnerMode
+                        ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
+                        : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
+                    }`}
+                  >
+                    <svg
+                      className={`w-3.5 h-3.5 ${isOwnerMode ? 'text-amber-300' : 'text-purple-300'}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"
+                      />
+                    </svg>
+                    <span>{isOwnerMode ? 'Comp / Discount' : 'Request Comp / Discount'}</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  onClick={openCashView}
-                  className="py-3.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-xs shadow-lg shadow-emerald-500/25 transition-all"
-                >
-                  Pay with Cash
-                </button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={openGcashView}
+                    className="py-3.5 px-3 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.98] text-white font-display font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#007DFE]/30 transition-all"
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white text-[#007DFE] font-extrabold text-[10px] flex items-center justify-center">
+                      G
+                    </span>
+                    <span>Pay with GCash</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openCashView}
+                    className="py-3.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-xs shadow-lg shadow-emerald-500/25 transition-all"
+                  >
+                    Pay with Cash
+                  </button>
+                </div>
               </div>
             </>
           )}

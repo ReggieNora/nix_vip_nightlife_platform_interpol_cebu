@@ -12,6 +12,17 @@ import {
   type DrinkTicketItem,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { CompDiscountModal } from './CompDiscountModal';
+import {
+  COMP_REQUESTS_STORAGE_KEY,
+  COMP_SYNC_CHANNEL_NAME,
+  computeBoothCompSummary,
+  createDefaultCompRequests,
+  loadStoredCompRequests,
+  persistCompRequests,
+  syncCompAuditSafely,
+  type CompDiscountRequest,
+} from './compRequests';
 import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
@@ -302,6 +313,14 @@ export function StaffPosApp() {
   const [attendanceRecords, setAttendanceRecords] = useState<
     Record<StaffProfileId, StaffAttendanceRecord>
   >(() => createDefaultAttendanceRecords());
+  const [compRequests, setCompRequests] = useState<CompDiscountRequest[]>(() =>
+    createDefaultCompRequests()
+  );
+  const [compModalState, setCompModalState] = useState<{
+    open: boolean;
+    tableCode: string | null;
+    allowTablePicker: boolean;
+  }>({ open: false, tableCode: null, allowTablePicker: false });
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
   const [clockOutSummary, setClockOutSummary] = useState<ShiftClockOutSummary | null>(null);
@@ -403,10 +422,43 @@ export function StaffPosApp() {
           bea: parsed.bea ? { ...defaults.bea, ...parsed.bea } : defaults.bea,
         });
       }
+      setCompRequests(loadStoredCompRequests(demoZeroBaseSpend));
     } catch {
       // Ignore storage errors
     }
-  }, []);
+  }, [demoZeroBaseSpend]);
+
+  // Keep comp/discount requests synced across tabs via BroadcastChannel & storage events
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== COMP_REQUESTS_STORAGE_KEY) return;
+      setCompRequests(loadStoredCompRequests(demoZeroBaseSpend));
+    };
+    window.addEventListener('storage', handleStorage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(COMP_SYNC_CHANNEL_NAME);
+        channel.onmessage = (event) => {
+          if (
+            event.data?.type === 'comp_requests_updated' &&
+            Array.isArray(event.data.requests)
+          ) {
+            setCompRequests(event.data.requests as CompDiscountRequest[]);
+          }
+        };
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
+    }
+
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      channel?.close();
+    };
+  }, [demoZeroBaseSpend]);
 
   // Watch UPDATE transitions to 'ready' / 'poured' / 'completed' matching active staff_name
   useEffect(() => {
@@ -533,7 +585,7 @@ export function StaffPosApp() {
     }
   };
 
-  // Compute live table spend including submitted tickets & Owner dynamic booth minimums (respects Reset Demo -> ₱0)
+  // Compute live table spend including submitted tickets, approved comps/discounts & Owner dynamic booth minimums
   const tablesWithLiveSpend = useMemo(() => {
     return INTERPOL_VIP_TABLES.map((table) => {
       const ticketSpend = tickets
@@ -541,7 +593,11 @@ export function StaffPosApp() {
         .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
       const baseSpend = demoZeroBaseSpend ? 0 : table.baseSpendPhp;
       const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
-      const currentSpendPhp = baseSpend + ticketSpend;
+      const grossSpendPhp = baseSpend + ticketSpend;
+      const compSummary = computeBoothCompSummary(table.code, compRequests);
+      const approvedCompPhp = compSummary.approvedDiscountPhp;
+      const pendingCompCount = compSummary.pendingRequests.length;
+      const currentSpendPhp = Math.max(0, grossSpendPhp - approvedCompPhp);
       const pct =
         effectiveMinSpend <= 0
           ? 100
@@ -550,11 +606,87 @@ export function StaffPosApp() {
         ...table,
         minSpendPhp: effectiveMinSpend,
         baseSpendPhp: baseSpend,
+        grossSpendPhp,
+        approvedCompPhp,
+        pendingCompCount,
         currentSpendPhp,
         pct,
       };
     });
-  }, [customMinSpends, demoZeroBaseSpend, tickets]);
+  }, [compRequests, customMinSpends, demoZeroBaseSpend, tickets]);
+
+  const pendingCompRequestsCount = useMemo(
+    () => compRequests.filter((r) => r.status === 'pending').length,
+    [compRequests]
+  );
+
+  const handleSubmitCompRequest = useCallback((request: CompDiscountRequest) => {
+    setCompRequests((prev) => {
+      const next = [request, ...prev];
+      persistCompRequests(next);
+      return next;
+    });
+    void syncCompAuditSafely(request);
+
+    if (request.status === 'approved') {
+      showToast(`Applied ${request.offerSummary} on Booth ${request.tableCode}`, 'success');
+    } else {
+      showToast(`Sent to Owner for Approval • Booth ${request.tableCode}`, 'info');
+    }
+  }, [showToast]);
+
+  const handleApproveCompRequest = useCallback((id: string) => {
+    const nowIso = new Date().toISOString();
+    let approvedEntry: CompDiscountRequest | null = null;
+
+    setCompRequests((prev) => {
+      const next = prev.map((req) => {
+        if (req.id !== id) return req;
+        approvedEntry = {
+          ...req,
+          status: 'approved',
+          approvalMode: 'owner_approved',
+          resolvedAt: nowIso,
+          resolvedBy: 'Owner / GM',
+        };
+        return approvedEntry;
+      });
+      persistCompRequests(next);
+      return next;
+    });
+
+    if (approvedEntry) {
+      const entry = approvedEntry as CompDiscountRequest;
+      void syncCompAuditSafely(entry);
+      showToast(`Approved ${entry.offerSummary} • Booth ${entry.tableCode}`, 'success');
+    }
+  }, [showToast]);
+
+  const handleDeclineCompRequest = useCallback((id: string) => {
+    const nowIso = new Date().toISOString();
+    let declinedEntry: CompDiscountRequest | null = null;
+
+    setCompRequests((prev) => {
+      const next = prev.map((req) => {
+        if (req.id !== id) return req;
+        declinedEntry = {
+          ...req,
+          status: 'declined',
+          resolvedAt: nowIso,
+          resolvedBy: 'Owner / GM',
+        };
+        return declinedEntry;
+      });
+      persistCompRequests(next);
+      return next;
+    });
+
+    if (declinedEntry) {
+      const entry = declinedEntry as CompDiscountRequest;
+      void syncCompAuditSafely(entry);
+      showToast(`Declined comp request for Booth ${entry.tableCode}`, 'warn');
+    }
+  }, [showToast]);
 
   const handleResetDemo = async () => {
     if (resettingDemo) return;
@@ -572,6 +704,9 @@ export function StaffPosApp() {
       setCustomMinSpends({});
       setRecalledTicketKeys({});
       setAttendanceRecords(createDefaultAttendanceRecords(Date.now()));
+      setCompRequests([]);
+      setCompModalState({ open: false, tableCode: null, allowTablePicker: false });
+      persistCompRequests([]);
       setClockModalOpen(false);
       setWelcomeModalOpen(false);
       setClockOutSummary(null);
@@ -1388,11 +1523,52 @@ export function StaffPosApp() {
                     </span>
                   </div>
 
+                  {/* Active Booth Compact Tab Action Strip (Zero Clutter) */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-bold text-purple-200/85 truncate">
+                        Booth {activeTable.code} • {activeTable.guestName}
+                      </span>
+                      {activeTable.pendingCompCount > 0 && !settledTabs[activeTable.code] && (
+                        <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9px] font-extrabold text-amber-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                          Pending Owner Approval
+                        </span>
+                      )}
+                      {activeTable.approvedCompPhp > 0 && activeTable.pendingCompCount === 0 && (
+                        <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[9px] font-bold text-emerald-200 tabular-nums">
+                          -{formatPhpCurrency(activeTable.approvedCompPhp)} Comp
+                        </span>
+                      )}
+                    </div>
+
+                    {!settledTabs[activeTable.code] && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCompModalState({
+                            open: true,
+                            tableCode: activeTable.code,
+                            allowTablePicker: false,
+                          })
+                        }
+                        className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-all active:scale-95 ${
+                          ownerUnlocked
+                            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
+                            : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
+                        }`}
+                      >
+                        {ownerUnlocked ? 'Comp / Discount' : 'Request Comp / Discount'}
+                      </button>
+                    )}
+                  </div>
+
                   <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
                     {tablesWithLiveSpend.map((table) => {
                       const selected = table.code === selectedTableId;
                       const met = table.pct >= 100;
                       const isSettled = Boolean(settledTabs[table.code]);
+                      const hasPendingComp = !isSettled && table.pendingCompCount > 0;
                       return (
                         <button
                           key={table.code}
@@ -1412,7 +1588,9 @@ export function StaffPosApp() {
                                 : 'bg-emerald-950/35 border-emerald-500/35 hover:border-emerald-400/60'
                               : selected
                                 ? 'bg-purple-600/30 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.28)]'
-                                : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
+                                : hasPendingComp
+                                  ? 'bg-plum/85 border-amber-400/40 hover:border-amber-300/65'
+                                  : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
@@ -1438,6 +1616,10 @@ export function StaffPosApp() {
                             {isSettled ? (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 text-[8px] font-extrabold uppercase text-emerald-200">
                                 Settled
+                              </span>
+                            ) : hasPendingComp ? (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[8px] font-extrabold uppercase text-amber-200">
+                                Pending
                               </span>
                             ) : (
                               <span
@@ -1745,6 +1927,39 @@ export function StaffPosApp() {
                     </span>
                   </div>
                 </div>
+
+                {/* Compact Active Booth Comp / Discount Action Strip in Tickets Tab */}
+                {!settledTabs[activeTable.code] && (
+                  <div className="shrink-0 px-3.5 py-2 border-b border-purple-500/15 bg-plum/45 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-bold text-purple-200/90 truncate">
+                        Booth {activeTable.code} Tab
+                      </span>
+                      {activeTable.pendingCompCount > 0 && (
+                        <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9px] font-extrabold text-amber-200">
+                          Pending Owner Approval
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCompModalState({
+                          open: true,
+                          tableCode: activeTable.code,
+                          allowTablePicker: false,
+                        })
+                      }
+                      className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-all active:scale-95 ${
+                        ownerUnlocked
+                          ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
+                          : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
+                      }`}
+                    >
+                      {ownerUnlocked ? 'Comp / Discount' : 'Request Comp / Discount'}
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 space-y-2.5">
                   {ticketsNewestFirst.length === 0 ? (
@@ -2062,6 +2277,7 @@ export function StaffPosApp() {
                 customMinSpends={customMinSpends}
                 recalledTicketKeys={recalledTicketKeys}
                 attendanceRecords={attendanceRecords}
+                compRequests={compRequests}
                 nowMs={nowMs}
                 zReadOpen={zReadOpen}
                 onCloseZRead={() => setZReadOpen(false)}
@@ -2070,6 +2286,15 @@ export function StaffPosApp() {
                 onAdjustBoothMinSpend={handleAdjustBoothMinSpend}
                 onResetBoothMinSpends={handleResetBoothMinSpends}
                 onToggleShiftOverride={handleToggleShiftOverride}
+                onApproveCompRequest={handleApproveCompRequest}
+                onDeclineCompRequest={handleDeclineCompRequest}
+                onOpenDirectComp={() =>
+                  setCompModalState({
+                    open: true,
+                    tableCode: activeTable.code,
+                    allowTablePicker: true,
+                  })
+                }
                 onInspectTicket={(key) => setSelectedTicketKey(key)}
               />
             )}
@@ -2088,7 +2313,12 @@ export function StaffPosApp() {
                     badge: activeSentCount + cachedCount + readyAtBarCount,
                   },
                   { id: 'promoters', label: 'Promoters' },
-                  { id: 'owner', label: 'Owner', isOwnerTab: true },
+                  {
+                    id: 'owner',
+                    label: 'Owner',
+                    isOwnerTab: true,
+                    badge: pendingCompRequestsCount,
+                  },
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.id;
@@ -2145,11 +2375,13 @@ export function StaffPosApp() {
                     {badgeCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
-                          readyAtBarCount > 0
-                            ? 'bg-emerald-500/35 text-emerald-100'
-                            : cachedCount > 0
-                              ? 'bg-amber-500/30 text-amber-200'
-                              : 'bg-purple-500/35 text-purple-100'
+                          isOwnerTab
+                            ? 'bg-amber-500/30 text-amber-200 border border-amber-400/40'
+                            : readyAtBarCount > 0
+                              ? 'bg-emerald-500/35 text-emerald-100'
+                              : cachedCount > 0
+                                ? 'bg-amber-500/30 text-amber-200'
+                                : 'bg-purple-500/35 text-purple-100'
                         }`}
                       >
                         {badgeCount}
@@ -2251,8 +2483,29 @@ export function StaffPosApp() {
               settledRecord={
                 customerTabTableCode ? settledTabs[customerTabTableCode] || null : null
               }
+              compRequests={compRequests}
+              isOwnerMode={ownerUnlocked}
+              onOpenCompDiscount={(tableCode) => {
+                setCustomerTabTableCode(null);
+                setCompModalState({ open: true, tableCode, allowTablePicker: false });
+              }}
               onClose={() => setCustomerTabTableCode(null)}
               onConfirmSettlement={handleConfirmTabSettlement}
+            />
+
+            {/* COMP & DISCOUNT REQUEST / DIRECT GM APPLY MODAL */}
+            <CompDiscountModal
+              open={compModalState.open}
+              initialTableCode={compModalState.tableCode}
+              tables={tablesWithLiveSpend}
+              tickets={tickets}
+              isOwnerMode={ownerUnlocked}
+              staffName={staffName}
+              allowTablePicker={compModalState.allowTablePicker}
+              onClose={() =>
+                setCompModalState({ open: false, tableCode: null, allowTablePicker: false })
+              }
+              onSubmit={handleSubmitCompRequest}
             />
 
             {/* CENTERED WELCOME MODAL (WITH INTEGRATED CLOCK-IN WHEN OFF SHIFT) */}
