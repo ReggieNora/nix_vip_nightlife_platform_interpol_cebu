@@ -762,26 +762,154 @@ export function BarDispatchKiosk() {
         className="relative z-10 flex-1 min-h-0 overflow-y-auto thin-scroll p-5"
       >
         {visibleQueue.length === 0 ? (
-          <div className="h-full min-h-[360px] rounded-3xl border border-dashed border-purple-500/25 bg-plum/40 flex flex-col items-center justify-center text-center p-8">
-            <div className="w-16 h-16 rounded-3xl bg-purple-500/15 border border-purple-400/30 flex items-center justify-center mb-4">
+          <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center px-6 py-10">
+            {/* Borderless Ambient Glow + Custom Tilted Bottle & Empty Rocks Glass SVG */}
+            <div className="relative flex items-center justify-center mb-4">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute w-44 h-28 rounded-full blur-2xl opacity-45"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(168, 85, 247, 0.55) 0%, rgba(192, 132, 252, 0.16) 55%, transparent 100%)',
+                }}
+              />
               <svg
-                className="w-8 h-8 text-purple-300"
+                className="relative w-[130px] h-[90px] drop-shadow-[0_0_16px_rgba(168,85,247,0.35)]"
+                viewBox="0 0 140 96"
                 fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
                 aria-hidden="true"
               >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                {/* Subtle resting bar surface line */}
+                <line
+                  x1="14"
+                  y1="83"
+                  x2="128"
+                  y2="83"
+                  stroke="#A855F7"
+                  strokeOpacity="0.28"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+
+                {/* Tilted Luxury Spirit Bottle resting on its side */}
+                <g
+                  transform="translate(50 56) rotate(68)"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  {/* Bottle Silhouette */}
+                  <path
+                    d="M -4 -39 H 4 V -23 C 4 -17 13.5 -14 13.5 -6 V 27 C 13.5 30 11 32 8 32 H -8 C -11 32 -13.5 30 -13.5 27 V -6 C -13.5 -14 -4 -17 -4 -23 Z"
+                    stroke="#C084FC"
+                    strokeWidth="1.75"
+                    fill="#A855F7"
+                    fillOpacity="0.07"
+                  />
+                  {/* Neck Lip & Collar */}
+                  <line x1="-5.2" y1="-39" x2="5.2" y2="-39" stroke="#C084FC" strokeWidth="1.75" />
+                  <line
+                    x1="-4"
+                    y1="-33.5"
+                    x2="4"
+                    y2="-33.5"
+                    stroke="#A855F7"
+                    strokeWidth="1.5"
+                    strokeOpacity="0.75"
+                  />
+                  {/* Minimalist Label Frame */}
+                  <rect
+                    x="-9"
+                    y="-1"
+                    width="18"
+                    height="18"
+                    rx="2.5"
+                    stroke="#A855F7"
+                    strokeWidth="1.5"
+                    strokeOpacity="0.8"
+                  />
+                  <line
+                    x1="-5"
+                    y1="6"
+                    x2="5"
+                    y2="6"
+                    stroke="#C084FC"
+                    strokeWidth="1.4"
+                    strokeOpacity="0.65"
+                  />
+                  <line
+                    x1="-3.5"
+                    y1="10.5"
+                    x2="3.5"
+                    y2="10.5"
+                    stroke="#A855F7"
+                    strokeWidth="1.4"
+                    strokeOpacity="0.5"
+                  />
+                  {/* Glass Specular Highlight */}
+                  <path
+                    d="M -9.2 -8 C -9.2 -12 -6 -15 -4.2 -18"
+                    stroke="#E9D5FF"
+                    strokeWidth="1.4"
+                    strokeOpacity="0.5"
+                  />
+                </g>
+
+                {/* Empty Rocks / Lowball Glass */}
+                <g strokeLinecap="round" strokeLinejoin="round">
+                  {/* Rim Ellipse */}
+                  <ellipse
+                    cx="111"
+                    cy="50"
+                    rx="13.5"
+                    ry="3"
+                    stroke="#C084FC"
+                    strokeWidth="1.75"
+                  />
+                  {/* Tapered Crystal Walls & Base */}
+                  <path
+                    d="M 97.5 50 L 99.8 78.5 C 100.1 80.7 104.8 82.2 111 82.2 C 117.2 82.2 121.9 80.7 122.2 78.5 L 124.5 50"
+                    stroke="#C084FC"
+                    strokeWidth="1.75"
+                    fill="#A855F7"
+                    fillOpacity="0.06"
+                  />
+                  {/* Thick Heavy Crystal Base Line */}
+                  <path
+                    d="M 99.6 74 C 103 76 119 76 122.4 74"
+                    stroke="#A855F7"
+                    strokeWidth="1.5"
+                    strokeOpacity="0.7"
+                  />
+                  {/* Subtle Vertical Glass Glint */}
+                  <line
+                    x1="103"
+                    y1="57"
+                    x2="104"
+                    y2="69"
+                    stroke="#E9D5FF"
+                    strokeWidth="1.4"
+                    strokeOpacity="0.45"
+                  />
+                </g>
+
+                {/* Delicate Ambient Glints */}
+                <path
+                  d="M 90 22 V 28 M 87 25 H 93"
+                  stroke="#C084FC"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeOpacity="0.65"
+                />
+                <circle cx="101" cy="34" r="1.3" fill="#A855F7" fillOpacity="0.6" />
               </svg>
             </div>
-            <h2 className="font-display font-extrabold text-2xl text-white">
-              Bar Queue All Clear
+
+            <h2 className="font-display font-extrabold text-2xl text-white tracking-tight">
+              No Orders Yet
             </h2>
-            <p className="text-sm text-purple-200/75 mt-1.5 max-w-md">
-              Incoming VIP orders trigger the batched alert modal and borderless peripheral strobe.
-              Open the <strong className="text-white">☰</strong> menu and tap{' '}
-              <strong className="text-cyan-200">Test Strobe &amp; Chime</strong> to preview.
+            <p className="text-xs sm:text-sm text-purple-200/70 mt-1.5 max-w-md">
+              Waiting for VIP floor tickets • Open <strong className="text-white">☰</strong> and tap{' '}
+              <strong className="text-purple-100">Test Strobe &amp; Chime</strong> to preview
             </p>
           </div>
         ) : (
