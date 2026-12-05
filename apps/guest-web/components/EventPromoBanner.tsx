@@ -12,6 +12,21 @@ const TOP_BOTTOM_FADE_MASK_STYLE = {
     'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.92) 28%, rgba(0,0,0,0.92) 55%, transparent 100%)',
   maskImage:
     'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.92) 28%, rgba(0,0,0,0.92) 55%, transparent 100%)',
+  WebkitMaskRepeat: 'no-repeat',
+  maskRepeat: 'no-repeat',
+  WebkitMaskSize: '100% 100%',
+  maskSize: '100% 100%',
+} as const;
+
+const BOTTOM_SCRIM_STYLE = {
+  background:
+    'linear-gradient(to top, #100c1c 0%, rgba(16,12,28,0.65) 45%, transparent 100%)',
+  WebkitMaskImage: 'linear-gradient(to bottom, black 0%, black 85%, transparent 100%)',
+  maskImage: 'linear-gradient(to bottom, black 0%, black 85%, transparent 100%)',
+  WebkitMaskRepeat: 'no-repeat',
+  maskRepeat: 'no-repeat',
+  WebkitMaskSize: '100% 100%',
+  maskSize: '100% 100%',
 } as const;
 
 export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
@@ -69,12 +84,7 @@ export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(to top, #100c1c 0%, rgba(16,12,28,0.65) 45%, transparent 100%)',
-                WebkitMaskImage: 'linear-gradient(to bottom, black 0%, black 85%, transparent 100%)',
-                maskImage: 'linear-gradient(to bottom, black 0%, black 85%, transparent 100%)',
-              }}
+              style={BOTTOM_SCRIM_STYLE}
             />
 
             {/* Compact Glowing Stylized Event Headline & Sub-Caption */}
