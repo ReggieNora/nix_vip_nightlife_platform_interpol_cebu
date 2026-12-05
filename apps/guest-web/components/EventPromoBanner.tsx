@@ -7,9 +7,11 @@ interface EventPromoBannerProps {
   selectedDate: string;
 }
 
-const UPWARD_FADE_MASK_STYLE = {
-  WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 35%, black 100%)',
-  maskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 35%, black 100%)',
+const TOP_BOTTOM_FADE_MASK_STYLE = {
+  WebkitMaskImage:
+    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.92) 28%, rgba(0,0,0,0.92) 55%, transparent 100%)',
+  maskImage:
+    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.92) 28%, rgba(0,0,0,0.92) 55%, transparent 100%)',
 } as const;
 
 export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
@@ -23,7 +25,7 @@ export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
     <section
       aria-label="Featured event promotion"
       data-testid="event-promo-banner"
-      className="relative shrink-0 h-[210px] md:h-[240px] w-full overflow-hidden -mt-1 select-none"
+      className="relative shrink-0 h-[155px] md:h-[180px] w-full overflow-hidden -mt-1 select-none"
     >
       {/* Pre-mounted Photorealistic Event Promo Slides for Instant Crossfade */}
       {EVENT_NIGHTS.map((night) => {
@@ -39,8 +41,8 @@ export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
               isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
             }`}
           >
-            {/* Upward-Faded Nightlife Photography Layer + Ambient Neon Fallback */}
-            <div className="absolute inset-0" style={UPWARD_FADE_MASK_STYLE}>
+            {/* Top-and-Bottom Faded Nightlife Photography Layer + Ambient Neon Fallback */}
+            <div className="absolute inset-0" style={TOP_BOTTOM_FADE_MASK_STYLE}>
               <div
                 aria-hidden="true"
                 className="absolute inset-0"
@@ -58,30 +60,32 @@ export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
                       prev[night.id] ? prev : { ...prev, [night.id]: true }
                     )
                   }
-                  className="relative w-full h-[210px] md:h-[240px] object-cover object-center"
+                  className="relative w-full h-[155px] md:h-[180px] object-cover object-[center_25%]"
                 />
               )}
             </div>
 
-            {/* Subtle Bottom Dark Vignette (Blends cleanly into floorplan & keeps text razor-sharp) */}
+            {/* Soft Dark Bottom Gradient Scrim (Keeps headline razor-sharp while photo dissolves into background) */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0"
               style={{
                 background:
-                  'linear-gradient(to top, #100c1c 0%, rgba(16,12,28,0.45) 45%, transparent 100%)',
+                  'linear-gradient(to top, #100c1c 0%, rgba(16,12,28,0.65) 45%, transparent 100%)',
+                WebkitMaskImage: 'linear-gradient(to bottom, black 0%, black 85%, transparent 100%)',
+                maskImage: 'linear-gradient(to bottom, black 0%, black 85%, transparent 100%)',
               }}
             />
 
-            {/* Glowing Stylized Event Headline & Sub-Caption */}
-            <div className="relative z-10 h-full w-full flex flex-col items-center justify-end pb-3.5 px-4 text-center">
+            {/* Compact Glowing Stylized Event Headline & Sub-Caption */}
+            <div className="relative z-10 h-full w-full flex flex-col items-center justify-end pb-2.5 px-4 text-center">
               <h2
-                className="font-display font-black text-[23px] sm:text-[26px] leading-none tracking-[0.15em] uppercase text-white pl-[0.15em]"
+                className="font-display font-black text-[20px] sm:text-[22px] leading-none tracking-[0.14em] uppercase text-white pl-[0.14em]"
                 style={{ textShadow: night.promoGlowCss }}
               >
                 {night.promoTitle}
               </h2>
-              <p className="mt-1.5 text-[9px] sm:text-[9.5px] font-extrabold tracking-[0.14em] uppercase text-purple-100/95 leading-snug max-w-[368px] drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+              <p className="mt-1 text-[8.5px] sm:text-[9px] font-extrabold tracking-[0.13em] uppercase text-purple-100/95 leading-snug max-w-[356px] drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                 {night.promoSubtitle}
               </p>
             </div>
