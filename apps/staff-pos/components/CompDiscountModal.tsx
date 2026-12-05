@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   formatPhpCurrency,
   VIP_DRINK_CATALOG,
@@ -75,13 +75,29 @@ export function CompDiscountModal({
   const [selectedReason, setSelectedReason] = useState<string>(COMP_REASON_PRESETS[0]);
   const [note, setNote] = useState<string>('');
 
-  // Reset form cleanly whenever modal opens
+  const wasOpenRef = useRef(false);
+  const latestTablesRef = useRef(tables);
+  const latestInitialTableCodeRef = useRef(initialTableCode);
+  const onCloseRef = useRef(onClose);
+
+  latestTablesRef.current = tables;
+  latestInitialTableCodeRef.current = initialTableCode;
+  onCloseRef.current = onClose;
+
+  // Initialize form state ONLY ONCE when `open` transitions from false -> true.
+  // Never depend on live polling/realtime `tables` or `tickets` references while open.
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+
+    const currentTables = latestTablesRef.current;
+    const requestedCode = latestInitialTableCodeRef.current;
     const preferred =
-      (initialTableCode && tables.some((t) => t.code === initialTableCode)
-        ? initialTableCode
-        : tables.find((t) => t.currentSpendPhp > 0)?.code || tables[0]?.code) || 'V4';
+      (requestedCode && currentTables.some((t) => t.code === requestedCode)
+        ? requestedCode
+        : currentTables.find((t) => t.currentSpendPhp > 0)?.code || currentTables[0]?.code) || 'V4';
+
     setSelectedTableCode(preferred);
     setTargetMode('item');
     setDiscountSubMode('percent');
@@ -89,19 +105,19 @@ export function CompDiscountModal({
     setCustomAmountText('');
     setSelectedReason(COMP_REASON_PRESETS[0]);
     setNote('');
-  }, [open, initialTableCode, tables]);
+  }, [open]);
 
   // Close on Escape
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   const activeTable = useMemo(() => {
     return tables.find((t) => t.code === selectedTableCode) || tables[0] || null;
