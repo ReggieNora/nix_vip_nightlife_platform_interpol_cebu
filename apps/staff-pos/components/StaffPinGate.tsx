@@ -22,14 +22,14 @@ const WHEEL_SLOTS: readonly WheelSlot[] = [
   { kind: 'owner', id: 'owner', name: 'Owner / GM', isOwner: true },
 ] as const;
 
-const ITEM_HEIGHT = 44;
+const ITEM_HEIGHT = 40;
 const STAFF_PIN = '1234';
 
 const WHEEL_FADE_MASK_STYLE = {
   WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 18%, black 36%, black 64%, rgba(0,0,0,0.45) 82%, transparent 100%)',
+    'linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)',
   maskImage:
-    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 18%, black 36%, black 64%, rgba(0,0,0,0.45) 82%, transparent 100%)',
+    'linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)',
   WebkitMaskRepeat: 'no-repeat',
   maskRepeat: 'no-repeat',
   WebkitMaskSize: '100% 100%',
@@ -195,39 +195,23 @@ export function StaffPinGate({
       {/* Tactile Vertical Wheel / Drum Role Picker + Contextual Status Card + Keypad */}
       <div className="space-y-3 my-auto py-2">
         <div>
-          <span className="block text-[10px] uppercase tracking-[0.18em] text-purple-300/75 font-bold text-center mb-2">
+          <span className="block text-[10px] uppercase tracking-[0.18em] text-purple-300/75 font-bold text-center mb-1">
             Select Active Role
           </span>
 
-          {/* iOS-Style 3D Perspective Vertical Scroll-Snap Drum Picker */}
+          {/* Frameless iOS-Style 3D Perspective Vertical Scroll-Snap Drum Picker */}
           <div
             role="listbox"
             aria-label="Select active staff or owner role"
             aria-activedescendant={`role-wheel-slot-${activeSlot.id}`}
             tabIndex={0}
             onKeyDown={handleWheelKeyDown}
-            className={`h-[132px] w-full max-w-[300px] mx-auto relative overflow-hidden rounded-2xl bg-plum/55 border transition-colors duration-200 shadow-[inset_0_10px_24px_rgba(4,2,10,0.82)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 ${
-              isOwnerSelected
-                ? 'border-amber-400/35'
-                : isSelectedBlocked
-                  ? 'border-rose-500/35'
-                  : 'border-purple-500/25'
-            }`}
+            className="h-[108px] w-full max-w-[300px] mx-auto relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 rounded-xl"
           >
-            {/* Top & Bottom Soft Recessed Shadow Vignettes */}
+            {/* Centered Active Slot Glass Highlight Pill */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-midnight/95 via-midnight/45 to-transparent z-30"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-midnight/95 via-midnight/45 to-transparent z-30"
-            />
-
-            {/* Centered Active Slot Glass Highlight Band */}
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-2 top-1/2 -translate-y-1/2 h-[44px] rounded-xl border-y transition-all duration-200 z-10 flex items-center justify-end pr-2.5 ${
+              className={`pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 h-[40px] rounded-xl border-y transition-all duration-200 z-10 flex items-center justify-end pr-3 ${
                 isOwnerSelected
                   ? 'border-amber-400/50 bg-amber-500/12 shadow-[0_0_18px_rgba(245,158,11,0.2)]'
                   : isSelectedBlocked
@@ -265,8 +249,8 @@ export function StaffPinGate({
                 WebkitOverflowScrolling: 'touch',
               }}
             >
-              {/* Top 44px spacer so Slot 0 starts dead-center */}
-              <div className="h-[44px] shrink-0" aria-hidden="true" />
+              {/* Top 34px spacer so 40px Slot 0 starts dead-center inside 108px viewport */}
+              <div className="h-[34px] shrink-0" aria-hidden="true" />
 
               {WHEEL_SLOTS.map((slot, idx) => {
                 const distance = idx - scrollProgress;
@@ -292,7 +276,7 @@ export function StaffPinGate({
                     role="option"
                     aria-selected={isCentered}
                     onClick={() => scrollToIndex(idx)}
-                    className="h-[44px] w-full shrink-0 snap-center flex items-center justify-center gap-2 px-4 cursor-pointer select-none focus:outline-none"
+                    className="h-[40px] w-full shrink-0 snap-center flex items-center justify-center gap-2 px-4 cursor-pointer select-none focus:outline-none"
                     style={{
                       transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
                       opacity,
@@ -356,8 +340,8 @@ export function StaffPinGate({
                 );
               })}
 
-              {/* Bottom 44px spacer so last slot centers cleanly */}
-              <div className="h-[44px] shrink-0" aria-hidden="true" />
+              {/* Bottom 34px spacer so last 40px slot centers cleanly */}
+              <div className="h-[34px] shrink-0" aria-hidden="true" />
             </div>
           </div>
 
