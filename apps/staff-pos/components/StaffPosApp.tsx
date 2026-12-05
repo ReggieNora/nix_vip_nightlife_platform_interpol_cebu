@@ -308,6 +308,7 @@ export function StaffPosApp() {
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
+  const [pinGateResetNonce, setPinGateResetNonce] = useState(0);
   const lastBoothTapRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   // Promoter link generator state
@@ -577,7 +578,9 @@ export function StaffPosApp() {
       setOwnerUnlocked(false);
       setOwnerPinModalOpen(false);
       setZReadOpen(false);
-      setActiveTab((prev) => (prev === 'owner' ? 'order' : prev));
+      setActiveTab('order');
+      setStaffName(null);
+      setPinGateResetNonce((n) => n + 1);
       try {
         window.localStorage.removeItem(SETTLED_TABS_STORAGE_KEY);
         window.localStorage.removeItem(OUT_OF_STOCK_STORAGE_KEY);
@@ -759,6 +762,7 @@ export function StaffPosApp() {
       setCartOpen(false);
       setActiveTab('order');
       setStaffName(null);
+      setPinGateResetNonce((n) => n + 1);
     },
     [attendanceRecords, tickets, updateAttendanceRecord]
   );
@@ -1000,6 +1004,8 @@ export function StaffPosApp() {
 
         {!staffName ? (
           <StaffPinGate
+            key={pinGateResetNonce}
+            resetNonce={pinGateResetNonce}
             attendanceRecords={attendanceRecords}
             onUnlock={(name, options) => {
               unlockStaffAudio(audioCtxRef);
@@ -1293,6 +1299,7 @@ export function StaffPosApp() {
                       onClick={() => {
                         setHeaderMenuOpen(false);
                         setStaffName(null);
+                        setPinGateResetNonce((n) => n + 1);
                         setOwnerUnlocked(false);
                         setOwnerPinModalOpen(false);
                         setZReadOpen(false);
