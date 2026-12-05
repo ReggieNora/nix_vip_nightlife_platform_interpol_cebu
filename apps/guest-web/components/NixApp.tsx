@@ -339,6 +339,7 @@ export function NixApp() {
         {appMode === 'guest' ? (
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
             <GuestFloorplan
+              selectedDate={selectedDate}
               tables={store.tables}
               selectedZone={selectedZone}
               selectedTableId={selectedTableId}

@@ -9,6 +9,11 @@ export interface EventNight {
   label: string;
   tag: string;
   doorsOpen: string;
+  promoTitle: string;
+  promoSubtitle: string;
+  promoImage: string;
+  promoGlowCss: string;
+  promoFallbackGradient: string;
 }
 
 export interface BottleItem {

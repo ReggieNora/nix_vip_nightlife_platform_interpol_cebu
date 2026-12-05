@@ -2,8 +2,10 @@
 
 import { ZONES } from '@/lib/mock-data';
 import type { FloorplanTable, ZoneFilter } from '@/lib/types';
+import { EventPromoBanner } from './EventPromoBanner';
 
 interface GuestFloorplanProps {
+  selectedDate: string;
   tables: FloorplanTable[];
   selectedZone: ZoneFilter;
   selectedTableId: string | null;
@@ -15,6 +17,7 @@ interface GuestFloorplanProps {
 }
 
 export function GuestFloorplan({
+  selectedDate,
   tables,
   selectedZone,
   selectedTableId,
@@ -29,7 +32,7 @@ export function GuestFloorplan({
   return (
     <>
       {/* Centered Zone Filter Pills & Seat Chart Legend Strip (Blended seamlessly) */}
-      <div className="shrink-0 px-3 pt-1 pb-1.5 flex flex-col items-center justify-center gap-1.5 bg-transparent">
+      <div className="relative z-20 shrink-0 px-3 pt-1 pb-1.5 flex flex-col items-center justify-center gap-1.5 bg-transparent">
         <div
           className="flex items-center justify-center flex-wrap gap-1.5"
           role="group"
@@ -70,6 +73,9 @@ export function GuestFloorplan({
           </span>
         </div>
       </div>
+
+      {/* Dynamic Upward-Faded Event Promotional Banner */}
+      <EventPromoBanner selectedDate={selectedDate} />
 
       {/* Centered SVG Floorplan Canvas (Balanced equally top & bottom without stretching) */}
       <div className="flex-1 min-h-0 w-full flex items-center justify-center px-3 py-1 relative overflow-hidden">

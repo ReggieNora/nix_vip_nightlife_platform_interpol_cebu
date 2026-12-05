@@ -12,9 +12,45 @@ export const VENUE_CONFIG = {
 } as const;
 
 export const EVENT_NIGHTS: EventNight[] = [
-  { id: 'fri-4', label: 'Fri, Dec 4', tag: 'Ladies Night', doorsOpen: '10:30 PM' },
-  { id: 'sat-5', label: 'Sat, Dec 5', tag: 'DJ Kiko Live', doorsOpen: '10:30 PM' },
-  { id: 'fri-11', label: 'Fri, Dec 11', tag: 'Midnight Bass', doorsOpen: '10:30 PM' },
+  {
+    id: 'fri-4',
+    label: 'Fri, Dec 4',
+    tag: 'Ladies Night',
+    doorsOpen: '10:30 PM',
+    promoTitle: 'LADIES NIGHT',
+    promoSubtitle: 'FREE ENTRY FOR LADIES ALL NIGHT • 2-FOR-1 ON COCKTAILS',
+    promoImage: '/events/ladies-night.jpg',
+    promoGlowCss:
+      '0 0 18px rgba(236, 72, 153, 0.92), 0 0 36px rgba(168, 85, 247, 0.65), 0 2px 8px rgba(7, 4, 15, 0.95)',
+    promoFallbackGradient:
+      'radial-gradient(ellipse at 50% 65%, rgba(236, 72, 153, 0.36) 0%, rgba(126, 34, 206, 0.28) 45%, #100c1c 100%)',
+  },
+  {
+    id: 'sat-5',
+    label: 'Sat, Dec 5',
+    tag: 'DJ Kiko Live',
+    doorsOpen: '10:30 PM',
+    promoTitle: 'DJ KIKO LIVE',
+    promoSubtitle: 'THE HOTTEST SATURDAY BEATS • SPECIAL GUEST PERFORMANCE',
+    promoImage: '/events/dj-kiko-live.jpg',
+    promoGlowCss:
+      '0 0 18px rgba(168, 85, 247, 0.95), 0 0 36px rgba(34, 211, 238, 0.68), 0 2px 8px rgba(7, 4, 15, 0.95)',
+    promoFallbackGradient:
+      'radial-gradient(ellipse at 50% 65%, rgba(168, 85, 247, 0.42) 0%, rgba(14, 165, 233, 0.25) 48%, #100c1c 100%)',
+  },
+  {
+    id: 'fri-11',
+    label: 'Fri, Dec 11',
+    tag: 'Midnight Bass',
+    doorsOpen: '10:30 PM',
+    promoTitle: 'MIDNIGHT BASS',
+    promoSubtitle: 'DEEP CLUB BEAT & TECHNO VIBES • DRUM & BASS EXPERIENCE',
+    promoImage: '/events/midnight-bass.jpg',
+    promoGlowCss:
+      '0 0 18px rgba(139, 92, 246, 0.95), 0 0 36px rgba(59, 130, 246, 0.72), 0 2px 8px rgba(7, 4, 15, 0.95)',
+    promoFallbackGradient:
+      'radial-gradient(ellipse at 50% 65%, rgba(109, 40, 217, 0.45) 0%, rgba(30, 64, 175, 0.3) 50%, #100c1c 100%)',
+  },
 ];
 
 export const ZONES = [
