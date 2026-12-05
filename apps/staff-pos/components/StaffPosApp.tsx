@@ -16,6 +16,10 @@ import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
 import { ShiftClockModal } from './ShiftClockModal';
+import {
+  ShiftClockOutSummaryModal,
+  type ShiftClockOutSummary,
+} from './ShiftClockOutSummaryModal';
 import { StaffPinGate } from './StaffPinGate';
 import { StaffWelcomeModal } from './StaffWelcomeModal';
 import {
@@ -150,6 +154,124 @@ function getTicketTotalPhp(ticket: DrinkTicket): number {
   return ticket.items.reduce((sum, item) => sum + item.qty * item.unit_price_php, 0);
 }
 
+const CATALOG_BY_ID = new Map(VIP_DRINK_CATALOG.map((item) => [item.sku_id, item]));
+
+function ticketBelongsToEmployee(
+  ticket: DrinkTicket,
+  record: StaffAttendanceRecord
+): boolean {
+  const raw = (ticket.staff_name || '').trim().toLowerCase();
+  if (!raw) return false;
+  const full = record.name.trim().toLowerCase();
+  const short = record.shortName.trim().toLowerCase();
+  return raw === full || raw === short || raw.startsWith(`${short} `);
+}
+
+function formatShiftSummaryDuration(totalSeconds: number): string {
+  const safeSec = Math.max(60, Math.round(totalSeconds));
+  const hrs = Math.floor(safeSec / 3600);
+  const mins = Math.floor((safeSec % 3600) / 60);
+  if (hrs > 0) {
+    return `${hrs}h ${String(mins).padStart(2, '0')}m`;
+  }
+  return `${mins}m`;
+}
+
+function buildShiftClockOutSummary(
+  record: StaffAttendanceRecord,
+  tickets: DrinkTicket[],
+  clockOutMs: number
+): ShiftClockOutSummary {
+  const clockOutDate = new Date(clockOutMs);
+  const clockOutIso = clockOutDate.toISOString();
+
+  // Use actual elapsed shift duration when >= 5 min; otherwise fall back to a realistic shift start for live demos
+  let effectiveStartMs = record.clockedInAt ? new Date(record.clockedInAt).getTime() : NaN;
+  const rawElapsedSec = Number.isFinite(effectiveStartMs)
+    ? Math.floor((clockOutMs - effectiveStartMs) / 1000)
+    : 0;
+
+  if (!Number.isFinite(effectiveStartMs) || rawElapsedSec < 5 * 60) {
+    const hour = clockOutDate.getHours();
+    const minute = clockOutDate.getMinutes();
+    const isNightShiftClockOut = (hour === 21 && minute >= 30) || hour >= 22 || hour < 6;
+
+    if (isNightShiftClockOut) {
+      const ninePm = new Date(clockOutMs);
+      if (hour < 6) {
+        ninePm.setDate(ninePm.getDate() - 1);
+      }
+      ninePm.setHours(21, 0, 0, 0);
+      effectiveStartMs = ninePm.getTime();
+    } else {
+      // Daytime pitch demo fallback: 4h 18m shift window
+      effectiveStartMs = clockOutMs - (4 * 60 + 18) * 60 * 1000;
+    }
+  }
+
+  const effectiveElapsedSec = Math.max(60, Math.floor((clockOutMs - effectiveStartMs) / 1000));
+
+  const staffTickets = tickets.filter((ticket) => {
+    const statusStr = String(ticket.status).toLowerCase();
+    if (statusStr === 'canceled' || statusStr === 'cancelled' || statusStr === 'void') {
+      return false;
+    }
+    return ticketBelongsToEmployee(ticket, record);
+  });
+
+  let totalSalesPhp = 0;
+  let bottlesSoldCount = 0;
+  const bottleSalesMap = new Map<string, { name: string; qty: number; revenuePhp: number }>();
+
+  for (const ticket of staffTickets) {
+    for (const item of ticket.items) {
+      const lineTotal = item.qty * item.unit_price_php;
+      totalSalesPhp += lineTotal;
+
+      const catalogEntry = CATALOG_BY_ID.get(item.sku_id);
+      const isBottle = catalogEntry
+        ? catalogEntry.category === 'bottle'
+        : item.unit_price_php >= 4000;
+
+      if (isBottle) {
+        bottlesSoldCount += item.qty;
+        const displayName = catalogEntry?.shortName || item.name;
+        const existing = bottleSalesMap.get(item.sku_id);
+        if (existing) {
+          existing.qty += item.qty;
+          existing.revenuePhp += lineTotal;
+        } else {
+          bottleSalesMap.set(item.sku_id, {
+            name: displayName,
+            qty: item.qty,
+            revenuePhp: lineTotal,
+          });
+        }
+      }
+    }
+  }
+
+  const topBottle = Array.from(bottleSalesMap.values()).sort(
+    (a, b) => b.revenuePhp - a.revenuePhp || b.qty - a.qty
+  )[0];
+
+  return {
+    staffId: record.id,
+    staffName: record.name,
+    shortName: record.shortName,
+    roleLabel: record.roleLabel,
+    clockedInAtIso: new Date(effectiveStartMs).toISOString(),
+    clockedOutAtIso: clockOutIso,
+    durationLabel: formatShiftSummaryDuration(effectiveElapsedSec),
+    totalSalesPhp,
+    ticketCount: staffTickets.length,
+    bottlesSoldCount,
+    topSellingBottleName: topBottle?.name ?? '—',
+    topSellingBottleQty: topBottle?.qty ?? 0,
+    topSellingBottleRevenuePhp: topBottle?.revenuePhp ?? 0,
+  };
+}
+
 export function StaffPosApp() {
   const [staffName, setStaffName] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StaffNavTab>('order');
@@ -182,6 +304,7 @@ export function StaffPosApp() {
   >(() => createDefaultAttendanceRecords());
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
+  const [clockOutSummary, setClockOutSummary] = useState<ShiftClockOutSummary | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
@@ -450,6 +573,7 @@ export function StaffPosApp() {
       setAttendanceRecords(createDefaultAttendanceRecords(Date.now()));
       setClockModalOpen(false);
       setWelcomeModalOpen(false);
+      setClockOutSummary(null);
       setOwnerUnlocked(false);
       setOwnerPinModalOpen(false);
       setZReadOpen(false);
@@ -612,16 +736,31 @@ export function StaffPosApp() {
   const handleClockOut = useCallback(
     (id: StaffProfileId) => {
       const current = attendanceRecords[id];
-      const nowIso = new Date().toISOString();
+      const clockOutMs = Date.now();
+      const nowIso = new Date(clockOutMs).toISOString();
+      const summary = buildShiftClockOutSummary(current, tickets, clockOutMs);
+
       updateAttendanceRecord(id, (prev) => ({
         ...prev,
         clockedIn: false,
         clockedOutAt: nowIso,
       }));
+
+      // Immediately lock the device back to the INTERPOL / STAFF PIN screen & display Shift Summary
+      setClockOutSummary(summary);
       setClockModalOpen(false);
-      showToast(`${current.shortName} Clocked Out — shift ended`, 'info');
+      setWelcomeModalOpen(false);
+      setHeaderMenuOpen(false);
+      setOwnerUnlocked(false);
+      setOwnerPinModalOpen(false);
+      setZReadOpen(false);
+      setSelectedTicketKey(null);
+      setCustomerTabTableCode(null);
+      setCartOpen(false);
+      setActiveTab('order');
+      setStaffName(null);
     },
-    [attendanceRecords, showToast, updateAttendanceRecord]
+    [attendanceRecords, tickets, updateAttendanceRecord]
   );
 
   const handleToggleShiftOverride = useCallback(
@@ -868,6 +1007,7 @@ export function StaffPosApp() {
               previousStatusesRef.current.clear();
               alertedReadyKeysRef.current.clear();
               setPickupAlertQueue([]);
+              setClockOutSummary(null);
               setStaffName(name);
               if (options?.isOwner) {
                 setOwnerUnlocked(true);
@@ -1095,35 +1235,55 @@ export function StaffPosApp() {
 
                     {/* 2. Shift & Clock In / Out */}
                     {activeAttendance && activeAttendanceEligibility && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          setClockModalOpen(true);
-                        }}
-                        className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <span className="block text-xs font-bold text-white">
-                            Shift &amp; Clock In / Out
-                          </span>
-                          <span className="block text-[10px] text-purple-300/75 truncate">
-                            {activeAttendance.name}
-                          </span>
-                        </div>
-                        <span
-                          className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold ${
-                            activeAttendance.clockedIn
-                              ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                              : activeAttendanceEligibility.canClockIn
-                                ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                                : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                          }`}
+                      <div className="divide-y divide-purple-500/15">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setClockModalOpen(true);
+                          }}
+                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
                         >
-                          {activeAttendance.clockedIn ? 'Clocked In' : 'Off Shift'}
-                        </span>
-                      </button>
+                          <div className="min-w-0">
+                            <span className="block text-xs font-bold text-white">
+                              Shift &amp; Clock In / Out
+                            </span>
+                            <span className="block text-[10px] text-purple-300/75 truncate">
+                              {activeAttendance.name}
+                            </span>
+                          </div>
+                          <span
+                            className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold ${
+                              activeAttendance.clockedIn
+                                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                                : activeAttendanceEligibility.canClockIn
+                                  ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                                  : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                            }`}
+                          >
+                            {activeAttendance.clockedIn ? 'Clocked In' : 'Off Shift'}
+                          </span>
+                        </button>
+
+                        {activeAttendance.clockedIn && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => handleClockOut(activeAttendance.id)}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-amber-500/5 hover:bg-amber-500/15 transition-colors"
+                          >
+                            <div>
+                              <span className="block text-xs font-extrabold text-amber-200">
+                                Clock Out &amp; Lock Shift
+                              </span>
+                              <span className="block text-[10px] text-amber-200/70">
+                                End shift &amp; view personal sales summary
+                              </span>
+                            </div>
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {/* 3. Switch Staff / Lock Screen */}
@@ -2139,6 +2299,12 @@ export function StaffPosApp() {
           </>
         )}
       </main>
+
+      {/* CENTERED SHIFT COMPLETE SUMMARY MODAL (OVERLAYS LOCKED PIN SCREEN ON CLOCK OUT) */}
+      <ShiftClockOutSummaryModal
+        summary={clockOutSummary}
+        onDone={() => setClockOutSummary(null)}
+      />
     </>
   );
 }
