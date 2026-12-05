@@ -17,6 +17,7 @@ import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
 import { ShiftClockModal } from './ShiftClockModal';
 import { StaffPinGate } from './StaffPinGate';
+import { StaffWelcomeModal } from './StaffWelcomeModal';
 import {
   ATTENDANCE_STORAGE_KEY,
   createDefaultAttendanceRecords,
@@ -180,6 +181,7 @@ export function StaffPosApp() {
     Record<StaffProfileId, StaffAttendanceRecord>
   >(() => createDefaultAttendanceRecords());
   const [clockModalOpen, setClockModalOpen] = useState(false);
+  const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
@@ -447,6 +449,7 @@ export function StaffPosApp() {
       setRecalledTicketKeys({});
       setAttendanceRecords(createDefaultAttendanceRecords(Date.now()));
       setClockModalOpen(false);
+      setWelcomeModalOpen(false);
       setOwnerUnlocked(false);
       setOwnerPinModalOpen(false);
       setZReadOpen(false);
@@ -870,18 +873,12 @@ export function StaffPosApp() {
                 setOwnerUnlocked(true);
                 setClockModalOpen(false);
                 setActiveTab('owner');
-                showToast('Owner Command Unlocked', 'success');
               } else {
                 setOwnerUnlocked(false);
+                setClockModalOpen(false);
                 setActiveTab('order');
-                const matchedAttendance = findAttendanceByStaffName(attendanceRecords, name);
-                if (matchedAttendance && !matchedAttendance.clockedIn) {
-                  setClockModalOpen(true);
-                } else {
-                  setClockModalOpen(false);
-                  showToast(`Signed in as ${name}`, 'success');
-                }
               }
+              setWelcomeModalOpen(true);
             }}
           />
         ) : (
@@ -1140,6 +1137,7 @@ export function StaffPosApp() {
                         setOwnerPinModalOpen(false);
                         setZReadOpen(false);
                         setClockModalOpen(false);
+                        setWelcomeModalOpen(false);
                         setActiveTab('order');
                       }}
                       className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
@@ -2088,6 +2086,16 @@ export function StaffPosApp() {
               }
               onClose={() => setCustomerTabTableCode(null)}
               onConfirmSettlement={handleConfirmTabSettlement}
+            />
+
+            {/* CENTERED WELCOME MODAL (WITH INTEGRATED CLOCK-IN WHEN OFF SHIFT) */}
+            <StaffWelcomeModal
+              open={welcomeModalOpen}
+              staffName={staffName}
+              isOwner={isOwnerView}
+              record={activeAttendance}
+              onClose={() => setWelcomeModalOpen(false)}
+              onClockIn={handleClockIn}
             />
 
             {/* GEOFENCED SHIFT CLOCK IN / CLOCK OUT MODAL */}
