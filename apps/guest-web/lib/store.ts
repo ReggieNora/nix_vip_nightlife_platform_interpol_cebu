@@ -101,71 +101,88 @@ export function useNixStore(selectedDate: string) {
   const [promoters, setPromoters] = useState<PromoterRecord[]>(() =>
     SEED_PROMOTERS.map((p) => ({ ...p }))
   );
+  const [liveTablesAvailable, setLiveTablesAvailable] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate local demo store or fetch live Supabase records + subscribe to Realtime
+  // Hydrate local demo store or safely probe optional live Supabase floorplan/promoter tables
   useEffect(() => {
-    if (demoMode) {
+    const hydrateLocalFallback = () => {
       const stored = loadDemoState(venueId);
       setTablesByNight(stored.tablesByNight);
       setBookings(stored.bookings);
       setLastBookingPassCode(stored.lastBookingPassCode);
       setPromoters(stored.promoters);
+      setLiveTablesAvailable(false);
       setHydrated(true);
+    };
 
-      const handleStorage = (event: StorageEvent) => {
-        if (event.key !== STORAGE_KEY) return;
-        const next = loadDemoState(venueId);
-        setTablesByNight(next.tablesByNight);
-        setBookings(next.bookings);
-        setLastBookingPassCode(next.lastBookingPassCode);
-        setPromoters(next.promoters);
-      };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY) return;
+      const next = loadDemoState(venueId);
+      setTablesByNight(next.tablesByNight);
+      setBookings(next.bookings);
+      setLastBookingPassCode(next.lastBookingPassCode);
+      setPromoters(next.promoters);
+    };
 
+    if (demoMode) {
+      hydrateLocalFallback();
       window.addEventListener('storage', handleStorage);
       return () => window.removeEventListener('storage', handleStorage);
     }
 
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) {
-      setHydrated(true);
-      return;
-    }
-
     let cancelled = false;
+    let activeChannel: ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowserClient>>['channel']> | null =
+      null;
+    let activeSupabase: ReturnType<typeof getSupabaseBrowserClient> = null;
+    let storageListenerAttached = false;
 
     const loadLive = async () => {
-      const [tablesRes, promotersRes] = await Promise.all([
-        supabase
-          .from('floorplan_tables')
-          .select('*')
-          .eq('venue_id', venueId)
-          .order('code', { ascending: true }),
-        supabase
-          .from('promoters')
-          .select('*')
-          .eq('venue_id', venueId)
-          .order('total_volume_php', { ascending: false }),
-      ]);
+      interface VenueStateResponse {
+        ok?: boolean;
+        live?: boolean;
+        tables?: Record<string, unknown>[] | null;
+        promoters?: Record<string, unknown>[] | null;
+      }
+
+      let liveData: VenueStateResponse | null = null;
+
+      try {
+        const res = await fetch(`/api/venue/state?venueId=${encodeURIComponent(venueId)}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          liveData = (await res.json()) as VenueStateResponse;
+        }
+      } catch {
+        // Network error — fall back silently to local demo state
+      }
 
       if (cancelled) return;
 
-      if (!tablesRes.error && tablesRes.data && tablesRes.data.length > 0) {
+      if (!liveData?.live) {
+        hydrateLocalFallback();
+        window.addEventListener('storage', handleStorage);
+        storageListenerAttached = true;
+        return;
+      }
+
+      if (Array.isArray(liveData.tables) && liveData.tables.length > 0) {
         const grouped: Record<string, FloorplanTable[]> = {};
         for (const night of EVENT_NIGHTS) {
           grouped[night.id] = [];
         }
-        for (const row of tablesRes.data) {
-          const mapped = mapSupabaseTableRow(row as Record<string, unknown>);
+        for (const row of liveData.tables) {
+          const mapped = mapSupabaseTableRow(row);
           if (!grouped[mapped.eventNightSlug]) grouped[mapped.eventNightSlug] = [];
           grouped[mapped.eventNightSlug].push(mapped);
         }
         setTablesByNight(grouped);
       }
 
-      if (!promotersRes.error && promotersRes.data && promotersRes.data.length > 0) {
+      if (Array.isArray(liveData.promoters) && liveData.promoters.length > 0) {
         setPromoters(
-          promotersRes.data.map((row) => ({
+          liveData.promoters.map((row) => ({
             id: String(row.id),
             refCode: String(row.ref_code),
             name: String(row.full_name),
@@ -183,104 +200,124 @@ export function useNixStore(selectedDate: string) {
         setBookings(localBackup.bookings);
         setLastBookingPassCode(localBackup.lastBookingPassCode);
       }
+
+      setLiveTablesAvailable(true);
       setHydrated(true);
+
+      // Attach Realtime channel only after verifying optional tables exist in Supabase
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || cancelled) return;
+      activeSupabase = supabase;
+
+      activeChannel = supabase
+        .channel(`nix-venue-${venueId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'floorplan_tables',
+            filter: `venue_id=eq.${venueId}`,
+          },
+          (payload) => {
+            const row = payload.new as Record<string, unknown> | undefined;
+            if (!row || !row.code || !row.event_night_slug) return;
+            const mapped = mapSupabaseTableRow(row);
+            setTablesByNight((prev) => {
+              const list = prev[mapped.eventNightSlug] || [];
+              const exists = list.some((t) => t.id === mapped.id);
+              const nextList = exists
+                ? list.map((t) => (t.id === mapped.id ? mapped : t))
+                : [...list, mapped];
+              return { ...prev, [mapped.eventNightSlug]: nextList };
+            });
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'split_shares',
+            filter: `venue_id=eq.${venueId}`,
+          },
+          (payload) => {
+            const row = payload.new as Record<string, unknown> | undefined;
+            if (!row || !row.id) return;
+            setBookings((prev) =>
+              prev.map((booking) => {
+                if (booking.passCode !== String(row.pass_code)) return booking;
+                return {
+                  ...booking,
+                  splitShares: booking.splitShares.map((s) =>
+                    s.id === String(row.id)
+                      ? { ...s, paid: Boolean(row.paid), paidAt: row.paid_at ? String(row.paid_at) : null }
+                      : s
+                  ),
+                };
+              })
+            );
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'promoters',
+            filter: `venue_id=eq.${venueId}`,
+          },
+          (payload) => {
+            const row = payload.new as Record<string, unknown> | undefined;
+            if (!row || !row.ref_code) return;
+            setPromoters((prev) =>
+              prev.map((p) =>
+                p.refCode === String(row.ref_code)
+                  ? {
+                      ...p,
+                      tables: Number(row.tables_booked ?? p.tables),
+                      volume: Number(row.total_volume_php ?? p.volume),
+                    }
+                  : p
+              )
+            );
+          }
+        )
+        .subscribe();
     };
 
     void loadLive();
 
-    // Live Supabase Realtime channel for floorplan tables + split shares + promoters
-    const channel = supabase
-      .channel(`nix-venue-${venueId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'floorplan_tables',
-          filter: `venue_id=eq.${venueId}`,
-        },
-        (payload) => {
-          const row = payload.new as Record<string, unknown> | undefined;
-          if (!row || !row.code || !row.event_night_slug) return;
-          const mapped = mapSupabaseTableRow(row);
-          setTablesByNight((prev) => {
-            const list = prev[mapped.eventNightSlug] || [];
-            const exists = list.some((t) => t.id === mapped.id);
-            const nextList = exists
-              ? list.map((t) => (t.id === mapped.id ? mapped : t))
-              : [...list, mapped];
-            return { ...prev, [mapped.eventNightSlug]: nextList };
-          });
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'split_shares',
-          filter: `venue_id=eq.${venueId}`,
-        },
-        (payload) => {
-          const row = payload.new as Record<string, unknown> | undefined;
-          if (!row || !row.id) return;
-          setBookings((prev) =>
-            prev.map((booking) => {
-              if (booking.passCode !== String(row.pass_code)) return booking;
-              return {
-                ...booking,
-                splitShares: booking.splitShares.map((s) =>
-                  s.id === String(row.id)
-                    ? { ...s, paid: Boolean(row.paid), paidAt: row.paid_at ? String(row.paid_at) : null }
-                    : s
-                ),
-              };
-            })
-          );
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'promoters',
-          filter: `venue_id=eq.${venueId}`,
-        },
-        (payload) => {
-          const row = payload.new as Record<string, unknown> | undefined;
-          if (!row || !row.ref_code) return;
-          setPromoters((prev) =>
-            prev.map((p) =>
-              p.refCode === String(row.ref_code)
-                ? {
-                    ...p,
-                    tables: Number(row.tables_booked ?? p.tables),
-                    volume: Number(row.total_volume_php ?? p.volume),
-                  }
-                : p
-            )
-          );
-        }
-      )
-      .subscribe();
-
     return () => {
       cancelled = true;
-      void supabase.removeChannel(channel);
+      if (storageListenerAttached) {
+        window.removeEventListener('storage', handleStorage);
+      }
+      if (activeSupabase && activeChannel) {
+        void activeSupabase.removeChannel(activeChannel);
+      }
     };
   }, [demoMode, venueId]);
 
-  // Persist demo state changes to localStorage
+  // Persist demo/fallback state changes to localStorage
   useEffect(() => {
     if (!hydrated) return;
-    if (demoMode) {
+    if (demoMode || !liveTablesAvailable) {
       saveDemoState({ tablesByNight, bookings, lastBookingPassCode, promoters });
     } else if (bookings.length > 0) {
       const existing = loadDemoState(venueId);
       saveDemoState({ ...existing, bookings, lastBookingPassCode });
     }
-  }, [hydrated, demoMode, tablesByNight, bookings, lastBookingPassCode, promoters, venueId]);
+  }, [
+    hydrated,
+    demoMode,
+    liveTablesAvailable,
+    tablesByNight,
+    bookings,
+    lastBookingPassCode,
+    promoters,
+    venueId,
+  ]);
 
   const tables = useMemo(() => tablesByNight[selectedDate] || [], [tablesByNight, selectedDate]);
 
@@ -375,7 +412,7 @@ export function useNixStore(selectedDate: string) {
       setBookings((prev) => [booking, ...prev.filter((b) => b.passCode !== booking.passCode)]);
       setLastBookingPassCode(booking.passCode);
 
-      if (demoMode) {
+      if (demoMode || !liveTablesAvailable) {
         const promo = resolvePromoterHandle(booking.promoterRef);
         setPromoters((prev) =>
           prev.map((p) =>
@@ -386,7 +423,7 @@ export function useNixStore(selectedDate: string) {
         );
       }
     },
-    [demoMode, updateLocalTable]
+    [demoMode, liveTablesAvailable, updateLocalTable]
   );
 
   const toggleSplitSharePaid = useCallback(
@@ -410,20 +447,24 @@ export function useNixStore(selectedDate: string) {
         })
       );
 
-      if (!demoMode && toggledShare) {
+      if (!demoMode && liveTablesAvailable && toggledShare) {
         const supabase = getSupabaseBrowserClient();
         const shareSnapshot = toggledShare as SplitShare;
         if (supabase) {
-          await supabase
-            .from('split_shares')
-            .update({ paid: shareSnapshot.paid, paid_at: shareSnapshot.paidAt })
-            .eq('id', shareSnapshot.id);
+          try {
+            await supabase
+              .from('split_shares')
+              .update({ paid: shareSnapshot.paid, paid_at: shareSnapshot.paidAt })
+              .eq('id', shareSnapshot.id);
+          } catch {
+            // Optional Supabase table unavailable — local state already updated
+          }
         }
       }
 
       return toggledShare;
     },
-    [demoMode]
+    [demoMode, liveTablesAvailable]
   );
 
   const cycleStaffTableStatus = useCallback(
@@ -446,25 +487,29 @@ export function useNixStore(selectedDate: string) {
               : target.guest || 'Walk-in VIP',
       });
 
-      if (!demoMode) {
+      if (!demoMode && liveTablesAvailable) {
         const supabase = getSupabaseBrowserClient();
         if (supabase) {
-          await supabase
-            .from('floorplan_tables')
-            .update({
-              status: nextStatus,
-              held_until: nextHeldUntil,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('venue_id', venueId)
-            .eq('event_night_slug', nightSlug)
-            .eq('code', tableCode);
+          try {
+            await supabase
+              .from('floorplan_tables')
+              .update({
+                status: nextStatus,
+                held_until: nextHeldUntil,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('venue_id', venueId)
+              .eq('event_night_slug', nightSlug)
+              .eq('code', tableCode);
+          } catch {
+            // Optional Supabase table unavailable — local state already updated
+          }
         }
       }
 
       return { ...target, status: nextStatus };
     },
-    [demoMode, tablesByNight, updateLocalTable, venueId]
+    [demoMode, liveTablesAvailable, tablesByNight, updateLocalTable, venueId]
   );
 
   const triggerFomoHold = useCallback(
@@ -479,26 +524,30 @@ export function useNixStore(selectedDate: string) {
         guest: 'Manager FOMO Hold',
       });
 
-      if (!demoMode) {
+      if (!demoMode && liveTablesAvailable) {
         const supabase = getSupabaseBrowserClient();
         if (supabase) {
-          await supabase
-            .from('floorplan_tables')
-            .update({
-              status: 'held',
-              held_until: heldUntil,
-              guest_name: 'Manager FOMO Hold',
-              updated_at: new Date().toISOString(),
-            })
-            .eq('venue_id', venueId)
-            .eq('event_night_slug', nightSlug)
-            .eq('code', open.id);
+          try {
+            await supabase
+              .from('floorplan_tables')
+              .update({
+                status: 'held',
+                held_until: heldUntil,
+                guest_name: 'Manager FOMO Hold',
+                updated_at: new Date().toISOString(),
+              })
+              .eq('venue_id', venueId)
+              .eq('event_night_slug', nightSlug)
+              .eq('code', open.id);
+          } catch {
+            // Optional Supabase table unavailable — local state already updated
+          }
         }
       }
 
       return open;
     },
-    [demoMode, tablesByNight, updateLocalTable, venueId]
+    [demoMode, liveTablesAvailable, tablesByNight, updateLocalTable, venueId]
   );
 
   const markBookingCheckedIn = useCallback(

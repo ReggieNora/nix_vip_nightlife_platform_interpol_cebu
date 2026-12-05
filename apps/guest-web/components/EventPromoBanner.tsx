@@ -34,10 +34,8 @@ export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
               className="absolute inset-0"
               style={{
                 background: night.promoFallbackGradient,
-                maskImage:
-                  'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 45%, black 100%)',
-                WebkitMaskImage:
-                  'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 45%, black 100%)',
+                maskImage: 'linear-gradient(to bottom, transparent 0%, black 45%)',
+                WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 45%)',
               }}
             />
 
@@ -46,10 +44,8 @@ export function EventPromoBanner({ selectedDate }: EventPromoBannerProps) {
               <div
                 className="absolute inset-0"
                 style={{
-                  maskImage:
-                    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 45%, black 100%)',
-                  WebkitMaskImage:
-                    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 45%, black 100%)',
+                  maskImage: 'linear-gradient(to bottom, transparent 0%, black 45%)',
+                  WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 45%)',
                 }}
               >
                 <img

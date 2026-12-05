@@ -19,7 +19,7 @@ export const EVENT_NIGHTS: EventNight[] = [
     doorsOpen: '10:30 PM',
     promoTitle: 'LADIES NIGHT',
     promoSubtitle: 'FREE ENTRY FOR LADIES ALL NIGHT • 2-FOR-1 ON COCKTAILS',
-    promoImage: '/events/ladies-night.jpg',
+    promoImage: '/promos/ladies-night.jpg',
     promoGlowCss:
       '0 0 18px rgba(236, 72, 153, 0.92), 0 0 36px rgba(168, 85, 247, 0.65), 0 2px 8px rgba(7, 4, 15, 0.95)',
     promoFallbackGradient:
@@ -32,7 +32,7 @@ export const EVENT_NIGHTS: EventNight[] = [
     doorsOpen: '10:30 PM',
     promoTitle: 'DJ KIKO LIVE',
     promoSubtitle: 'THE HOTTEST SATURDAY BEATS • SPECIAL GUEST PERFORMANCE',
-    promoImage: '/events/dj-kiko-live.jpg',
+    promoImage: '/promos/dj-kiko-live.jpg',
     promoGlowCss:
       '0 0 18px rgba(168, 85, 247, 0.95), 0 0 36px rgba(34, 211, 238, 0.68), 0 2px 8px rgba(7, 4, 15, 0.95)',
     promoFallbackGradient:
@@ -45,7 +45,7 @@ export const EVENT_NIGHTS: EventNight[] = [
     doorsOpen: '10:30 PM',
     promoTitle: 'MIDNIGHT BASS',
     promoSubtitle: 'DEEP CLUB BEAT & TECHNO VIBES • DRUM & BASS EXPERIENCE',
-    promoImage: '/events/midnight-bass.jpg',
+    promoImage: '/promos/midnight-bass.jpg',
     promoGlowCss:
       '0 0 18px rgba(139, 92, 246, 0.95), 0 0 36px rgba(59, 130, 246, 0.72), 0 2px 8px rgba(7, 4, 15, 0.95)',
     promoFallbackGradient:

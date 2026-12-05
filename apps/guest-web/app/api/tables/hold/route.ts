@@ -27,30 +27,29 @@ export async function POST(request: Request) {
         p_hold_minutes: holdMinutes,
       });
 
-      if (error) {
-        return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-      }
+      if (!error) {
+        if (!data?.success) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: data?.error || 'Booth is no longer available.',
+              status: data?.status,
+            },
+            { status: 409 }
+          );
+        }
 
-      if (!data?.success) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: data?.error || 'Booth is no longer available.',
-            status: data?.status,
-          },
-          { status: 409 }
-        );
+        return NextResponse.json({
+          ok: true,
+          mode: 'live',
+          tableCode: data.table_code,
+          tableName: data.table_name,
+          holdToken: data.hold_token,
+          heldUntil: data.held_until,
+          expiresInSeconds: holdMinutes * 60,
+        });
       }
-
-      return NextResponse.json({
-        ok: true,
-        mode: 'live',
-        tableCode: data.table_code,
-        tableName: data.table_name,
-        holdToken: data.hold_token,
-        heldUntil: data.held_until,
-        expiresInSeconds: holdMinutes * 60,
-      });
+      // Optional Supabase RPC / floorplan_tables schema not provisioned — fall back seamlessly to demo hold
     }
 
     // Demo mode atomic in-memory fallback
@@ -100,13 +99,16 @@ export async function DELETE(request: Request) {
     const admin = !isDemoMode() ? getSupabaseAdminClient() : null;
 
     if (admin) {
-      await admin.rpc('release_vip_table_hold', {
+      const { error } = await admin.rpc('release_vip_table_hold', {
         p_venue_id: venueId,
         p_event_night_slug: eventNightSlug,
         p_table_code: tableCode,
         p_hold_token: holdToken,
       });
-      return NextResponse.json({ ok: true, mode: 'live' });
+      if (!error) {
+        return NextResponse.json({ ok: true, mode: 'live' });
+      }
+      // Fall back silently to demo release when optional RPC/table is missing
     }
 
     demoReleaseTableHold({ eventNightSlug, tableCode, holdToken });
