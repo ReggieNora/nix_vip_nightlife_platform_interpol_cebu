@@ -42,7 +42,8 @@ interface OwnerDashboardProps {
   onInspectTicket: (idempotencyKey: string) => void;
 }
 
-type OwnerSectionFilter = 'all' | 'roster' | 'stock' | 'booths' | 'audit';
+type OwnerSectionTab = 'pulse' | 'roster' | 'stock' | 'booths' | 'audit';
+type PulseSubTab = 'bottles' | 'staff';
 
 const QUICK_MIN_PRESETS = [10000, 15000, 25000, 40000] as const;
 
@@ -113,7 +114,8 @@ export function OwnerDashboard({
   onToggleShiftOverride,
   onInspectTicket,
 }: OwnerDashboardProps) {
-  const [section, setSection] = useState<OwnerSectionFilter>('all');
+  const [section, setSection] = useState<OwnerSectionTab>('pulse');
+  const [pulseSubTab, setPulseSubTab] = useState<PulseSubTab>('bottles');
   const [expandedBoothCode, setExpandedBoothCode] = useState<string | null>(null);
 
   const metrics = useMemo(() => {
@@ -360,183 +362,226 @@ export function OwnerDashboard({
   const totalBlockedAttempts = rosterList.reduce((sum, r) => sum + r.blockedAttemptCount, 0);
   const clockedInCount = rosterList.filter((r) => r.clockedIn).length;
 
-  const showLeaderboards = section === 'all';
-  const showRoster = section === 'all' || section === 'roster';
-  const showStock = section === 'all' || section === 'stock';
-  const showBooths = section === 'all' || section === 'booths';
-  const showAudit = section === 'all' || section === 'audit';
-
   return (
     <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Scrollable Owner Dashboard Content (Starts directly with live KPI cards) */}
-      <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 space-y-4 pb-6">
-        {/* ============================================================= */}
-        {/* 1. LIVE FLOOR & REVENUE KPIs                                  */}
-        {/* ============================================================= */}
-        <section aria-label="Live Floor and Revenue KPIs" className="space-y-3">
-          {/* Nightly Gross Revenue Hero Card */}
-            <div className="rounded-2xl bg-gradient-to-br from-velvet via-plum to-midnight border border-purple-400/35 p-4 space-y-3 shadow-[0_12px_32px_rgba(139,92,246,0.2)]">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-purple-300/85 block">
-                    Nightly Gross Revenue
-                  </span>
-                  <p className="font-display font-extrabold text-2xl text-white tabular-nums mt-0.5 tracking-tight">
-                    {formatPhpCurrency(metrics.grossRevenuePhp)}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[9px] font-extrabold uppercase text-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Live Feed
+      {/* Pinned Compact KPI Summary + Exclusive Section Tabs */}
+      <div className="shrink-0 px-3.5 pt-2.5 pb-2 space-y-2 border-b border-purple-500/15">
+        {/* Nightly Gross Revenue Hero Card (Compact) */}
+        <section aria-label="Live Floor and Revenue KPIs" className="space-y-2">
+          <div className="rounded-2xl bg-gradient-to-br from-velvet via-plum to-midnight border border-purple-400/35 p-3 space-y-2 shadow-[0_10px_28px_rgba(139,92,246,0.18)]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[9px] uppercase tracking-[0.2em] font-extrabold text-purple-300/85 block">
+                  Nightly Gross Revenue
                 </span>
+                <p className="font-display font-extrabold text-2xl text-white tabular-nums leading-tight mt-0.5 tracking-tight">
+                  {formatPhpCurrency(metrics.grossRevenuePhp)}
+                </p>
               </div>
-
-              {/* 3-Way Breakdown */}
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-purple-500/20 tabular-nums">
-                <div className="rounded-xl bg-midnight/85 border border-cyan-400/25 px-2.5 py-2">
-                  <span className="text-[9px] uppercase tracking-wider font-bold text-cyan-300/85 block">
-                    Settled GCash
-                  </span>
-                  <span className="font-display font-extrabold text-xs text-white block mt-0.5">
-                    {formatPhpCurrency(metrics.settledGcashPhp)}
-                  </span>
-                  <span className="text-[9px] text-cyan-200/65">
-                    {metrics.settledGcashCount} {metrics.settledGcashCount === 1 ? 'tab' : 'tabs'}
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-midnight/85 border border-emerald-400/25 px-2.5 py-2">
-                  <span className="text-[9px] uppercase tracking-wider font-bold text-emerald-300/85 block">
-                    Settled Cash
-                  </span>
-                  <span className="font-display font-extrabold text-xs text-white block mt-0.5">
-                    {formatPhpCurrency(metrics.settledCashPhp)}
-                  </span>
-                  <span className="text-[9px] text-emerald-200/65">
-                    {metrics.settledCashCount} {metrics.settledCashCount === 1 ? 'tab' : 'tabs'}
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-midnight/85 border border-purple-400/25 px-2.5 py-2">
-                  <span className="text-[9px] uppercase tracking-wider font-bold text-purple-300/85 block">
-                    Open Tabs
-                  </span>
-                  <span className="font-display font-extrabold text-xs text-white block mt-0.5">
-                    {formatPhpCurrency(metrics.openTabPhp)}
-                  </span>
-                  <span className="text-[9px] text-purple-300/65">
-                    {metrics.openBoothCount} active
-                  </span>
-                </div>
-              </div>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[9px] font-extrabold uppercase text-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Feed
+              </span>
             </div>
 
-            {/* Bar Speed & Queue Health */}
-            <div className="grid grid-cols-3 gap-2 tabular-nums">
-              <div className="rounded-2xl bg-plum/90 border border-purple-500/20 p-3">
-                <span className="text-[9px] uppercase tracking-wider font-bold text-purple-300/75 block">
-                  Bar Queue
+            {/* 3-Way Breakdown */}
+            <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-purple-500/20 tabular-nums">
+              <div className="rounded-xl bg-midnight/85 border border-cyan-400/25 px-2 py-1.5">
+                <span className="text-[8px] uppercase tracking-wider font-bold text-cyan-300/85 block truncate">
+                  Settled GCash
                 </span>
-                <span
-                  className={`font-display font-extrabold text-lg block mt-0.5 ${
-                    metrics.waitingAtBarCount > 0 ? 'text-amber-300' : 'text-emerald-300'
+                <span className="font-display font-extrabold text-xs text-white block mt-0.5">
+                  {formatPhpCurrency(metrics.settledGcashPhp)}
+                </span>
+                <span className="text-[9px] text-cyan-200/65 leading-none block mt-0.5">
+                  {metrics.settledGcashCount} {metrics.settledGcashCount === 1 ? 'tab' : 'tabs'}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-midnight/85 border border-emerald-400/25 px-2 py-1.5">
+                <span className="text-[8px] uppercase tracking-wider font-bold text-emerald-300/85 block truncate">
+                  Settled Cash
+                </span>
+                <span className="font-display font-extrabold text-xs text-white block mt-0.5">
+                  {formatPhpCurrency(metrics.settledCashPhp)}
+                </span>
+                <span className="text-[9px] text-emerald-200/65 leading-none block mt-0.5">
+                  {metrics.settledCashCount} {metrics.settledCashCount === 1 ? 'tab' : 'tabs'}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-midnight/85 border border-purple-400/25 px-2 py-1.5">
+                <span className="text-[8px] uppercase tracking-wider font-bold text-purple-300/85 block truncate">
+                  Open Tabs
+                </span>
+                <span className="font-display font-extrabold text-xs text-white block mt-0.5">
+                  {formatPhpCurrency(metrics.openTabPhp)}
+                </span>
+                <span className="text-[9px] text-purple-300/65 leading-none block mt-0.5">
+                  {metrics.openBoothCount} active
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Bar Speed & Queue Health (Compact 3-Column Strip) */}
+          <div className="grid grid-cols-3 gap-1.5 tabular-nums">
+            <div className="rounded-xl bg-plum/90 border border-purple-500/20 px-2.5 py-2">
+              <span className="text-[8px] uppercase tracking-wider font-bold text-purple-300/75 block">
+                Bar Queue
+              </span>
+              <span
+                className={`font-display font-extrabold text-base leading-tight block mt-0.5 ${
+                  metrics.waitingAtBarCount > 0 ? 'text-amber-300' : 'text-emerald-300'
+                }`}
+              >
+                {metrics.waitingAtBarCount}
+              </span>
+              <span className="text-[9px] text-purple-300/65 leading-none block mt-0.5">
+                waiting now
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-plum/90 border border-purple-500/20 px-2.5 py-2">
+              <span className="text-[8px] uppercase tracking-wider font-bold text-purple-300/75 block">
+                Bottles Poured
+              </span>
+              <span className="font-display font-extrabold text-base text-white leading-tight block mt-0.5">
+                {metrics.bottlesPouredCount}
+              </span>
+              <span className="text-[9px] text-purple-300/65 leading-none block mt-0.5">
+                {metrics.totalItemsPouredCount} items total
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-plum/90 border border-purple-500/20 px-2.5 py-2">
+              <span className="text-[8px] uppercase tracking-wider font-bold text-purple-300/75 block">
+                Avg Bar Speed
+              </span>
+              <span className="font-display font-extrabold text-base text-cyan-200 leading-tight block mt-0.5">
+                {metrics.avgFulfillmentLabel}
+              </span>
+              <span className="text-[9px] text-purple-300/65 leading-none block mt-0.5">
+                Sent → Ready
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Exclusive Single-Section Tab Pills */}
+        <div
+          role="tablist"
+          aria-label="Owner command sections"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"
+        >
+          {(
+            [
+              { id: 'pulse', label: 'Pulse' },
+              {
+                id: 'roster',
+                label:
+                  totalBlockedAttempts > 0
+                    ? `Roster (${clockedInCount}/3 • ${totalBlockedAttempts}!)`
+                    : `Roster (${clockedInCount}/3)`,
+              },
+              {
+                id: 'stock',
+                label:
+                  metrics.outOfStockCount > 0
+                    ? `86 Stock (${metrics.outOfStockCount})`
+                    : '86 Stock',
+              },
+              {
+                id: 'booths',
+                label:
+                  metrics.adjustedBoothMinsCount > 0
+                    ? `Booth Mins (${metrics.adjustedBoothMinsCount})`
+                    : 'Booth Mins',
+              },
+              {
+                id: 'audit',
+                label:
+                  metrics.auditEntries.length > 0
+                    ? `Audit (${metrics.auditEntries.length})`
+                    : 'Audit',
+              },
+            ] as const
+          ).map((pill) => {
+            const active = section === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSection(pill.id)}
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                  active
+                    ? 'bg-amber-500/25 border border-amber-400/55 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
+                    : 'bg-plum/85 border border-purple-500/20 text-purple-300/80 hover:text-white'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active Single-Section Panel */}
+      <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 py-2.5 pb-4">
+        {/* ============================================================= */}
+        {/* TAB 1: PULSE (TOP BOTTLES | VIP STAFF LEADERBOARD)            */}
+        {/* ============================================================= */}
+        {section === 'pulse' && (
+          <section
+            role="tabpanel"
+            aria-label="Tonight's Pulse"
+            className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3 space-y-2.5"
+          >
+            {/* Segmented Sub-Toggle */}
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="tablist"
+                aria-label="Pulse view toggle"
+                className="inline-flex rounded-xl bg-midnight/90 border border-purple-500/25 p-0.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={pulseSubTab === 'bottles'}
+                  onClick={() => setPulseSubTab('bottles')}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition-all ${
+                    pulseSubTab === 'bottles'
+                      ? 'bg-purple-600 text-white shadow'
+                      : 'text-purple-300/75 hover:text-white'
                   }`}
                 >
-                  {metrics.waitingAtBarCount}
-                </span>
-                <span className="text-[9px] text-purple-300/65">waiting now</span>
+                  Top Bottles
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={pulseSubTab === 'staff'}
+                  onClick={() => setPulseSubTab('staff')}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition-all ${
+                    pulseSubTab === 'staff'
+                      ? 'bg-purple-600 text-white shadow'
+                      : 'text-purple-300/75 hover:text-white'
+                  }`}
+                >
+                  Leaderboard
+                </button>
               </div>
 
-              <div className="rounded-2xl bg-plum/90 border border-purple-500/20 p-3">
-                <span className="text-[9px] uppercase tracking-wider font-bold text-purple-300/75 block">
-                  Bottles Poured
-                </span>
-                <span className="font-display font-extrabold text-lg text-white block mt-0.5">
-                  {metrics.bottlesPouredCount}
-                </span>
-                <span className="text-[9px] text-purple-300/65">
-                  {metrics.totalItemsPouredCount} items total
-                </span>
-              </div>
-
-              <div className="rounded-2xl bg-plum/90 border border-purple-500/20 p-3">
-                <span className="text-[9px] uppercase tracking-wider font-bold text-purple-300/75 block">
-                  Avg Bar Speed
-                </span>
-                <span className="font-display font-extrabold text-lg text-cyan-200 block mt-0.5">
-                  {metrics.avgFulfillmentLabel}
-                </span>
-                <span className="text-[9px] text-purple-300/65">Sent → Ready</span>
-              </div>
+              <span className="text-[10px] text-purple-300/70 font-semibold">
+                {pulseSubTab === 'bottles' ? 'By Revenue' : 'Marco • Ken • Bea'}
+              </span>
             </div>
 
-            {/* Compact Operational Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  {
-                    id: 'roster',
-                    label:
-                      totalBlockedAttempts > 0
-                        ? `Roster (${clockedInCount}/3 • ${totalBlockedAttempts}!)`
-                        : `Roster (${clockedInCount}/3)`,
-                  },
-                  {
-                    id: 'stock',
-                    label:
-                      metrics.outOfStockCount > 0
-                        ? `86 Stock (${metrics.outOfStockCount})`
-                        : '86 Stock',
-                  },
-                  {
-                    id: 'booths',
-                    label:
-                      metrics.adjustedBoothMinsCount > 0
-                        ? `Booth Mins (${metrics.adjustedBoothMinsCount})`
-                        : 'Booth Mins',
-                  },
-                  {
-                    id: 'audit',
-                    label:
-                      metrics.auditEntries.length > 0
-                        ? `Audit (${metrics.auditEntries.length})`
-                        : 'Audit',
-                  },
-                ] as const
-              ).map((pill) => {
-                const active = section === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setSection(pill.id)}
-                    className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
-                      active
-                        ? 'bg-amber-500/25 border border-amber-400/50 text-amber-100 shadow'
-                        : 'bg-plum/85 border border-purple-500/20 text-purple-300/80 hover:text-white'
-                    }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Top Bottles by Revenue */}
-            {showLeaderboards && (
-            <>
-            <div className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
-                  Top Bottles by Revenue
-                </h3>
-                <span className="text-[10px] text-purple-300/70">Tonight</span>
-              </div>
-
-              {metrics.topBottles.length === 0 ? (
-                <p className="text-[11px] text-purple-300/65 py-2 text-center">
+            {pulseSubTab === 'bottles' ? (
+              metrics.topBottles.length === 0 ? (
+                <p className="text-[11px] text-purple-300/65 py-6 text-center">
                   No drink orders rung up yet tonight.
                 </p>
               ) : (
@@ -585,19 +630,9 @@ export function OwnerDashboard({
                     );
                   })}
                 </div>
-              )}
-            </div>
-
-            {/* VIP Server Sales Leaderboard */}
-            <div className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
-                  VIP Staff Leaderboard
-                </h3>
-                <span className="text-[10px] text-purple-300/70">Marco • Ken • Bea</span>
-              </div>
-
-              <div className="space-y-2">
+              )
+            ) : (
+              <div className="space-y-2.5 pt-0.5">
                 {metrics.staffLeaderboard.map((staff, idx) => {
                   const pct =
                     staff.salesPhp > 0
@@ -639,18 +674,18 @@ export function OwnerDashboard({
                   );
                 })}
               </div>
-            </div>
-            </>
             )}
           </section>
+        )}
 
         {/* ============================================================= */}
-        {/* 2. STAFF ATTENDANCE & SHIFT ROSTER (GEOFENCED + OVERRIDE)     */}
+        {/* TAB 2: STAFF ATTENDANCE & SHIFT ROSTER (GEOFENCED + OVERRIDE) */}
         {/* ============================================================= */}
-        {showRoster && (
+        {section === 'roster' && (
           <section
+            role="tabpanel"
             aria-label="Staff Attendance and Shift Roster"
-            className="rounded-2xl bg-plum/85 border border-purple-500/25 p-3.5 space-y-2.5"
+            className="rounded-2xl bg-plum/85 border border-purple-500/25 p-3 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -791,10 +826,11 @@ export function OwnerDashboard({
         {/* ============================================================= */}
         {/* 3. 86 / OUT-OF-STOCK BOTTLE TOGGLES                           */}
         {/* ============================================================= */}
-        {showStock && (
+        {section === 'stock' && (
           <section
+            role="tabpanel"
             aria-label="86 Out of Stock Controls"
-            className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3.5 space-y-2.5"
+            className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -880,10 +916,11 @@ export function OwnerDashboard({
         {/* ============================================================= */}
         {/* 3. DYNAMIC BOOTH MINIMUM SPEND ADJUSTER                       */}
         {/* ============================================================= */}
-        {showBooths && (
+        {section === 'booths' && (
           <section
+            role="tabpanel"
             aria-label="Dynamic Booth Minimum Spend Adjuster"
-            className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3.5 space-y-2.5"
+            className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -1019,10 +1056,11 @@ export function OwnerDashboard({
         {/* ============================================================= */}
         {/* 4. SHRINKAGE & MANUAL OVERRIDE AUDIT LOG                      */}
         {/* ============================================================= */}
-        {showAudit && (
+        {section === 'audit' && (
           <section
+            role="tabpanel"
             aria-label="Override and Void Audit Log"
-            className="rounded-2xl bg-plum/85 border border-amber-500/25 p-3.5 space-y-2.5"
+            className="rounded-2xl bg-plum/85 border border-amber-500/25 p-3 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
