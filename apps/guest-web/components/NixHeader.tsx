@@ -7,6 +7,7 @@ import type { AppMode } from '@/lib/types';
 interface NixHeaderProps {
   appMode: AppMode;
   selectedDate: string;
+  hideDateTabs?: boolean;
   onSelectDate: (dateId: string) => void;
   onTriggerStaffPin: () => void;
   onExitStaff: () => void;
@@ -16,6 +17,7 @@ interface NixHeaderProps {
 export function NixHeader({
   appMode,
   selectedDate,
+  hideDateTabs = false,
   onSelectDate,
   onTriggerStaffPin,
   onExitStaff,
@@ -130,8 +132,8 @@ export function NixHeader({
         )}
       </div>
 
-      {/* Full-Width 3-Column Date Grid (Closes side gaps) */}
-      {appMode === 'guest' && (
+      {/* Full-Width 3-Column Date Grid (Hidden while viewing an active My Pass screen) */}
+      {appMode === 'guest' && !hideDateTabs && (
         <div className="relative mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="Event nights">
           {EVENT_NIGHTS.map((d) => {
             const active = d.id === selectedDate;

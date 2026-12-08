@@ -322,6 +322,7 @@ export function NixApp() {
         <NixHeader
           appMode={appMode}
           selectedDate={selectedDate}
+          hideDateTabs={showVipPass && Boolean(store.activeBooking)}
           onSelectDate={handleSelectDate}
           onTriggerStaffPin={() => setShowStaffPin(true)}
           onExitStaff={() => setAppMode('guest')}
@@ -383,6 +384,15 @@ export function NixApp() {
                   : undefined
               }
               onCloseToMap={() => setShowVipPass(false)}
+              onSimulateDoorCheckIn={(passCode) => {
+                const nowIso = new Date().toISOString();
+                const nextCount = (store.activeBooking?.scanCount ?? 0) + 1;
+                store.markBookingCheckedIn(passCode, nowIso, nextCount);
+                showToast(
+                  `Checked in at Interpol Door — Welcome to ${store.activeBooking?.tableName || 'your VIP booth'}!`,
+                  'success'
+                );
+              }}
               onToggleSplitPaid={handleToggleSplitPaid}
               onToast={showToast}
             />
