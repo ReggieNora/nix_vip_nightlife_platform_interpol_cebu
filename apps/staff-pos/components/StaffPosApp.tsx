@@ -2,14 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  canStaffSeeTablePage,
+  clearTablePagesPilotState,
   formatPhpCurrency,
   INTERPOL_PROMOTERS,
   INTERPOL_VIP_TABLES,
+  syncPilotApprovedComps,
   useLiveTickets,
+  useTablePages,
   VIP_DRINK_CATALOG,
   type DrinkCatalogCategory,
   type DrinkTicket,
   type DrinkTicketItem,
+  type TablePageRequest,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { CompDiscountModal } from './CompDiscountModal';
@@ -142,6 +147,61 @@ function triggerPickupVibration() {
       navigator.vibrate([250, 100, 250, 100, 400]);
     } catch {
       // Ignore vibration restrictions on unsupported platforms
+    }
+  }
+}
+
+/**
+ * Subtle, gentle two-tone chime (E5 -> B5) for incoming Silent Table Pager alerts.
+ */
+function playTablePagerChime(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 659.25, start: 0, duration: 0.16 }, // E5
+      { freq: 987.77, start: 0.13, duration: 0.28 }, // B5
+    ];
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+      gain.gain.setValueAtTime(0.0001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+  } catch {
+    // Ignore audio context errors
+  }
+}
+
+function triggerTablePagerVibration() {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([120, 60, 120]);
+    } catch {
+      // Ignore vibration restrictions
     }
   }
 }
@@ -368,6 +428,68 @@ export function StaffPosApp() {
     },
     []
   );
+
+  const seenTablePageIdsRef = useRef<Set<string>>(new Set());
+  const [acknowledgingPageId, setAcknowledgingPageId] = useState<string | null>(null);
+
+  const { pages: tablePages, acknowledgePage: acknowledgeTablePage } = useTablePages({
+    venueId: INTERPOL_CEBU_BRAND.venueId,
+    pollIntervalMs: 2500,
+    enabled: Boolean(staffName),
+  });
+
+  // Incoming pending silent table pages routed to assigned server (and always visible to VIP Lead & Owner)
+  const visiblePendingTablePages = useMemo(() => {
+    if (!staffName) return [];
+    return tablePages.filter(
+      (page) =>
+        page.status === 'pending' && canStaffSeeTablePage(page, staffName, ownerUnlocked)
+    );
+  }, [ownerUnlocked, staffName, tablePages]);
+
+  const activeTablePage = visiblePendingTablePages[0] || null;
+
+  // Trigger subtle chime + haptic pulse once when a new incoming table page arrives
+  useEffect(() => {
+    if (!staffName || visiblePendingTablePages.length === 0) return;
+    let hasNew = false;
+    for (const page of visiblePendingTablePages) {
+      if (!seenTablePageIdsRef.current.has(page.id)) {
+        seenTablePageIdsRef.current.add(page.id);
+        hasNew = true;
+      }
+    }
+    if (hasNew) {
+      playTablePagerChime(audioCtxRef);
+      triggerTablePagerVibration();
+    }
+  }, [staffName, visiblePendingTablePages]);
+
+  // Sync approved comps & discounts to the pilot endpoint so guest-web Live Tab Summary stays live
+  useEffect(() => {
+    const approved = compRequests
+      .filter((r) => r.status === 'approved')
+      .map((r) => ({
+        id: r.id,
+        tableCode: r.tableCode,
+        offerSummary: r.offerSummary,
+        reason: r.reason,
+        discountAmountPhp: r.discountAmountPhp,
+        resolvedAt: r.resolvedAt,
+      }));
+    void syncPilotApprovedComps(INTERPOL_CEBU_BRAND.venueId, approved);
+  }, [compRequests]);
+
+  const handleAcknowledgeTablePage = async (page: TablePageRequest) => {
+    if (!staffName || acknowledgingPageId) return;
+    setAcknowledgingPageId(page.id);
+    try {
+      await acknowledgeTablePage(page.id, staffName);
+      showToast(`On your way to Booth ${page.table_code} (${page.label})`, 'success');
+    } finally {
+      setAcknowledgingPageId(null);
+    }
+  };
 
   // 1-second ticker for live elapsed wait time & 8-second manual override threshold
   useEffect(() => {
@@ -707,6 +829,8 @@ export function StaffPosApp() {
       setCompRequests([]);
       setCompModalState({ open: false, tableCode: null, allowTablePicker: false });
       persistCompRequests([]);
+      await clearTablePagesPilotState(INTERPOL_CEBU_BRAND.venueId);
+      seenTablePageIdsRef.current.clear();
       setClockModalOpen(false);
       setWelcomeModalOpen(false);
       setClockOutSummary(null);
@@ -1479,6 +1603,71 @@ export function StaffPosApp() {
                 )}
               </div>
             </header>
+
+            {/* Incoming Silent Table Pager Floating High-Contrast Alert Banner */}
+            {activeTablePage && (
+              <div
+                role="status"
+                aria-live="assertive"
+                className={`relative z-40 shrink-0 mx-3 mt-2 rounded-2xl border px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.68)] backdrop-blur-md flex items-center justify-between gap-2.5 ${
+                  activeTablePage.kind === 'bill_out'
+                    ? 'bg-amber-950/90 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.22)]'
+                    : activeTablePage.kind === 'ice_mixers'
+                      ? 'bg-cyan-950/90 border-cyan-400/60 shadow-[0_0_24px_rgba(34,211,238,0.2)]'
+                      : 'bg-velvet/95 border-purple-400/65 shadow-[0_0_24px_rgba(168,85,247,0.28)]'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 animate-ping ${
+                        activeTablePage.kind === 'bill_out'
+                          ? 'bg-amber-300'
+                          : activeTablePage.kind === 'ice_mixers'
+                            ? 'bg-cyan-300'
+                            : 'bg-fuchsia-300'
+                      }`}
+                    />
+                    <span className="font-display font-extrabold text-xs text-white tracking-wide">
+                      Booth {activeTablePage.table_code}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider border ${
+                        activeTablePage.kind === 'bill_out'
+                          ? 'bg-amber-400/20 border-amber-300/55 text-amber-100'
+                          : activeTablePage.kind === 'ice_mixers'
+                            ? 'bg-cyan-400/20 border-cyan-300/55 text-cyan-100'
+                            : 'bg-purple-500/30 border-purple-300/55 text-purple-100'
+                      }`}
+                    >
+                      {activeTablePage.label}
+                    </span>
+                    {visiblePendingTablePages.length > 1 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[9px] font-bold text-white/85 tabular-nums">
+                        +{visiblePendingTablePages.length - 1}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-purple-100/85 truncate mt-0.5 tabular-nums">
+                    {activeTablePage.guest_name} • Host: {activeTablePage.assigned_host} •{' '}
+                    {Math.max(
+                      0,
+                      Math.floor((nowMs - new Date(activeTablePage.created_at).getTime()) / 1000)
+                    )}
+                    s ago
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={acknowledgingPageId === activeTablePage.id}
+                  onClick={() => void handleAcknowledgeTablePage(activeTablePage)}
+                  className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:brightness-110 active:scale-95 disabled:opacity-60 text-midnight font-display font-extrabold text-[11px] tracking-wide shadow-[0_4px_16px_rgba(52,211,153,0.35)] transition-all"
+                >
+                  {acknowledgingPageId === activeTablePage.id ? '...' : 'On My Way'}
+                </button>
+              </div>
+            )}
 
             {/* Offline Queue Banner when cached tickets exist */}
             {pendingOfflineCount > 0 && (

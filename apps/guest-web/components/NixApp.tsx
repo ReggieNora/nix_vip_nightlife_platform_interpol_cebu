@@ -377,6 +377,11 @@ export function NixApp() {
             <VipPassOverlay
               open={showVipPass}
               booking={store.activeBooking}
+              tableZone={
+                store.activeBooking
+                  ? store.tables.find((t) => t.id === store.activeBooking?.tableId)?.zone
+                  : undefined
+              }
               onCloseToMap={() => setShowVipPass(false)}
               onToggleSplitPaid={handleToggleSplitPaid}
               onToast={showToast}

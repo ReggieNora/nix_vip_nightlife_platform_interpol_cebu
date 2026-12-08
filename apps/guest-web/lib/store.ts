@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { resetDemoPatronsAndTickets } from '@nix/database';
+import { clearTablePagesPilotState, resetDemoPatronsAndTickets } from '@nix/database';
 import { getVenueId, isDemoMode } from './env';
 import {
   createSeedTablesByNight,
@@ -581,6 +581,7 @@ export function useNixStore(selectedDate: string) {
       promoters: freshPromoters,
     });
     await resetDemoPatronsAndTickets(venueId);
+    await clearTablePagesPilotState(venueId);
   }, [venueId]);
 
   return {
