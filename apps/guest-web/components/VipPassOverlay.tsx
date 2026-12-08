@@ -13,21 +13,9 @@ import {
 import { formatPHP } from '@/lib/mock-data';
 import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 
-type PagerWheelSlot =
-  | { kind: 'placeholder'; id: 'unselected'; label: string }
-  | { kind: TablePageKind; id: TablePageKind; label: string; shortHint: string };
+const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
 
-const PAGER_WHEEL_SLOTS: readonly PagerWheelSlot[] = [
-  { kind: 'placeholder', id: 'unselected', label: '— Roll to Select Request —' },
-  ...TABLE_PAGE_OPTIONS.map((opt) => ({
-    kind: opt.kind,
-    id: opt.kind,
-    label: opt.label,
-    shortHint: opt.shortHint,
-  })),
-] as const;
-
-const PAGER_ITEM_HEIGHT = 36;
+const PAGER_ITEM_HEIGHT = 42;
 
 const PAGER_WHEEL_FADE_MASK = {
   WebkitMaskImage:
@@ -273,9 +261,7 @@ export function VipPassOverlay({
   );
   const remainingBalanceDue = Math.max(0, checkTotalBeforeDeposit - booking.deposit);
 
-  const activePagerSlot = PAGER_WHEEL_SLOTS[wheelIndex] ?? PAGER_WHEEL_SLOTS[0];
-  const selectedPagerOption =
-    activePagerSlot.kind === 'placeholder' ? null : activePagerSlot;
+  const selectedPagerOption = PAGER_WHEEL_SLOTS[wheelIndex] ?? PAGER_WHEEL_SLOTS[0];
 
   const handleSendTablePage = async (kind: TablePageKind) => {
     if (sendingKind || cooldownRemainingSec > 0) return;
@@ -655,28 +641,22 @@ export function VipPassOverlay({
             ) : null}
           </div>
 
-          {/* Frameless iOS-Style Vertical Scroll-Snap Wheel Selector */}
+          {/* Frameless iOS-Style Vertical Scroll-Snap Drum Wheel (Matches staff-pos SELECT ACTIVE ROLE) */}
           <div
             role="listbox"
             aria-label="Select silent table service request"
-            aria-activedescendant={`pager-wheel-slot-${activePagerSlot.id}`}
+            aria-activedescendant={`pager-wheel-slot-${selectedPagerOption.kind}`}
             tabIndex={0}
             onKeyDown={handlePagerWheelKeyDown}
-            className="h-[96px] w-full relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 rounded-xl"
+            className="h-[92px] w-full relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 rounded-2xl"
           >
-            {/* Centered Selection Highlight Band */}
+            {/* Centered Glowing Purple Rounded Pill Highlight Band (Chevron aligned right) */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 h-[36px] rounded-xl border-y transition-all duration-200 z-10 flex items-center justify-end pr-2.5 ${
-                selectedPagerOption
-                  ? 'border-purple-400/55 bg-purple-500/15 shadow-[0_0_16px_rgba(168,85,247,0.2)]'
-                  : 'border-purple-500/40 bg-purple-500/10'
-              }`}
+              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[42px] rounded-2xl border border-purple-500/40 bg-[#1a1230]/90 shadow-[0_0_20px_rgba(168,85,247,0.15)] z-10 flex items-center justify-end pr-3.5"
             >
               <svg
-                className={`w-3 h-3 transition-opacity duration-200 ${
-                  selectedPagerOption ? 'text-purple-200/45' : 'text-purple-300/65'
-                }`}
+                className="w-3.5 h-3.5 text-purple-300/65 shrink-0"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2.2"
@@ -698,80 +678,75 @@ export function VipPassOverlay({
                 WebkitOverflowScrolling: 'touch',
               }}
             >
-              {/* Top 30px spacer so 36px Slot 0 starts dead-center inside 96px viewport */}
-              <div className="h-[30px] shrink-0" aria-hidden="true" />
+              {/* Top 25px spacer so 42px Index 0 starts dead-center inside 92px viewport */}
+              <div className="h-[25px] shrink-0" aria-hidden="true" />
 
               {PAGER_WHEEL_SLOTS.map((slot, idx) => {
                 const distance = idx - wheelProgress;
                 const clampedDist = Math.max(-2, Math.min(2, distance));
+                const absDist = Math.abs(clampedDist);
                 const rotateX = clampedDist * -24;
-                const scale = 1 - Math.abs(clampedDist) * 0.1;
-                const opacity = Math.max(0.26, 1 - Math.abs(clampedDist) * 0.44);
+                const scale = 1 - absDist * 0.1;
+                const opacity = Math.max(0.24, 1 - absDist * 0.54);
                 const isCentered = wheelIndex === idx;
 
                 return (
                   <button
-                    key={slot.id}
-                    id={`pager-wheel-slot-${slot.id}`}
+                    key={slot.kind}
+                    id={`pager-wheel-slot-${slot.kind}`}
                     type="button"
                     role="option"
                     aria-selected={isCentered}
                     onClick={() => scrollPagerWheelTo(idx)}
-                    className="h-[36px] w-full shrink-0 snap-center flex items-center justify-center px-5 cursor-pointer select-none focus:outline-none"
+                    className="h-[42px] w-full shrink-0 snap-center flex items-center justify-center px-8 cursor-pointer select-none focus:outline-none"
                     style={{
                       transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
                       opacity,
+                      filter: absDist > 0.35 ? 'blur(0.5px)' : 'none',
                       transformOrigin: 'center center',
                       willChange: 'transform, opacity',
                     }}
                   >
-                    {slot.kind === 'placeholder' ? (
-                      <span className="text-[11.5px] font-medium italic tracking-wide text-purple-300/75 truncate">
+                    <span className="text-[12.5px] font-display font-bold tracking-wide truncate">
+                      <span className={isCentered ? 'text-white' : 'text-purple-200/80'}>
                         {slot.label}
                       </span>
-                    ) : (
-                      <span className="text-[12px] font-display font-bold tracking-wide truncate">
-                        <span className={isCentered ? 'text-white' : 'text-purple-200/85'}>
-                          {slot.label}
-                        </span>
-                        <span className="text-purple-300/65 font-semibold">
-                          {' '}
-                          • {slot.shortHint}
-                        </span>
+                      <span
+                        className={
+                          isCentered
+                            ? 'text-purple-200/80 font-semibold'
+                            : 'text-purple-300/55 font-medium'
+                        }
+                      >
+                        {' '}
+                        • {slot.shortHint}
                       </span>
-                    )}
+                    </span>
                   </button>
                 );
               })}
 
-              {/* Bottom 30px spacer so last 36px slot centers cleanly */}
-              <div className="h-[30px] shrink-0" aria-hidden="true" />
+              {/* Bottom 25px spacer so last 42px slot centers cleanly */}
+              <div className="h-[25px] shrink-0" aria-hidden="true" />
             </div>
           </div>
 
-          {/* Single Full-Width Primary Page Action Button */}
+          {/* Single Full-Width Primary Page Action Button (Immediately Active on Need Server) */}
           <button
             type="button"
-            disabled={Boolean(sendingKind) || cooldownRemainingSec > 0 || !selectedPagerOption}
-            onClick={() => {
-              if (!selectedPagerOption) return;
-              void handleSendTablePage(selectedPagerOption.kind);
-            }}
+            disabled={Boolean(sendingKind) || cooldownRemainingSec > 0}
+            onClick={() => void handleSendTablePage(selectedPagerOption.kind)}
             className={`w-full py-2.5 px-3 rounded-xl font-display font-extrabold text-xs tracking-wide transition-all tabular-nums ${
               cooldownRemainingSec > 0
                 ? 'bg-midnight/85 border border-purple-500/25 text-purple-200/70 cursor-not-allowed'
-                : !selectedPagerOption
-                  ? 'bg-midnight/70 border border-purple-500/20 text-purple-300/45 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] text-white violet-glow-btn'
+                : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] text-white violet-glow-btn'
             }`}
           >
             {sendingKind
               ? 'Sending Page...'
               : cooldownRemainingSec > 0
                 ? `Sent • Cooldown ${cooldownRemainingSec}s`
-                : !selectedPagerOption
-                  ? 'Select a Request Above'
-                  : `Page ${boothInfo.assignedHost} • ${selectedPagerOption.label}`}
+                : `Page ${boothInfo.assignedHost} • ${selectedPagerOption.label}`}
           </button>
         </section>
 
