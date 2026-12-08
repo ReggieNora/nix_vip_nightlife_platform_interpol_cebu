@@ -131,8 +131,8 @@ function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | nu
 export function BarDispatchKiosk() {
   const {
     tickets,
-    isOnline,
     demoMode,
+    supabaseSyncStatus,
     demoZeroBaseSpend,
     hydrated,
     submit,
@@ -143,6 +143,7 @@ export function BarDispatchKiosk() {
   } = useLiveTickets({
     venueId: INTERPOL_CEBU_BRAND.venueId,
     seedDemoTickets: DEMO_SEED_TICKETS,
+    pollIntervalMs: 2000,
   });
 
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -576,7 +577,11 @@ export function BarDispatchKiosk() {
             <span
               aria-hidden="true"
               className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-plum ${
-                isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
+                  ? 'bg-emerald-400'
+                  : supabaseSyncStatus === 'table_missing'
+                    ? 'bg-rose-400 animate-pulse'
+                    : 'bg-amber-400 animate-pulse'
               }`}
             />
           </button>
@@ -591,20 +596,39 @@ export function BarDispatchKiosk() {
               {/* Connection Status & Shift Counts */}
               <div className="px-4 py-3 bg-midnight/45 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-2 h-2 rounded-full ${
-                        isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                      className={`w-2 h-2 shrink-0 rounded-full ${
+                        supabaseSyncStatus === 'live_supabase' ||
+                        supabaseSyncStatus === 'local_demo'
+                          ? 'bg-emerald-400 animate-pulse'
+                          : supabaseSyncStatus === 'table_missing'
+                            ? 'bg-rose-400 animate-pulse'
+                            : 'bg-amber-400'
                       }`}
                     />
-                    <span className="text-xs font-extrabold text-white">
-                      {demoMode ? 'DEMO SYNC • Live' : isOnline ? 'LIVE • Synced' : 'Offline'}
+                    <span className="text-xs font-extrabold text-white truncate">
+                      {supabaseSyncStatus === 'live_supabase'
+                        ? 'LIVE • Supabase'
+                        : supabaseSyncStatus === 'table_missing'
+                          ? 'Local Only • Table Missing'
+                          : supabaseSyncStatus === 'local_demo'
+                            ? 'LOCAL BRIDGE • Synced'
+                            : 'Offline'}
                     </span>
                   </div>
-                  <span className="text-[10px] font-semibold text-purple-300/75">
+                  <span className="text-[10px] font-semibold text-purple-300/75 shrink-0">
                     {INTERPOL_CEBU_BRAND.city}
                   </span>
                 </div>
+
+                {supabaseSyncStatus === 'table_missing' && (
+                  <p className="text-[10px] leading-snug text-rose-200/85 bg-rose-500/10 border border-rose-500/25 rounded-lg px-2 py-1.5">
+                    Supabase <span className="font-mono font-semibold">drink_tickets</span> table
+                    returned 404. Run{' '}
+                    <span className="font-mono font-semibold">20261209_realtime_dispatch.sql</span>.
+                  </p>
+                )}
 
                 <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
                   <div className="rounded-lg bg-plum/85 border border-purple-500/20 py-1.5 px-1">

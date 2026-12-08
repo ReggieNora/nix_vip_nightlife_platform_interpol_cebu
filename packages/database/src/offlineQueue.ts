@@ -230,6 +230,7 @@ export async function resetDemoPatronsAndTickets(
   writeDemoZeroSpendFlag(true);
   writeLocalTickets([], false);
   broadcastTicketEvent({ type: 'RESET_DEMO' });
+  await clearLocalBridgeTickets(venueId);
 
   if (!isNixDemoMode()) {
     const supabase = createNixSupabaseClient();
@@ -258,17 +259,115 @@ export function broadcastTicketEvent(message: TicketBroadcastMessage): void {
 }
 
 /* -------------------------------------------------------------------------- */
+/* LOCAL CROSS-PORT BRIDGE (/api/drink-tickets) & ERROR HELPERS               */
+/* -------------------------------------------------------------------------- */
+
+export interface SupabaseErrorLike {
+  code?: string;
+  message?: string;
+  details?: string;
+  hint?: string;
+  status?: number;
+}
+
+/**
+ * Detects PostgREST / Postgres 404 or missing-relation errors when `public.drink_tickets`
+ * has not yet been provisioned in the connected Supabase project.
+ */
+export function isSupabaseMissingTableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as SupabaseErrorLike;
+  const code = String(err.code || '').toUpperCase();
+  const status = Number(err.status || 0);
+  const message = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`.toLowerCase();
+
+  if (code === 'PGRST205' || code === '42P01' || status === 404) {
+    return true;
+  }
+
+  return (
+    message.includes('could not find the table') ||
+    message.includes('does not exist') ||
+    message.includes('not found in schema cache')
+  );
+}
+
+function isSupabaseMissingColumnError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as SupabaseErrorLike;
+  const code = String(err.code || '').toUpperCase();
+  const message = `${err.message || ''} ${err.details || ''}`.toLowerCase();
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    message.includes('could not find the') ||
+    (message.includes('column') && message.includes('does not exist'))
+  );
+}
+
+export async function mirrorTicketToLocalBridge(ticket: DrinkTicket): Promise<void> {
+  if (!isBrowser()) return;
+  try {
+    await fetch('/api/drink-tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+    });
+  } catch {
+    // Best-effort bridge for localhost cross-port demo sync
+  }
+}
+
+export async function clearLocalBridgeTickets(venueId = 'interpol-cebu'): Promise<void> {
+  if (!isBrowser()) return;
+  try {
+    await fetch(`/api/drink-tickets?venueId=${encodeURIComponent(venueId)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    // Best-effort bridge reset
+  }
+}
+
+export interface LocalBridgeTicketsResponse {
+  tickets: DrinkTicket[];
+  zeroBaseSpend: boolean;
+  resetVersion: number;
+}
+
+export async function fetchLocalBridgeTickets(
+  venueId = 'interpol-cebu'
+): Promise<LocalBridgeTicketsResponse | null> {
+  if (!isBrowser()) return null;
+  try {
+    const res = await fetch(`/api/drink-tickets?venueId=${encodeURIComponent(venueId)}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<LocalBridgeTicketsResponse> & { ok?: boolean };
+    if (!data.ok || !Array.isArray(data.tickets)) return null;
+    return {
+      tickets: data.tickets,
+      zeroBaseSpend: Boolean(data.zeroBaseSpend),
+      resetVersion: Number(data.resetVersion || 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* SUPABASE HELPER WITH TIMEOUT                                               */
 /* -------------------------------------------------------------------------- */
 
 async function upsertTicketInSupabase(
   ticket: DrinkTicket,
   timeoutMs = 5000
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; missingTable?: boolean }> {
   const supabase = createNixSupabaseClient();
   if (!supabase) return { ok: false, error: 'Supabase not configured' };
 
-  const payload = {
+  const basePayload = {
     id: ticket.id,
     venue_id: ticket.venue_id || 'interpol-cebu',
     idempotency_key: ticket.idempotency_key,
@@ -278,21 +377,41 @@ async function upsertTicketInSupabase(
     status: ticket.status,
     notes: ticket.notes ?? null,
     created_at: ticket.created_at,
-    updated_at: new Date().toISOString(),
+    updated_at: ticket.updated_at || new Date().toISOString(),
   };
 
-  const queryPromise = supabase
-    .from('drink_tickets')
-    .upsert(payload, { onConflict: 'idempotency_key' });
+  const extendedPayload = {
+    ...basePayload,
+    ready_at: ticket.ready_at ?? null,
+    delivered_at: ticket.delivered_at ?? null,
+  };
 
-  const timeoutPromise = new Promise<{ error: { message: string } }>((resolve) => {
+  const runUpsert = (payload: Record<string, unknown>) =>
+    supabase.from('drink_tickets').upsert(payload, { onConflict: 'idempotency_key' });
+
+  const timeoutPromise = new Promise<{ error: SupabaseErrorLike }>((resolve) => {
     setTimeout(() => resolve({ error: { message: 'Request timed out' } }), timeoutMs);
   });
 
   try {
-    const result = await Promise.race([queryPromise, timeoutPromise]);
+    const result = await Promise.race([runUpsert(extendedPayload), timeoutPromise]);
     if (result.error) {
-      return { ok: false, error: result.error.message };
+      if (isSupabaseMissingColumnError(result.error)) {
+        const retry = await Promise.race([runUpsert(basePayload), timeoutPromise]);
+        if (!retry.error) {
+          return { ok: true };
+        }
+        return {
+          ok: false,
+          error: retry.error.message,
+          missingTable: isSupabaseMissingTableError(retry.error),
+        };
+      }
+      return {
+        ok: false,
+        error: result.error.message,
+        missingTable: isSupabaseMissingTableError(result.error),
+      };
     }
     return { ok: true };
   } catch (err) {
@@ -350,11 +469,12 @@ export async function submitTicket(
     return cachedTicket;
   }
 
-  // Demo mode online path: transition immediately to 'sent' and broadcast locally
+  // Demo mode online path: transition immediately to 'sent', broadcast locally, and mirror across ports
   if (isNixDemoMode()) {
     const sentTicket: DrinkTicket = { ...baseTicket, status: 'sent' };
     await removeOfflineTicket(sentTicket.idempotency_key);
     upsertLocalTicket(sentTicket, true);
+    void mirrorTicketToLocalBridge(sentTicket);
     return sentTicket;
   }
 
@@ -366,6 +486,11 @@ export async function submitTicket(
     await removeOfflineTicket(attemptTicket.idempotency_key);
     upsertLocalTicket(attemptTicket, true);
     return attemptTicket;
+  }
+
+  if (result.missingTable) {
+    // Table not migrated yet: mirror to local bridge for same-host testing, while keeping queued for Supabase retry
+    void mirrorTicketToLocalBridge(attemptTicket);
   }
 
   const cachedTicket: DrinkTicket = { ...baseTicket, status: 'cached' };
@@ -409,15 +534,18 @@ export async function markFulfilledManually(
   const isOffline =
     Boolean(options.simulateOffline) || (isBrowser() && navigator.onLine === false);
 
-  if (!isNixDemoMode()) {
-    if (isOffline) {
-      // Queue as a manual-override tombstone so reconnect sends 'fulfilled_manual', never 'sent'
-      await enqueueOfflineTicket(updatedTicket);
-    } else {
-      const res = await upsertTicketInSupabase(updatedTicket, 5000);
-      if (!res.ok) {
-        await enqueueOfflineTicket(updatedTicket);
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else if (isOffline) {
+    // Queue as a manual-override tombstone so reconnect sends 'fulfilled_manual', never 'sent'
+    await enqueueOfflineTicket(updatedTicket);
+  } else {
+    const res = await upsertTicketInSupabase(updatedTicket, 5000);
+    if (!res.ok) {
+      if (res.missingTable) {
+        void mirrorTicketToLocalBridge(updatedTicket);
       }
+      await enqueueOfflineTicket(updatedTicket);
     }
   }
 
@@ -425,7 +553,7 @@ export async function markFulfilledManually(
 }
 
 /**
- * Marks a ticket as ready / poured at the bar (`status: 'ready'`, `updated_at: now()`),
+ * Marks a ticket as ready / poured at the bar (`status: 'ready'`, `ready_at: now()`, `updated_at: now()`),
  * triggering the Server Pickup Alert on `apps/staff-pos`.
  */
 export async function markTicketReady(
@@ -453,16 +581,21 @@ export async function markTicketReady(
 
   upsertLocalTicket(updatedTicket, true);
 
-  if (!isNixDemoMode()) {
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else {
     const supabase = createNixSupabaseClient();
     if (supabase) {
       const { error } = await supabase
         .from('drink_tickets')
-        .update({ status: 'ready', updated_at: nowIso })
+        .update({ status: 'ready', ready_at: nowIso, updated_at: nowIso })
         .eq('idempotency_key', idempotencyKey);
 
       if (error) {
-        await upsertTicketInSupabase(updatedTicket, 5000);
+        const res = await upsertTicketInSupabase(updatedTicket, 5000);
+        if (res.missingTable) {
+          void mirrorTicketToLocalBridge(updatedTicket);
+        }
       }
     }
   }
@@ -505,16 +638,26 @@ export async function markTicketDelivered(
 
   upsertLocalTicket(updatedTicket, true);
 
-  if (!isNixDemoMode()) {
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else {
     const supabase = createNixSupabaseClient();
     if (supabase) {
       const { error } = await supabase
         .from('drink_tickets')
-        .update({ status: 'delivered', updated_at: nowIso })
+        .update({
+          status: 'delivered',
+          ready_at: updatedTicket.ready_at,
+          delivered_at: nowIso,
+          updated_at: nowIso,
+        })
         .eq('idempotency_key', idempotencyKey);
 
       if (error) {
-        await upsertTicketInSupabase(updatedTicket, 5000);
+        const res = await upsertTicketInSupabase(updatedTicket, 5000);
+        if (res.missingTable) {
+          void mirrorTicketToLocalBridge(updatedTicket);
+        }
       }
     }
   }
@@ -545,19 +688,26 @@ export async function reopenTicket(
 
   upsertLocalTicket(updatedTicket, true);
 
-  if (!isNixDemoMode()) {
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else {
     const supabase = createNixSupabaseClient();
     if (supabase) {
       const { error } = await supabase
         .from('drink_tickets')
         .update({
           status: 'sent',
+          ready_at: null,
+          delivered_at: null,
           updated_at: nowIso,
         })
         .eq('idempotency_key', idempotencyKey);
 
       if (error) {
-        await upsertTicketInSupabase(updatedTicket, 5000);
+        const res = await upsertTicketInSupabase(updatedTicket, 5000);
+        if (res.missingTable) {
+          void mirrorTicketToLocalBridge(updatedTicket);
+        }
       }
     }
   }
@@ -592,8 +742,13 @@ export async function markFulfilledBar(
 
   upsertLocalTicket(updatedTicket, true);
 
-  if (!isNixDemoMode()) {
-    await upsertTicketInSupabase(updatedTicket, 5000);
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else {
+    const res = await upsertTicketInSupabase(updatedTicket, 5000);
+    if (res.missingTable) {
+      void mirrorTicketToLocalBridge(updatedTicket);
+    }
   }
 
   return updatedTicket;
@@ -644,6 +799,7 @@ export async function flushOfflineQueue(
       if (isNixDemoMode()) {
         await removeOfflineTicket(ticket.idempotency_key);
         upsertLocalTicket(resolvedTicket, true);
+        void mirrorTicketToLocalBridge(resolvedTicket);
         flushed.push(resolvedTicket);
       } else {
         const res = await upsertTicketInSupabase(resolvedTicket, 5000);
@@ -665,6 +821,7 @@ export async function flushOfflineQueue(
     if (isNixDemoMode()) {
       await removeOfflineTicket(ticket.idempotency_key);
       upsertLocalTicket(nextTicket, true);
+      void mirrorTicketToLocalBridge(nextTicket);
       flushed.push(nextTicket);
     } else {
       const res = await upsertTicketInSupabase(nextTicket, 5000);

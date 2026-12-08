@@ -5,8 +5,10 @@ import { createNixSupabaseClient, isNixDemoMode } from './client';
 import {
   clearOfflineQueue,
   DEMO_ZERO_SPEND_KEY,
+  fetchLocalBridgeTickets,
   flushOfflineQueue,
   getPendingOfflineTickets,
+  isSupabaseMissingTableError,
   markFulfilledBar,
   markFulfilledManually,
   markTicketDelivered,
@@ -20,11 +22,14 @@ import {
   TICKETS_LOCAL_EVENT,
   TICKETS_STORAGE_KEY,
   upsertLocalTicket,
+  writeDemoZeroSpendFlag,
   writeLocalTickets,
   type SubmitTicketInput,
   type TicketBroadcastMessage,
 } from './offlineQueue';
 import type { DrinkTicket, DrinkTicketStatus } from './types';
+
+export type SupabaseSyncStatus = 'live_supabase' | 'table_missing' | 'local_demo' | 'offline';
 
 const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
   'ready',
@@ -42,6 +47,11 @@ function sortTicketsOldestFirst(list: DrinkTicket[]): DrinkTicket[] {
   );
 }
 
+function getTicketTimestamp(ticket: DrinkTicket): number {
+  const ts = new Date(ticket.updated_at || ticket.created_at).getTime();
+  return Number.isFinite(ts) ? ts : 0;
+}
+
 function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTicket[] {
   const byKey = new Map<string, DrinkTicket>();
   for (const t of base) byKey.set(t.idempotency_key, t);
@@ -53,6 +63,10 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
       ADVANCED_STATUSES.has(existing.status) &&
       (t.status === 'cached' || t.status === 'pending')
     ) {
+      continue;
+    }
+    // Preserve newer optimistic/remote status updates over older in-flight poll snapshots
+    if (existing && getTicketTimestamp(t) < getTicketTimestamp(existing)) {
       continue;
     }
     const isReopened = t.status === 'sent';
@@ -91,7 +105,7 @@ export interface UseLiveTicketsOptions {
 
 export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
   const venueId = options.venueId || 'interpol-cebu';
-  const pollIntervalMs = options.pollIntervalMs ?? 5000;
+  const pollIntervalMs = options.pollIntervalMs ?? 2000;
   const demoMode = isNixDemoMode();
 
   const [tickets, setTickets] = useState<DrinkTicket[]>([]);
@@ -100,9 +114,13 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
   const [simulateOffline, setSimulateOffline] = useState(false);
   const [demoZeroBaseSpend, setDemoZeroBaseSpend] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [supabaseSyncStatus, setSupabaseSyncStatus] = useState<SupabaseSyncStatus>(() =>
+    demoMode ? 'local_demo' : 'live_supabase'
+  );
 
   const simulateOfflineRef = useRef(simulateOffline);
   simulateOfflineRef.current = simulateOffline;
+  const lastResetVersionRef = useRef<number>(0);
 
   const refreshPendingCount = useCallback(async () => {
     const pending = await getPendingOfflineTickets();
@@ -113,13 +131,17 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     if (simulateOfflineRef.current) return [];
     const flushed = await flushOfflineQueue({ simulateOffline: false });
     if (flushed.length > 0) {
-      setTickets((prev) => mergeTicketLists(prev, flushed));
+      setTickets((prev) => {
+        const merged = mergeTicketLists(prev, flushed);
+        writeLocalTickets(merged, false);
+        return merged;
+      });
     }
     await refreshPendingCount();
     return flushed;
   }, [refreshPendingCount]);
 
-  // 1. Initial load (localStorage + IndexedDB + optional live Supabase)
+  // 1. Initial load (localStorage + IndexedDB + local cross-port bridge or live Supabase)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setIsOnline(navigator.onLine);
@@ -127,37 +149,83 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     let cancelled = false;
 
     const hydrate = async () => {
-      const zeroSpend = readDemoZeroSpendFlag();
-      setDemoZeroBaseSpend(zeroSpend);
-
+      let zeroSpend = readDemoZeroSpendFlag();
       const hasStoredKey = window.localStorage.getItem(TICKETS_STORAGE_KEY) !== null;
       let local = readLocalTickets();
       const queued = await getPendingOfflineTickets();
 
-      if (demoMode && !hasStoredKey && !zeroSpend && options.seedDemoTickets?.length) {
-        local = sortTicketsOldestFirst(options.seedDemoTickets);
-        writeLocalTickets(local, false);
+      if (demoMode) {
+        setSupabaseSyncStatus('local_demo');
+        const bridge = await fetchLocalBridgeTickets(venueId);
+        if (cancelled) return;
+
+        if (bridge) {
+          if (bridge.resetVersion > 0) {
+            lastResetVersionRef.current = bridge.resetVersion;
+          }
+          if (bridge.zeroBaseSpend) {
+            zeroSpend = true;
+            writeDemoZeroSpendFlag(true);
+          }
+          if (bridge.tickets.length > 0) {
+            local = mergeTicketLists(local, bridge.tickets);
+            writeLocalTickets(local, false);
+          } else if (bridge.zeroBaseSpend && bridge.resetVersion > 0) {
+            local = [];
+            writeLocalTickets([], false);
+          }
+        }
+
+        if (!hasStoredKey && !zeroSpend && local.length === 0 && options.seedDemoTickets?.length) {
+          local = sortTicketsOldestFirst(options.seedDemoTickets);
+          writeLocalTickets(local, false);
+        }
+
+        setDemoZeroBaseSpend(zeroSpend);
+        setTickets(mergeTicketLists(local, queued));
+        setPendingOfflineCount(queued.length);
+        setHydrated(true);
+        return;
       }
 
-      if (cancelled) return;
+      setDemoZeroBaseSpend(zeroSpend);
       setTickets(mergeTicketLists(local, queued));
       setPendingOfflineCount(queued.length);
 
-      if (!demoMode) {
-        const supabase = createNixSupabaseClient();
-        if (supabase) {
-          const { data, error } = await supabase
-            .from('drink_tickets')
-            .select('*')
-            .eq('venue_id', venueId)
-            .order('created_at', { ascending: true })
-            .limit(100);
+      const supabase = createNixSupabaseClient();
+      if (!supabase) {
+        setSupabaseSyncStatus('local_demo');
+      } else {
+        const { data, error } = await supabase
+          .from('drink_tickets')
+          .select('*')
+          .eq('venue_id', venueId)
+          .order('created_at', { ascending: true })
+          .limit(100);
 
-          if (!cancelled && !error && data) {
+        if (!cancelled) {
+          if (!error && data) {
+            setSupabaseSyncStatus('live_supabase');
             const remote = data.map((row) =>
               mapSupabaseTicketRow(row as Record<string, unknown>)
             );
-            setTickets((prev) => mergeTicketLists(prev, remote));
+            setTickets((prev) => {
+              const merged = mergeTicketLists(prev, remote);
+              writeLocalTickets(merged, false);
+              return merged;
+            });
+          } else if (error && isSupabaseMissingTableError(error)) {
+            setSupabaseSyncStatus('table_missing');
+            const bridge = await fetchLocalBridgeTickets(venueId);
+            if (!cancelled && bridge && bridge.tickets.length > 0) {
+              setTickets((prev) => {
+                const merged = mergeTicketLists(prev, bridge.tickets);
+                writeLocalTickets(merged, false);
+                return merged;
+              });
+            }
+          } else if (error) {
+            setSupabaseSyncStatus(navigator.onLine ? 'table_missing' : 'offline');
           }
         }
       }
@@ -175,7 +243,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoMode, venueId]);
 
-  // 2. BroadcastChannel + localStorage + CustomEvent sync across browser tabs
+  // 2. BroadcastChannel + localStorage + CustomEvent sync across same-origin browser tabs
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -225,17 +293,86 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     };
   }, [refreshPendingCount]);
 
-  // 3. Live Supabase Realtime subscription (INSERT & UPDATE) + fallback poll
+  // 3. Live Supabase Realtime subscription (INSERT, UPDATE & DELETE) + 2s polling fallback
+  //    (and in Demo Mode, 2s cross-port /api/drink-tickets bridge polling)
   useEffect(() => {
-    if (demoMode) return;
+    const syncFromLocalBridge = async () => {
+      const bridge = await fetchLocalBridgeTickets(venueId);
+      if (!bridge) return;
+
+      if (bridge.resetVersion > lastResetVersionRef.current) {
+        lastResetVersionRef.current = bridge.resetVersion;
+        writeDemoZeroSpendFlag(bridge.zeroBaseSpend);
+        setDemoZeroBaseSpend(bridge.zeroBaseSpend);
+        const nextList = sortTicketsOldestFirst(bridge.tickets);
+        writeLocalTickets(nextList, false);
+        setTickets(nextList);
+        return;
+      }
+
+      if (bridge.zeroBaseSpend) {
+        setDemoZeroBaseSpend(true);
+      }
+
+      if (bridge.tickets.length > 0) {
+        setTickets((prev) => {
+          const merged = mergeTicketLists(prev, bridge.tickets);
+          writeLocalTickets(merged, false);
+          return merged;
+        });
+      }
+    };
+
+    if (demoMode) {
+      setSupabaseSyncStatus('local_demo');
+      const bridgePollId = setInterval(() => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        if (simulateOfflineRef.current) return;
+        void syncFromLocalBridge();
+      }, pollIntervalMs);
+
+      return () => {
+        clearInterval(bridgePollId);
+      };
+    }
+
     const supabase = createNixSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setSupabaseSyncStatus('local_demo');
+      const bridgePollId = setInterval(() => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        if (simulateOfflineRef.current) return;
+        void syncFromLocalBridge();
+      }, pollIntervalMs);
+
+      return () => {
+        clearInterval(bridgePollId);
+      };
+    }
 
     const handleRealtimeRow = (row: Record<string, unknown> | undefined) => {
       if (!row || !row.idempotency_key) return;
+      setSupabaseSyncStatus('live_supabase');
       const mapped = mapSupabaseTicketRow(row);
       upsertLocalTicket(mapped, false);
       setTickets((prev) => mergeTicketLists(prev, [mapped]));
+    };
+
+    const handleRealtimeDelete = (oldRow: Record<string, unknown> | undefined) => {
+      if (!oldRow) return;
+      const oldKey = oldRow.idempotency_key ? String(oldRow.idempotency_key) : null;
+      const oldId = oldRow.id ? String(oldRow.id) : null;
+      if (!oldKey && !oldId) return;
+
+      setTickets((prev) => {
+        const next = prev.filter(
+          (t) =>
+            (oldKey ? t.idempotency_key !== oldKey : true) &&
+            (oldId ? t.id !== oldId : true)
+        );
+        writeLocalTickets(next, false);
+        return next;
+      });
     };
 
     const channel = supabase
@@ -260,9 +397,20 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
         },
         (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'drink_tickets',
+          filter: `venue_id=eq.${venueId}`,
+        },
+        (payload) => handleRealtimeDelete(payload.old as Record<string, unknown> | undefined)
+      )
       .subscribe();
 
-    // Fallback poll ensures dropped club Wi-Fi WebSocket frames still converge quickly
+    // 2-second background fetch fallback guarantees convergence even if Realtime publication
+    // is not yet enabled on `public.drink_tickets` or club Wi-Fi drops WebSocket frames
     const pollId = setInterval(async () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       if (simulateOfflineRef.current) return;
@@ -275,10 +423,18 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
         .limit(100);
 
       if (!error && data) {
+        setSupabaseSyncStatus('live_supabase');
         const remote = data.map((row) =>
           mapSupabaseTicketRow(row as Record<string, unknown>)
         );
-        setTickets((prev) => mergeTicketLists(prev, remote));
+        setTickets((prev) => {
+          const merged = mergeTicketLists(prev, remote);
+          writeLocalTickets(merged, false);
+          return merged;
+        });
+      } else if (error && isSupabaseMissingTableError(error)) {
+        setSupabaseSyncStatus('table_missing');
+        await syncFromLocalBridge();
       }
     }, pollIntervalMs);
 
@@ -413,12 +569,20 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     setDemoZeroBaseSpend(true);
   }, [venueId]);
 
+  const resolvedSyncStatus: SupabaseSyncStatus =
+    !isOnline || simulateOffline
+      ? 'offline'
+      : demoMode
+        ? 'local_demo'
+        : supabaseSyncStatus;
+
   return {
     tickets,
     pendingOfflineCount,
     isOnline: isOnline && !simulateOffline,
     browserOnline: isOnline,
     demoMode,
+    supabaseSyncStatus: resolvedSyncStatus,
     demoZeroBaseSpend,
     hydrated,
     simulateOffline,
