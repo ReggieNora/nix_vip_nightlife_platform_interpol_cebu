@@ -16,13 +16,13 @@ import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 
 const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
 
-const PAGER_ITEM_HEIGHT = 42;
+const PAGER_ITEM_HEIGHT = 54;
 
 const PAGER_WHEEL_FADE_MASK = {
   WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
+    'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
   maskImage:
-    'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
+    'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
   WebkitMaskRepeat: 'no-repeat',
   maskRepeat: 'no-repeat',
   WebkitMaskSize: '100% 100%',
@@ -79,6 +79,9 @@ export function VipPassOverlay({
   const [wheelProgress, setWheelProgress] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const pagerWheelRef = useRef<HTMLDivElement | null>(null);
+  const pagerPointerDownRef = useRef<{ x: number; y: number; scrollTop: number } | null>(null);
+  const pagerDraggedRef = useRef(false);
+  const pagerLastScrollAtRef = useRef(0);
   const lastLiveMsgRef = useRef('');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -123,11 +126,21 @@ export function VipPassOverlay({
   const handlePagerWheelScroll = useCallback(() => {
     const el = pagerWheelRef.current;
     if (!el) return;
+    pagerLastScrollAtRef.current = Date.now();
     const raw = el.scrollTop / PAGER_ITEM_HEIGHT;
     const clamped = Math.max(0, Math.min(PAGER_WHEEL_SLOTS.length - 1, raw));
     setWheelProgress(clamped);
     setWheelIndex(Math.round(clamped));
   }, []);
+
+  const handleCyclePagerOption = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      const nextIndex = (wheelIndex + 1) % PAGER_WHEEL_SLOTS.length;
+      scrollPagerWheelTo(nextIndex, 'smooth');
+    },
+    [scrollPagerWheelTo, wheelIndex]
+  );
 
   const handlePagerWheelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowDown') {
@@ -279,7 +292,7 @@ export function VipPassOverlay({
         kind,
       });
       setNowMs(Date.now());
-      scrollPagerWheelTo(0, 'smooth');
+      scrollPagerWheelTo(0, 'auto');
       onToast(`Sent "${created.label}" to ${created.assigned_host}`, 'success');
     } finally {
       setSendingKind(null);
@@ -647,7 +660,7 @@ export function VipPassOverlay({
           </div>
         </section>
 
-        {/* 2. SILENT TABLE PAGER ("CALL SERVER") — BORDERLESS VERTICAL WHEEL + SINGLE SEND CTA */}
+        {/* 2. SILENT TABLE PAGER ("CALL SERVER") — UNIFIED SCROLLABLE DRUM-ACTION BUTTON */}
         <section
           aria-label="Silent table pager"
           className="shrink-0 rounded-2xl bg-plum/90 border border-purple-500/25 px-3 py-2.5 space-y-2"
@@ -658,7 +671,7 @@ export function VipPassOverlay({
                 Call Server
               </h3>
               <p className="text-[9.5px] text-purple-300/75 truncate leading-tight">
-                Silent table pager • {boothInfo.assignedHost}
+                Tap to send • Flick to change • {boothInfo.assignedHost}
               </p>
             </div>
 
@@ -682,113 +695,136 @@ export function VipPassOverlay({
             ) : null}
           </div>
 
-          {/* Frameless iOS-Style Vertical Scroll-Snap Drum Wheel (Matches staff-pos SELECT ACTIVE ROLE) */}
-          <div
-            role="listbox"
-            aria-label="Select silent table service request"
-            aria-activedescendant={`pager-wheel-slot-${selectedPagerOption.kind}`}
-            tabIndex={0}
-            onKeyDown={handlePagerWheelKeyDown}
-            className="h-[92px] w-full relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 rounded-2xl"
-          >
-            {/* Centered Glowing Purple Rounded Pill Highlight Band (Chevron aligned right) */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[42px] rounded-2xl border border-purple-500/40 bg-[#1a1230]/90 shadow-[0_0_20px_rgba(168,85,247,0.15)] z-10 flex items-center justify-end pr-3.5"
+          {/* Single Unified Scrollable Glowing Purple Primary Action Button */}
+          {Boolean(sendingKind) || cooldownRemainingSec > 0 ? (
+            <button
+              type="button"
+              disabled
+              className="h-[54px] w-full rounded-2xl bg-midnight/85 border border-purple-500/25 text-purple-200/75 font-display font-extrabold text-xs tracking-wide cursor-not-allowed flex items-center justify-center tabular-nums"
             >
-              <svg
-                className="w-3.5 h-3.5 text-purple-300/65 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 9l4-4 4 4M16 15l-4 4-4-4" />
-              </svg>
-            </div>
-
-            {/* Scroll-Snap Drum Track */}
+              {sendingKind
+                ? 'Sending Page...'
+                : `Sent • Cooldown ${cooldownRemainingSec}s`}
+            </button>
+          ) : (
             <div
-              ref={pagerWheelRef}
-              onScroll={handlePagerWheelScroll}
-              className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar relative z-20"
-              style={{
-                ...PAGER_WHEEL_FADE_MASK,
-                perspective: '420px',
-                scrollSnapType: 'y mandatory',
-                WebkitOverflowScrolling: 'touch',
+              role="group"
+              aria-label={`Page ${boothInfo.assignedHost}: ${selectedPagerOption.label}. Scroll vertically or use chevron to change request, tap to send.`}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  void handleSendTablePage(selectedPagerOption.kind);
+                  return;
+                }
+                handlePagerWheelKeyDown(e);
               }}
+              className="h-[54px] w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-500 shadow-[0_0_24px_rgba(168,85,247,0.35)] hover:brightness-110 active:scale-[0.985] relative overflow-hidden transition-all select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
             >
-              {/* Top 25px spacer so 42px Index 0 starts dead-center inside 92px viewport */}
-              <div className="h-[25px] shrink-0" aria-hidden="true" />
+              {/* Subtle Inner Gloss Highlight */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/30 z-10"
+              />
 
-              {PAGER_WHEEL_SLOTS.map((slot, idx) => {
-                const distance = idx - wheelProgress;
-                const clampedDist = Math.max(-2, Math.min(2, distance));
-                const absDist = Math.abs(clampedDist);
-                const rotateX = clampedDist * -24;
-                const scale = 1 - absDist * 0.1;
-                const opacity = Math.max(0.24, 1 - absDist * 0.54);
-                const isCentered = wheelIndex === idx;
+              {/* Embedded Mechanical Scroll-Snap Drum Track */}
+              <div
+                ref={pagerWheelRef}
+                onScroll={handlePagerWheelScroll}
+                onPointerDown={(e) => {
+                  pagerPointerDownRef.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    scrollTop: pagerWheelRef.current?.scrollTop ?? 0,
+                  };
+                  pagerDraggedRef.current = false;
+                }}
+                onPointerMove={(e) => {
+                  const start = pagerPointerDownRef.current;
+                  if (!start) return;
+                  if (Math.abs(e.clientY - start.y) > 6 || Math.abs(e.clientX - start.x) > 6) {
+                    pagerDraggedRef.current = true;
+                  }
+                }}
+                onPointerUp={() => {
+                  pagerPointerDownRef.current = null;
+                }}
+                onPointerCancel={() => {
+                  pagerPointerDownRef.current = null;
+                  pagerDraggedRef.current = false;
+                }}
+                className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar relative z-20"
+                style={{
+                  ...PAGER_WHEEL_FADE_MASK,
+                  perspective: '420px',
+                  scrollSnapType: 'y mandatory',
+                  WebkitOverflowScrolling: 'touch',
+                }}
+              >
+                {PAGER_WHEEL_SLOTS.map((slot, idx) => {
+                  const distance = idx - wheelProgress;
+                  const clampedDist = Math.max(-1.5, Math.min(1.5, distance));
+                  const absDist = Math.abs(clampedDist);
+                  const rotateX = clampedDist * -26;
+                  const scale = 1 - absDist * 0.1;
+                  const opacity = Math.max(0.28, 1 - absDist * 0.65);
 
-                return (
-                  <button
-                    key={slot.kind}
-                    id={`pager-wheel-slot-${slot.kind}`}
-                    type="button"
-                    role="option"
-                    aria-selected={isCentered}
-                    onClick={() => scrollPagerWheelTo(idx)}
-                    className="h-[42px] w-full shrink-0 snap-center flex items-center justify-center px-8 cursor-pointer select-none focus:outline-none"
-                    style={{
-                      transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
-                      opacity,
-                      filter: absDist > 0.35 ? 'blur(0.5px)' : 'none',
-                      transformOrigin: 'center center',
-                      willChange: 'transform, opacity',
-                    }}
-                  >
-                    <span className="text-[12.5px] font-display font-bold tracking-wide truncate">
-                      <span className={isCentered ? 'text-white' : 'text-purple-200/80'}>
-                        {slot.label}
-                      </span>
-                      <span
-                        className={
-                          isCentered
-                            ? 'text-purple-200/80 font-semibold'
-                            : 'text-purple-300/55 font-medium'
+                  return (
+                    <button
+                      key={slot.kind}
+                      type="button"
+                      onClick={() => {
+                        const startScroll = pagerPointerDownRef.current?.scrollTop;
+                        const currentScroll = pagerWheelRef.current?.scrollTop ?? 0;
+                        const movedScroll =
+                          startScroll !== undefined && Math.abs(currentScroll - startScroll) > 4;
+                        if (
+                          pagerDraggedRef.current ||
+                          movedScroll ||
+                          Date.now() - pagerLastScrollAtRef.current < 180
+                        ) {
+                          pagerDraggedRef.current = false;
+                          return;
                         }
-                      >
-                        {' '}
-                        • {slot.shortHint}
+                        void handleSendTablePage(slot.kind);
+                      }}
+                      className="h-[54px] w-full shrink-0 snap-center flex items-center justify-center pl-4 pr-11 cursor-pointer focus:outline-none"
+                      style={{
+                        transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
+                        opacity,
+                        transformOrigin: 'center center',
+                        willChange: 'transform, opacity',
+                      }}
+                    >
+                      <span className="font-display font-extrabold text-[13px] tracking-wide text-white truncate drop-shadow-[0_1px_2px_rgba(7,4,15,0.35)]">
+                        Page {boothInfo.assignedHost} • {slot.label}
                       </span>
-                    </span>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
 
-              {/* Bottom 25px spacer so last 42px slot centers cleanly */}
-              <div className="h-[25px] shrink-0" aria-hidden="true" />
+              {/* Right-Edge Double-Chevron Indicator & Click-to-Cycle Control */}
+              <button
+                type="button"
+                aria-label="Cycle pager request option"
+                title="Scroll or tap to switch request"
+                onClick={handleCyclePagerOption}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-xl flex items-center justify-center text-white/85 hover:text-white hover:bg-white/15 active:scale-95 transition-all"
+              >
+                <svg
+                  className="w-4 h-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 9l4-4 4 4M16 15l-4 4-4-4" />
+                </svg>
+              </button>
             </div>
-          </div>
-
-          {/* Single Full-Width Primary Page Action Button (Immediately Active on Need Server) */}
-          <button
-            type="button"
-            disabled={Boolean(sendingKind) || cooldownRemainingSec > 0}
-            onClick={() => void handleSendTablePage(selectedPagerOption.kind)}
-            className={`w-full py-2.5 px-3 rounded-xl font-display font-extrabold text-xs tracking-wide transition-all tabular-nums ${
-              cooldownRemainingSec > 0
-                ? 'bg-midnight/85 border border-purple-500/25 text-purple-200/70 cursor-not-allowed'
-                : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] text-white violet-glow-btn'
-            }`}
-          >
-            {sendingKind
-              ? 'Sending Page...'
-              : cooldownRemainingSec > 0
-                ? `Sent • Cooldown ${cooldownRemainingSec}s`
-                : `Page ${boothInfo.assignedHost} • ${selectedPagerOption.label}`}
-          </button>
+          )}
         </section>
 
         {/* 3. COMPACT BOTTOM PANEL WITH VIEW SWITCHER (LIVE TAB | SHOW ENTRY QR) */}
