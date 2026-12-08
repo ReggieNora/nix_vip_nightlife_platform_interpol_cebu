@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BoothZone } from './types';
 
-export type TablePageKind = 'need_server' | 'ice_mixers' | 'bill_out';
+export type TablePageKind = 'need_server' | 'ice_mixers' | 'order_bottle' | 'bill_out';
 export type TablePageStatus = 'pending' | 'acknowledged';
 
 export interface TablePageRequest {
@@ -45,9 +45,10 @@ export const TABLE_PAGE_OPTIONS: readonly {
   label: string;
   shortHint: string;
 }[] = [
-  { kind: 'need_server', label: 'Need Server', shortHint: 'Table service' },
-  { kind: 'ice_mixers', label: 'Ice & Mixers', shortHint: 'Refill bucket' },
-  { kind: 'bill_out', label: 'Bill Out', shortHint: 'Settle check' },
+  { kind: 'need_server', label: 'Need Server', shortHint: 'Table Service' },
+  { kind: 'ice_mixers', label: 'Ice & Mixers', shortHint: 'Refill Bucket' },
+  { kind: 'order_bottle', label: 'Order Bottle', shortHint: 'Menu / Round' },
+  { kind: 'bill_out', label: 'Bill Out', shortHint: 'Settle Check' },
 ] as const;
 
 export const TABLE_PAGES_STORAGE_KEY = 'nix_interpol_table_pages_v1';

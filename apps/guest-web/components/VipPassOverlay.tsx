@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   getBoothPilotInfo,
@@ -12,6 +12,33 @@ import {
 } from '@nix/database';
 import { formatPHP } from '@/lib/mock-data';
 import type { BoothZone, ConfirmedBooking } from '@/lib/types';
+
+type PagerWheelSlot =
+  | { kind: 'placeholder'; id: 'unselected'; label: string }
+  | { kind: TablePageKind; id: TablePageKind; label: string; shortHint: string };
+
+const PAGER_WHEEL_SLOTS: readonly PagerWheelSlot[] = [
+  { kind: 'placeholder', id: 'unselected', label: '— Roll to Select Request —' },
+  ...TABLE_PAGE_OPTIONS.map((opt) => ({
+    kind: opt.kind,
+    id: opt.kind,
+    label: opt.label,
+    shortHint: opt.shortHint,
+  })),
+] as const;
+
+const PAGER_ITEM_HEIGHT = 36;
+
+const PAGER_WHEEL_FADE_MASK = {
+  WebkitMaskImage:
+    'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
+  maskImage:
+    'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
+  WebkitMaskRepeat: 'no-repeat',
+  maskRepeat: 'no-repeat',
+  WebkitMaskSize: '100% 100%',
+  maskSize: '100% 100%',
+} as const;
 
 interface VipPassOverlayProps {
   open: boolean;
@@ -59,7 +86,10 @@ export function VipPassOverlay({
   const [liveMessage, setLiveMessage] = useState('');
   const [showEntryQrModal, setShowEntryQrModal] = useState(false);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
+  const [wheelIndex, setWheelIndex] = useState<number>(0);
+  const [wheelProgress, setWheelProgress] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const pagerWheelRef = useRef<HTMLDivElement | null>(null);
   const lastLiveMsgRef = useRef('');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -77,12 +107,54 @@ export function VipPassOverlay({
     enabled: open && Boolean(booking) && isCheckedIn,
   });
 
-  // Reset modal overlay cleanly whenever pass closes or stage changes
+  // Reset modal overlay & pager wheel cleanly whenever pass closes or stage changes
   useEffect(() => {
-    if (!open) {
+    if (!open || !isCheckedIn) {
       setShowEntryQrModal(false);
+      setWheelIndex(0);
+      setWheelProgress(0);
+      if (pagerWheelRef.current) {
+        pagerWheelRef.current.scrollTop = 0;
+      }
     }
-  }, [open]);
+  }, [open, isCheckedIn]);
+
+  const scrollPagerWheelTo = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
+    const clamped = Math.max(0, Math.min(PAGER_WHEEL_SLOTS.length - 1, index));
+    const el = pagerWheelRef.current;
+    if (el) {
+      el.scrollTo({ top: clamped * PAGER_ITEM_HEIGHT, behavior });
+    }
+    setWheelIndex(clamped);
+    if (behavior === 'auto') {
+      setWheelProgress(clamped);
+    }
+  }, []);
+
+  const handlePagerWheelScroll = useCallback(() => {
+    const el = pagerWheelRef.current;
+    if (!el) return;
+    const raw = el.scrollTop / PAGER_ITEM_HEIGHT;
+    const clamped = Math.max(0, Math.min(PAGER_WHEEL_SLOTS.length - 1, raw));
+    setWheelProgress(clamped);
+    setWheelIndex(Math.round(clamped));
+  }, []);
+
+  const handlePagerWheelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      scrollPagerWheelTo(wheelIndex + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      scrollPagerWheelTo(wheelIndex - 1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      scrollPagerWheelTo(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      scrollPagerWheelTo(PAGER_WHEEL_SLOTS.length - 1);
+    }
+  };
 
   // Close Entry QR modal on Escape
   useEffect(() => {
@@ -201,6 +273,10 @@ export function VipPassOverlay({
   );
   const remainingBalanceDue = Math.max(0, checkTotalBeforeDeposit - booking.deposit);
 
+  const activePagerSlot = PAGER_WHEEL_SLOTS[wheelIndex] ?? PAGER_WHEEL_SLOTS[0];
+  const selectedPagerOption =
+    activePagerSlot.kind === 'placeholder' ? null : activePagerSlot;
+
   const handleSendTablePage = async (kind: TablePageKind) => {
     if (sendingKind || cooldownRemainingSec > 0) return;
     setSendingKind(kind);
@@ -213,6 +289,7 @@ export function VipPassOverlay({
         kind,
       });
       setNowMs(Date.now());
+      scrollPagerWheelTo(0, 'smooth');
       onToast(`Sent "${created.label}" to ${created.assigned_host}`, 'success');
     } finally {
       setSendingKind(null);
@@ -548,73 +625,154 @@ export function VipPassOverlay({
           </div>
         </section>
 
-        {/* 2. SILENT TABLE PAGER ("CALL SERVER") — MIDDLE THUMB ZONE */}
+        {/* 2. SILENT TABLE PAGER ("CALL SERVER") — BORDERLESS VERTICAL WHEEL + SINGLE SEND CTA */}
         <section
           aria-label="Silent table pager"
-          className="shrink-0 rounded-2xl bg-plum/90 border border-purple-500/25 p-3 space-y-2"
+          className="shrink-0 rounded-2xl bg-plum/90 border border-purple-500/25 px-3 py-2.5 space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-display font-extrabold text-white tracking-wide">
-              Call Server
-            </h3>
+            <div className="min-w-0">
+              <h3 className="text-xs font-display font-extrabold text-white tracking-wide leading-tight">
+                Call Server
+              </h3>
+              <p className="text-[9.5px] text-purple-300/75 truncate leading-tight">
+                Silent table pager • {boothInfo.assignedHost}
+              </p>
+            </div>
 
             {latestBoothPage?.status === 'pending' ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-extrabold text-amber-200">
+              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9.5px] font-extrabold text-amber-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
                 <span>Sent to {latestBoothPage.assigned_host} • Waiting...</span>
               </span>
             ) : latestBoothPage?.status === 'acknowledged' ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-200">
+              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[9.5px] font-extrabold text-emerald-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                 <span>
                   {latestBoothPage.acknowledged_by || latestBoothPage.assigned_host} is on the way
                 </span>
               </span>
-            ) : (
-              <span className="text-[10px] text-purple-300/70">Silent table pager</span>
-            )}
+            ) : null}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {TABLE_PAGE_OPTIONS.map((option) => {
-              const isLatestKind = latestBoothPage?.kind === option.kind;
-              const isCooldownActive = cooldownRemainingSec > 0;
-              const isSending = sendingKind === option.kind;
+          {/* Frameless iOS-Style Vertical Scroll-Snap Wheel Selector */}
+          <div
+            role="listbox"
+            aria-label="Select silent table service request"
+            aria-activedescendant={`pager-wheel-slot-${activePagerSlot.id}`}
+            tabIndex={0}
+            onKeyDown={handlePagerWheelKeyDown}
+            className="h-[96px] w-full relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 rounded-xl"
+          >
+            {/* Centered Selection Highlight Band */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 h-[36px] rounded-xl border-y transition-all duration-200 z-10 flex items-center justify-end pr-2.5 ${
+                selectedPagerOption
+                  ? 'border-purple-400/55 bg-purple-500/15 shadow-[0_0_16px_rgba(168,85,247,0.2)]'
+                  : 'border-purple-500/40 bg-purple-500/10'
+              }`}
+            >
+              <svg
+                className={`w-3 h-3 transition-opacity duration-200 ${
+                  selectedPagerOption ? 'text-purple-200/45' : 'text-purple-300/65'
+                }`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8 9l4-4 4 4M16 15l-4 4-4-4" />
+              </svg>
+            </div>
 
-              return (
-                <button
-                  key={option.kind}
-                  type="button"
-                  disabled={Boolean(sendingKind) || isCooldownActive}
-                  onClick={() => void handleSendTablePage(option.kind)}
-                  className={`py-2.5 px-1.5 rounded-xl border text-center transition-all active:scale-[0.97] disabled:cursor-not-allowed ${
-                    isLatestKind && latestBoothPage?.status === 'pending'
-                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-100 shadow-[0_0_14px_rgba(245,158,11,0.2)]'
-                      : isLatestKind && latestBoothPage?.status === 'acknowledged' && isCooldownActive
-                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
-                        : isCooldownActive
-                          ? 'bg-midnight/60 border-purple-500/15 text-purple-300/45 opacity-60'
-                          : 'bg-midnight/90 hover:bg-velvet/80 border-purple-500/30 hover:border-purple-400/65 text-white'
-                  }`}
-                >
-                  <span className="block font-display font-bold text-[11px] leading-tight">
-                    {isSending ? 'Sending...' : option.label}
-                  </span>
-                  <span className="block text-[9px] text-purple-300/65 mt-0.5 leading-none">
-                    {option.shortHint}
-                  </span>
-                </button>
-              );
-            })}
+            {/* Scroll-Snap Drum Track */}
+            <div
+              ref={pagerWheelRef}
+              onScroll={handlePagerWheelScroll}
+              className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar relative z-20"
+              style={{
+                ...PAGER_WHEEL_FADE_MASK,
+                perspective: '420px',
+                scrollSnapType: 'y mandatory',
+                WebkitOverflowScrolling: 'touch',
+              }}
+            >
+              {/* Top 30px spacer so 36px Slot 0 starts dead-center inside 96px viewport */}
+              <div className="h-[30px] shrink-0" aria-hidden="true" />
+
+              {PAGER_WHEEL_SLOTS.map((slot, idx) => {
+                const distance = idx - wheelProgress;
+                const clampedDist = Math.max(-2, Math.min(2, distance));
+                const rotateX = clampedDist * -24;
+                const scale = 1 - Math.abs(clampedDist) * 0.1;
+                const opacity = Math.max(0.26, 1 - Math.abs(clampedDist) * 0.44);
+                const isCentered = wheelIndex === idx;
+
+                return (
+                  <button
+                    key={slot.id}
+                    id={`pager-wheel-slot-${slot.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isCentered}
+                    onClick={() => scrollPagerWheelTo(idx)}
+                    className="h-[36px] w-full shrink-0 snap-center flex items-center justify-center px-5 cursor-pointer select-none focus:outline-none"
+                    style={{
+                      transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
+                      opacity,
+                      transformOrigin: 'center center',
+                      willChange: 'transform, opacity',
+                    }}
+                  >
+                    {slot.kind === 'placeholder' ? (
+                      <span className="text-[11.5px] font-medium italic tracking-wide text-purple-300/75 truncate">
+                        {slot.label}
+                      </span>
+                    ) : (
+                      <span className="text-[12px] font-display font-bold tracking-wide truncate">
+                        <span className={isCentered ? 'text-white' : 'text-purple-200/85'}>
+                          {slot.label}
+                        </span>
+                        <span className="text-purple-300/65 font-semibold">
+                          {' '}
+                          • {slot.shortHint}
+                        </span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Bottom 30px spacer so last 36px slot centers cleanly */}
+              <div className="h-[30px] shrink-0" aria-hidden="true" />
+            </div>
           </div>
 
-          {cooldownRemainingSec > 0 && (
-            <p className="text-[9.5px] text-purple-300/70 text-center tabular-nums leading-none pt-0.5">
-              {latestBoothPage?.status === 'acknowledged'
-                ? `Next page available in ${cooldownRemainingSec}s`
-                : `${latestBoothPage?.label} sent • Cooldown ${cooldownRemainingSec}s`}
-            </p>
-          )}
+          {/* Single Full-Width Primary Page Action Button */}
+          <button
+            type="button"
+            disabled={Boolean(sendingKind) || cooldownRemainingSec > 0 || !selectedPagerOption}
+            onClick={() => {
+              if (!selectedPagerOption) return;
+              void handleSendTablePage(selectedPagerOption.kind);
+            }}
+            className={`w-full py-2.5 px-3 rounded-xl font-display font-extrabold text-xs tracking-wide transition-all tabular-nums ${
+              cooldownRemainingSec > 0
+                ? 'bg-midnight/85 border border-purple-500/25 text-purple-200/70 cursor-not-allowed'
+                : !selectedPagerOption
+                  ? 'bg-midnight/70 border border-purple-500/20 text-purple-300/45 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] text-white violet-glow-btn'
+            }`}
+          >
+            {sendingKind
+              ? 'Sending Page...'
+              : cooldownRemainingSec > 0
+                ? `Sent • Cooldown ${cooldownRemainingSec}s`
+                : !selectedPagerOption
+                  ? 'Select a Request Above'
+                  : `Page ${boothInfo.assignedHost} • ${selectedPagerOption.label}`}
+          </button>
         </section>
 
         {/* 3. COMPACT BOTTOM PANEL WITH VIEW SWITCHER (LIVE TAB | SHOW ENTRY QR) */}
