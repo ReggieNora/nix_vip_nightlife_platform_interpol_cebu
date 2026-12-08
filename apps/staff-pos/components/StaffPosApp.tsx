@@ -407,6 +407,7 @@ export function StaffPosApp() {
     pendingOfflineCount,
     isOnline,
     demoMode,
+    supabaseSyncStatus,
     demoZeroBaseSpend,
     hydrated,
     simulateOffline,
@@ -417,7 +418,10 @@ export function StaffPosApp() {
     markDelivered,
     flushQueue,
     resetDemoSession,
-  } = useLiveTickets({ venueId: INTERPOL_CEBU_BRAND.venueId });
+  } = useLiveTickets({
+    venueId: INTERPOL_CEBU_BRAND.venueId,
+    pollIntervalMs: 2500,
+  });
 
   const showToast = useCallback(
     (text: string, tone: 'info' | 'success' | 'warn' = 'info') => {
@@ -465,7 +469,7 @@ export function StaffPosApp() {
     }
   }, [staffName, visiblePendingTablePages]);
 
-  // Sync approved comps & discounts to the pilot endpoint so guest-web Live Tab Summary stays live
+  // Sync approved comps & discounts to Supabase + pilot endpoint so guest-web Live Tab Summary stays live
   useEffect(() => {
     const approved = compRequests
       .filter((r) => r.status === 'approved')
@@ -477,7 +481,9 @@ export function StaffPosApp() {
         discountAmountPhp: r.discountAmountPhp,
         resolvedAt: r.resolvedAt,
       }));
-    void syncPilotApprovedComps(INTERPOL_CEBU_BRAND.venueId, approved);
+    if (approved.length > 0) {
+      void syncPilotApprovedComps(INTERPOL_CEBU_BRAND.venueId, approved);
+    }
   }, [compRequests]);
 
   const handleAcknowledgeTablePage = async (page: TablePageRequest) => {
@@ -1373,11 +1379,15 @@ export function StaffPosApp() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
                     )}
                   </svg>
-                  {/* Subtle Online / Offline Status Dot */}
+                  {/* Subtle Live Sync Status Dot */}
                   <span
                     aria-hidden="true"
                     className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-plum ${
-                      isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                      supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
+                        ? 'bg-emerald-400'
+                        : supabaseSyncStatus === 'table_missing'
+                          ? 'bg-rose-400 animate-pulse'
+                          : 'bg-amber-400 animate-pulse'
                     }`}
                   />
                 </button>
@@ -1446,15 +1456,26 @@ export function StaffPosApp() {
                         <div className="flex items-center gap-2 min-w-0">
                           <span
                             className={`w-2 h-2 shrink-0 rounded-full ${
-                              isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                              supabaseSyncStatus === 'live_supabase' ||
+                              supabaseSyncStatus === 'local_demo'
+                                ? 'bg-emerald-400'
+                                : supabaseSyncStatus === 'table_missing'
+                                  ? 'bg-rose-400 animate-pulse'
+                                  : 'bg-amber-400 animate-pulse'
                             }`}
                           />
                           <span className="text-xs font-bold text-white truncate">
-                            {isOnline
-                              ? pendingOfflineCount > 0
-                                ? `Online • Queued (${pendingOfflineCount})`
-                                : 'Online • Synced'
-                              : `Offline • Cached (${pendingOfflineCount})`}
+                            {supabaseSyncStatus === 'offline'
+                              ? `Offline • Cached (${pendingOfflineCount})`
+                              : supabaseSyncStatus === 'table_missing'
+                                ? 'Local Only • Table Missing'
+                                : supabaseSyncStatus === 'live_supabase'
+                                  ? pendingOfflineCount > 0
+                                    ? `LIVE • Queued (${pendingOfflineCount})`
+                                    : 'LIVE • Supabase'
+                                  : pendingOfflineCount > 0
+                                    ? `Local • Queued (${pendingOfflineCount})`
+                                    : 'LOCAL BRIDGE • Synced'}
                           </span>
                         </div>
                         <button

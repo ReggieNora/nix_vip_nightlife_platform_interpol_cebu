@@ -78,10 +78,28 @@ create index if not exists idx_table_pages_table_code
   on public.table_pages (venue_id, table_code, created_at desc);
 
 -- -----------------------------------------------------------------------------
+-- 2B. TABLE COMPS (Staff/Owner Approved Comps & Discounts -> Guest Live Tab)
+-- -----------------------------------------------------------------------------
+create table if not exists public.table_comps (
+  id text primary key,
+  venue_id text not null default 'interpol-cebu',
+  table_code text not null,
+  offer_summary text not null,
+  reason text not null default 'VIP Comp',
+  discount_amount_php numeric(12, 2) not null default 0,
+  resolved_at timestamptz default now(),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_table_comps_venue_table
+  on public.table_comps (venue_id, table_code, created_at desc);
+
+-- -----------------------------------------------------------------------------
 -- 3. OPEN PILOT RLS POLICIES (anon + authenticated read / insert / update / delete)
 -- -----------------------------------------------------------------------------
 alter table public.drink_tickets enable row level security;
 alter table public.table_pages enable row level security;
+alter table public.table_comps enable row level security;
 
 drop policy if exists "Pilot anon read drink_tickets" on public.drink_tickets;
 create policy "Pilot anon read drink_tickets"
@@ -133,11 +151,37 @@ create policy "Pilot anon delete table_pages"
   to anon, authenticated
   using (true);
 
+drop policy if exists "Pilot anon read table_comps" on public.table_comps;
+create policy "Pilot anon read table_comps"
+  on public.table_comps for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Pilot anon insert table_comps" on public.table_comps;
+create policy "Pilot anon insert table_comps"
+  on public.table_comps for insert
+  to anon, authenticated
+  with check (true);
+
+drop policy if exists "Pilot anon update table_comps" on public.table_comps;
+create policy "Pilot anon update table_comps"
+  on public.table_comps for update
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Pilot anon delete table_comps" on public.table_comps;
+create policy "Pilot anon delete table_comps"
+  on public.table_comps for delete
+  to anon, authenticated
+  using (true);
+
 -- -----------------------------------------------------------------------------
 -- 4. ENABLE SUPABASE REALTIME PUBLICATION (Full row payloads on UPDATE/DELETE)
 -- -----------------------------------------------------------------------------
 alter table public.drink_tickets replica identity full;
 alter table public.table_pages replica identity full;
+alter table public.table_comps replica identity full;
 
 do $$
 begin
@@ -159,5 +203,15 @@ begin
       and tablename = 'table_pages'
   ) then
     alter publication supabase_realtime add table public.table_pages;
+  end if;
+
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'table_comps'
+  ) then
+    alter publication supabase_realtime add table public.table_comps;
   end if;
 end $$;

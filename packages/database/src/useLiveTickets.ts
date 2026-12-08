@@ -80,6 +80,14 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
   return sortTicketsOldestFirst(Array.from(byKey.values()));
 }
 
+function reconcileWithRemoteTickets(prev: DrinkTicket[], remote: DrinkTicket[]): DrinkTicket[] {
+  const remoteKeys = new Set(remote.map((t) => t.idempotency_key));
+  const retainedLocal = prev.filter(
+    (t) => t.status === 'cached' || t.status === 'pending' || remoteKeys.has(t.idempotency_key)
+  );
+  return mergeTicketLists(retainedLocal, remote);
+}
+
 function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
   return {
     id: String(row.id),
@@ -92,7 +100,11 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
     ready_at: row.ready_at ? String(row.ready_at) : null,
     delivered_at: row.delivered_at ? String(row.delivered_at) : null,
     venue_id: row.venue_id ? String(row.venue_id) : 'interpol-cebu',
-    staff_name: row.staff_name ? String(row.staff_name) : 'VIP Server',
+    staff_name: row.staff_name
+      ? String(row.staff_name)
+      : row.server_name
+        ? String(row.server_name)
+        : 'VIP Server',
     notes: row.notes ? String(row.notes) : undefined,
   };
 }
@@ -210,7 +222,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
               mapSupabaseTicketRow(row as Record<string, unknown>)
             );
             setTickets((prev) => {
-              const merged = mergeTicketLists(prev, remote);
+              const merged = reconcileWithRemoteTickets(prev, remote);
               writeLocalTickets(merged, false);
               return merged;
             });
@@ -428,7 +440,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           mapSupabaseTicketRow(row as Record<string, unknown>)
         );
         setTickets((prev) => {
-          const merged = mergeTicketLists(prev, remote);
+          const merged = reconcileWithRemoteTickets(prev, remote);
           writeLocalTickets(merged, false);
           return merged;
         });

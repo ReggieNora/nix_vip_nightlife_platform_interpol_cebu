@@ -1,7 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createNixSupabaseClient, isNixDemoMode } from './client';
+import { isSupabaseMissingTableError } from './offlineQueue';
 import type { BoothZone } from './types';
+import type { SupabaseSyncStatus } from './useLiveTickets';
 
 export type TablePageKind = 'need_server' | 'ice_mixers' | 'order_bottle' | 'bill_out';
 export type TablePageStatus = 'pending' | 'acknowledged';
@@ -56,12 +59,31 @@ export const TABLE_PAGES_COMPS_STORAGE_KEY = 'nix_interpol_pilot_approved_comps_
 export const TABLE_PAGES_CHANNEL_NAME = 'nix_interpol_table_pages_sync_v1';
 export const TABLE_PAGES_LOCAL_EVENT = 'nix:table_pages:updated';
 
+/**
+ * Normalizes booth / table identifiers across apps (`"Booth V4"`, `"VIP Couch V4"`, `"v4"` -> `"V4"`).
+ */
+export function normalizeBoothCode(value: string | null | undefined): string {
+  const raw = String(value || '')
+    .trim()
+    .toUpperCase();
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(/^VIP\s+COUCH\s+/, '')
+    .replace(/^DJ\s+BOOTH\s+/, '')
+    .replace(/^HIGH-?TOP\s+/, '')
+    .replace(/^BOOTH\s+/, '')
+    .replace(/^TABLE\s+/, '')
+    .trim();
+  const codeMatch = cleaned.match(/\b(DJ\d+|V\d+|H\d+|B\d+)\b/);
+  return codeMatch ? codeMatch[1] : cleaned;
+}
+
 export function getBoothPilotInfo(
   tableCode: string,
   tableName?: string,
   zone?: BoothZone
 ): BoothPilotInfo {
-  const code = (tableCode || 'V4').trim().toUpperCase();
+  const code = normalizeBoothCode(tableCode) || 'V4';
   const inferredZone: BoothZone =
     zone ??
     (code.startsWith('DJ')
@@ -116,6 +138,48 @@ export function canStaffSeeTablePage(
   return lower.startsWith(host) || lower.includes(host);
 }
 
+function mapSupabaseTablePageRow(row: Record<string, unknown>): TablePageRequest {
+  const tableCode = normalizeBoothCode(
+    String(row.table_code ?? row.booth_id ?? 'V4')
+  ) || 'V4';
+  const rawKind = String(row.kind ?? row.request_type ?? 'need_server') as TablePageKind;
+  const kind: TablePageKind = TABLE_PAGE_OPTIONS.some((o) => o.kind === rawKind)
+    ? rawKind
+    : 'need_server';
+  const defaultOption =
+    TABLE_PAGE_OPTIONS.find((o) => o.kind === kind) ?? TABLE_PAGE_OPTIONS[0];
+
+  return {
+    id: String(row.id),
+    venue_id: String(row.venue_id || 'interpol-cebu'),
+    table_code: tableCode,
+    table_label: String(row.table_label ?? row.booth_label ?? `Booth ${tableCode}`),
+    guest_name: String(row.guest_name || 'VIP Guest'),
+    kind,
+    label: String(row.label || defaultOption.label),
+    assigned_host: String(row.assigned_host ?? row.staff_name ?? 'Marco'),
+    status: row.status === 'acknowledged' ? 'acknowledged' : 'pending',
+    created_at: String(row.created_at || new Date().toISOString()),
+    acknowledged_at: row.acknowledged_at ? String(row.acknowledged_at) : null,
+    acknowledged_by: row.acknowledged_by ? String(row.acknowledged_by) : null,
+  };
+}
+
+function mapSupabaseCompRow(row: Record<string, unknown>): SharedApprovedComp {
+  return {
+    id: String(row.id),
+    tableCode: normalizeBoothCode(String(row.table_code ?? row.tableCode ?? 'V4')) || 'V4',
+    offerSummary: String(row.offer_summary ?? row.offerSummary ?? 'Approved Comp'),
+    reason: String(row.reason ?? 'VIP Comp'),
+    discountAmountPhp: Number(row.discount_amount_php ?? row.discountAmountPhp ?? 0) || 0,
+    resolvedAt: row.resolved_at
+      ? String(row.resolved_at)
+      : row.resolvedAt
+        ? String(row.resolvedAt)
+        : null,
+  };
+}
+
 function sortPagesNewestFirst(list: TablePageRequest[]): TablePageRequest[] {
   return [...list].sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -137,6 +201,15 @@ function mergePages(base: TablePageRequest[], incoming: TablePageRequest[]): Tab
     });
   }
   return sortPagesNewestFirst(Array.from(byId.values()));
+}
+
+function reconcilePagesWithRemote(
+  prev: TablePageRequest[],
+  remote: TablePageRequest[]
+): TablePageRequest[] {
+  const remoteIds = new Set(remote.map((p) => p.id));
+  const retained = prev.filter((p) => remoteIds.has(p.id));
+  return mergePages(retained, remote);
 }
 
 export function readLocalTablePages(): TablePageRequest[] {
@@ -200,6 +273,23 @@ export function writeLocalApprovedComps(comps: SharedApprovedComp[]) {
 export async function clearTablePagesPilotState(venueId = 'interpol-cebu'): Promise<void> {
   writeLocalTablePages([]);
   writeLocalApprovedComps([]);
+
+  if (!isNixDemoMode()) {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('table_pages').delete().eq('venue_id', venueId);
+      } catch {
+        // Ignore if table not provisioned
+      }
+      try {
+        await supabase.from('table_comps').delete().eq('venue_id', venueId);
+      } catch {
+        // Ignore if table not provisioned
+      }
+    }
+  }
+
   try {
     await fetch(`/api/table-pages?venueId=${encodeURIComponent(venueId)}`, {
       method: 'DELETE',
@@ -214,6 +304,27 @@ export async function syncPilotApprovedComps(
   comps: SharedApprovedComp[]
 ): Promise<void> {
   writeLocalApprovedComps(comps);
+
+  if (!isNixDemoMode()) {
+    const supabase = createNixSupabaseClient();
+    if (supabase && comps.length > 0) {
+      try {
+        const rows = comps.map((c) => ({
+          id: c.id,
+          venue_id: venueId,
+          table_code: normalizeBoothCode(c.tableCode) || 'V4',
+          offer_summary: c.offerSummary,
+          reason: c.reason,
+          discount_amount_php: c.discountAmountPhp,
+          resolved_at: c.resolvedAt || new Date().toISOString(),
+        }));
+        await supabase.from('table_comps').upsert(rows, { onConflict: 'id' });
+      } catch {
+        // Table not yet provisioned — fall back cleanly
+      }
+    }
+  }
+
   try {
     await fetch('/api/table-pages', {
       method: 'PUT',
@@ -243,11 +354,17 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
   const venueId = options.venueId || 'interpol-cebu';
   const pollIntervalMs = options.pollIntervalMs ?? 2500;
   const enabled = options.enabled ?? true;
+  const demoMode = isNixDemoMode();
 
   const [pages, setPages] = useState<TablePageRequest[]>([]);
   const [approvedComps, setApprovedComps] = useState<SharedApprovedComp[]>([]);
+  const [isOnline, setIsOnline] = useState(true);
+  const [syncStatus, setSyncStatus] = useState<SupabaseSyncStatus>(() =>
+    demoMode ? 'local_demo' : 'live_supabase'
+  );
+  const lastRemoteLiveRef = useRef(false);
 
-  const fetchFromServer = useCallback(async () => {
+  const fetchFromFallbackApi = useCallback(async () => {
     try {
       const res = await fetch(`/api/table-pages?venueId=${encodeURIComponent(venueId)}`, {
         cache: 'no-store',
@@ -255,15 +372,20 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       if (!res.ok) return;
       const data = (await res.json()) as {
         ok?: boolean;
-        clearedAt?: number;
+        live?: boolean;
         pages?: TablePageRequest[];
         approvedComps?: SharedApprovedComp[];
       };
 
       if (Array.isArray(data.pages)) {
         setPages((prev) => {
-          // If server was explicitly reset to empty, trust empty list when server reports 0
-          const next = data.pages!.length === 0 ? [] : mergePages(prev, data.pages!);
+          // Only overwrite with an empty array if the backend is authoritative (live or local demo)
+          const next =
+            data.pages!.length === 0
+              ? data.live || demoMode
+                ? []
+                : prev
+              : mergePages(prev, data.pages!);
           if (typeof window !== 'undefined') {
             try {
               window.localStorage.setItem(TABLE_PAGES_STORAGE_KEY, JSON.stringify(next));
@@ -275,21 +397,98 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         });
       }
 
-      if (Array.isArray(data.approvedComps)) {
+      if (Array.isArray(data.approvedComps) && (data.approvedComps.length > 0 || demoMode)) {
         setApprovedComps(data.approvedComps);
         writeLocalApprovedComps(data.approvedComps);
       }
     } catch {
       // Silently rely on local state when offline
     }
-  }, [venueId]);
+  }, [demoMode, venueId]);
 
+  const fetchFromServer = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      return;
+    }
+
+    if (demoMode) {
+      setSyncStatus('local_demo');
+      await fetchFromFallbackApi();
+      return;
+    }
+
+    const supabase = createNixSupabaseClient();
+    if (!supabase) {
+      setSyncStatus('local_demo');
+      await fetchFromFallbackApi();
+      return;
+    }
+
+    const { data: pagesData, error: pagesError } = await supabase
+      .from('table_pages')
+      .select('*')
+      .eq('venue_id', venueId)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (!pagesError && Array.isArray(pagesData)) {
+      lastRemoteLiveRef.current = true;
+      setSyncStatus('live_supabase');
+      const remotePages = pagesData.map((row) =>
+        mapSupabaseTablePageRow(row as Record<string, unknown>)
+      );
+      setPages((prev) => {
+        const next = reconcilePagesWithRemote(prev, remotePages);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(TABLE_PAGES_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore
+          }
+        }
+        return next;
+      });
+    } else if (pagesError && isSupabaseMissingTableError(pagesError)) {
+      setSyncStatus('table_missing');
+      await fetchFromFallbackApi();
+    } else if (pagesError) {
+      setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'table_missing');
+    }
+
+    // Best-effort sync of cross-domain approved comps from `public.table_comps`
+    const { data: compsData, error: compsError } = await supabase
+      .from('table_comps')
+      .select('*')
+      .eq('venue_id', venueId)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (!compsError && Array.isArray(compsData)) {
+      const mappedComps = compsData.map((row) =>
+        mapSupabaseCompRow(row as Record<string, unknown>)
+      );
+      setApprovedComps(mappedComps);
+      writeLocalApprovedComps(mappedComps);
+    }
+  }, [demoMode, fetchFromFallbackApi, venueId]);
+
+  // 1. Local hydration + cross-tab listeners + 2.5s polling fallback + online/offline tracking
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
+    setIsOnline(navigator.onLine);
 
     setPages(readLocalTablePages());
     setApprovedComps(readLocalApprovedComps());
     void fetchFromServer();
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void fetchFromServer();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
 
     const handleStorage = (event: StorageEvent) => {
       if (event.key === TABLE_PAGES_STORAGE_KEY) {
@@ -306,6 +505,8 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       }
     };
 
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     window.addEventListener('storage', handleStorage);
     window.addEventListener(TABLE_PAGES_LOCAL_EVENT, handleLocalEvent);
 
@@ -328,12 +529,106 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     }, pollIntervalMs);
 
     return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(TABLE_PAGES_LOCAL_EVENT, handleLocalEvent);
       channel?.close();
       window.clearInterval(pollId);
     };
   }, [enabled, fetchFromServer, pollIntervalMs]);
+
+  // 2. Live Supabase Realtime subscription on `public.table_pages` & `public.table_comps`
+  useEffect(() => {
+    if (!enabled || demoMode) return;
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+
+    const handlePageUpsert = (row: Record<string, unknown> | undefined) => {
+      if (!row || !row.id) return;
+      setSyncStatus('live_supabase');
+      const mapped = mapSupabaseTablePageRow(row);
+      setPages((prev) => {
+        const next = mergePages(prev, [mapped]);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(TABLE_PAGES_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore
+          }
+        }
+        return next;
+      });
+    };
+
+    const handlePageDelete = (oldRow: Record<string, unknown> | undefined) => {
+      if (!oldRow || !oldRow.id) return;
+      const oldId = String(oldRow.id);
+      setPages((prev) => {
+        const next = prev.filter((p) => p.id !== oldId);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(TABLE_PAGES_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore
+          }
+        }
+        return next;
+      });
+    };
+
+    const handleCompChange = () => {
+      void fetchFromServer();
+    };
+
+    const rtChannel = supabase
+      .channel(`nix-table-pages-${venueId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'table_pages',
+          filter: `venue_id=eq.${venueId}`,
+        },
+        (payload) => handlePageUpsert(payload.new as Record<string, unknown> | undefined)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'table_pages',
+          filter: `venue_id=eq.${venueId}`,
+        },
+        (payload) => handlePageUpsert(payload.new as Record<string, unknown> | undefined)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'table_pages',
+          filter: `venue_id=eq.${venueId}`,
+        },
+        (payload) => handlePageDelete(payload.old as Record<string, unknown> | undefined)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'table_comps',
+          filter: `venue_id=eq.${venueId}`,
+        },
+        handleCompChange
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(rtChannel);
+    };
+  }, [demoMode, enabled, fetchFromServer, venueId]);
 
   const sendPage = useCallback(
     async (input: SendTablePageInput): Promise<TablePageRequest> => {
@@ -363,6 +658,22 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         return merged;
       });
 
+      if (!demoMode) {
+        const supabase = createNixSupabaseClient();
+        if (supabase) {
+          const { error } = await supabase
+            .from('table_pages')
+            .upsert(nextPage, { onConflict: 'id' });
+          if (!error) {
+            setSyncStatus('live_supabase');
+            return nextPage;
+          }
+          if (isSupabaseMissingTableError(error)) {
+            setSyncStatus('table_missing');
+          }
+        }
+      }
+
       try {
         await fetch('/api/table-pages', {
           method: 'POST',
@@ -375,7 +686,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
 
       return nextPage;
     },
-    [venueId]
+    [demoMode, venueId]
   );
 
   const acknowledgePage = useCallback(
@@ -398,6 +709,27 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         return next;
       });
 
+      if (!demoMode) {
+        const supabase = createNixSupabaseClient();
+        if (supabase) {
+          const { error } = await supabase
+            .from('table_pages')
+            .update({
+              status: 'acknowledged',
+              acknowledged_by: shortName,
+              acknowledged_at: ackAt,
+            })
+            .eq('id', pageId);
+          if (!error) {
+            setSyncStatus('live_supabase');
+            return;
+          }
+          if (isSupabaseMissingTableError(error)) {
+            setSyncStatus('table_missing');
+          }
+        }
+      }
+
       try {
         await fetch('/api/table-pages', {
           method: 'PATCH',
@@ -413,7 +745,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         // Already updated locally
       }
     },
-    [venueId]
+    [demoMode, venueId]
   );
 
   const resetPages = useCallback(async () => {
@@ -422,9 +754,16 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     await clearTablePagesPilotState(venueId);
   }, [venueId]);
 
+  const tablePagerSyncStatus: SupabaseSyncStatus = !isOnline
+    ? 'offline'
+    : demoMode
+      ? 'local_demo'
+      : syncStatus;
+
   return {
     pages,
     approvedComps,
+    tablePagerSyncStatus,
     sendPage,
     acknowledgePage,
     resetPages,

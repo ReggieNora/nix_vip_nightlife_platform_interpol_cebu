@@ -70,6 +70,31 @@ export async function GET(request: Request) {
 
   const supabase = getSupabaseServerClient();
   if (supabase) {
+    let liveComps = approvedComps;
+    try {
+      const { data: compRows, error: compErr } = await supabase
+        .from('table_comps')
+        .select('*')
+        .eq('venue_id', venueId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (!compErr && Array.isArray(compRows)) {
+        liveComps = compRows.map((row) => {
+          const r = row as Record<string, unknown>;
+          return {
+            id: String(r.id),
+            tableCode: String(r.table_code || 'V4'),
+            offerSummary: String(r.offer_summary || 'Approved Comp'),
+            reason: String(r.reason || 'VIP Comp'),
+            discountAmountPhp: Number(r.discount_amount_php || 0) || 0,
+            resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
+          };
+        });
+      }
+    } catch {
+      // Optional `table_comps` table not migrated yet
+    }
+
     try {
       const { data, error } = await supabase
         .from('table_pages')
@@ -83,7 +108,7 @@ export async function GET(request: Request) {
           ok: true,
           live: true,
           pages: data.map((row) => mapSupabaseRow(row as Record<string, unknown>)),
-          approvedComps,
+          approvedComps: liveComps,
         });
       }
     } catch {
@@ -208,6 +233,27 @@ export async function PUT(request: Request) {
     const venueId = String(body.venueId || 'interpol-cebu').trim();
     const comps = Array.isArray(body.approvedComps) ? body.approvedComps : [];
 
+    const supabase = getSupabaseServerClient();
+    if (supabase && comps.length > 0) {
+      try {
+        const rows = comps.map((c) => ({
+          id: c.id,
+          venue_id: venueId,
+          table_code: c.tableCode,
+          offer_summary: c.offerSummary,
+          reason: c.reason,
+          discount_amount_php: c.discountAmountPhp,
+          resolved_at: c.resolvedAt || new Date().toISOString(),
+        }));
+        const { error } = await supabase.from('table_comps').upsert(rows, { onConflict: 'id' });
+        if (!error) {
+          return NextResponse.json({ ok: true, live: true });
+        }
+      } catch {
+        // Fall through to local file fallback
+      }
+    }
+
     const local = await readLocalPilotFile();
     local.compsByVenue[venueId] = comps;
     await writeLocalPilotFile(local);
@@ -226,6 +272,11 @@ export async function DELETE(request: Request) {
   if (supabase) {
     try {
       await supabase.from('table_pages').delete().eq('venue_id', venueId);
+    } catch {
+      // Ignore if table not provisioned
+    }
+    try {
+      await supabase.from('table_comps').delete().eq('venue_id', venueId);
     } catch {
       // Ignore if table not provisioned
     }

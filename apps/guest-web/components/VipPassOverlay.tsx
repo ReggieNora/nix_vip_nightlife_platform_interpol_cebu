@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   getBoothPilotInfo,
+  normalizeBoothCode,
   TABLE_PAGE_COOLDOWN_SECONDS,
   TABLE_PAGE_OPTIONS,
   useLiveTickets,
@@ -84,12 +85,12 @@ export function VipPassOverlay({
   const venueId = booking?.venueId || 'interpol-cebu';
   const isCheckedIn = Boolean(booking?.checkedInAt);
 
-  const { tickets } = useLiveTickets({
+  const { tickets, supabaseSyncStatus } = useLiveTickets({
     venueId,
-    pollIntervalMs: 4000,
+    pollIntervalMs: 2500,
   });
 
-  const { pages, approvedComps, sendPage } = useTablePages({
+  const { pages, approvedComps, tablePagerSyncStatus, sendPage } = useTablePages({
     venueId,
     pollIntervalMs: 2500,
     enabled: open && Boolean(booking) && isCheckedIn,
@@ -187,9 +188,14 @@ export function VipPassOverlay({
       });
     }
 
-    const boothTickets = tickets.filter(
-      (t) => t.table_id.toUpperCase() === booking.tableId.toUpperCase()
-    );
+    const targetCode = normalizeBoothCode(booking.tableId);
+    const boothTickets = tickets.filter((t) => {
+      const statusLower = String(t.status || '').toLowerCase();
+      if (statusLower === 'canceled' || statusLower === 'cancelled' || statusLower === 'void') {
+        return false;
+      }
+      return normalizeBoothCode(t.table_id) === targetCode;
+    });
     for (const ticket of boothTickets) {
       for (const item of ticket.items) {
         const key = `live-${item.sku_id}`;
@@ -215,9 +221,8 @@ export function VipPassOverlay({
 
   const boothApprovedComps = useMemo(() => {
     if (!booking) return [];
-    return approvedComps.filter(
-      (c) => c.tableCode.toUpperCase() === booking.tableId.toUpperCase()
-    );
+    const targetCode = normalizeBoothCode(booking.tableId);
+    return approvedComps.filter((c) => normalizeBoothCode(c.tableCode) === targetCode);
   }, [booking, approvedComps]);
 
   const grossOrderedPhp = useMemo(
@@ -233,9 +238,8 @@ export function VipPassOverlay({
   // Latest silent table page for this guest's booth
   const latestBoothPage = useMemo(() => {
     if (!booking) return null;
-    return (
-      pages.find((p) => p.table_code.toUpperCase() === booking.tableId.toUpperCase()) || null
-    );
+    const targetCode = normalizeBoothCode(booking.tableId);
+    return pages.find((p) => normalizeBoothCode(p.table_code) === targetCode) || null;
   }, [booking, pages]);
 
   const cooldownRemainingSec = useMemo(() => {
@@ -536,24 +540,56 @@ export function VipPassOverlay({
   return (
     <div className="absolute inset-0 z-40 bg-midnight flex flex-col overflow-hidden">
       {/* Compact Concierge Top Bar */}
-      <div className="shrink-0 px-4 py-2 border-b border-purple-500/20 bg-plum/90 flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400">
-          <svg
-            className="w-3.5 h-3.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
+      <div className="shrink-0 px-4 py-2 border-b border-purple-500/20 bg-plum/90 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 truncate">
+            <svg
+              className="w-3.5 h-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            VIP Concierge
+          </span>
+          <span
+            className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-extrabold tracking-wide ${
+              supabaseSyncStatus === 'live_supabase'
+                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                : supabaseSyncStatus === 'local_demo'
+                  ? 'bg-purple-500/15 border-purple-400/35 text-purple-200'
+                  : supabaseSyncStatus === 'table_missing'
+                    ? 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                    : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+            }`}
           >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-          VIP Concierge • Checked In
-        </span>
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                supabaseSyncStatus === 'live_supabase'
+                  ? 'bg-emerald-400 animate-pulse'
+                  : supabaseSyncStatus === 'local_demo'
+                    ? 'bg-purple-300'
+                    : supabaseSyncStatus === 'table_missing'
+                      ? 'bg-rose-400 animate-pulse'
+                      : 'bg-amber-400 animate-pulse'
+              }`}
+            />
+            {supabaseSyncStatus === 'live_supabase'
+              ? 'LIVE • Supabase'
+              : supabaseSyncStatus === 'local_demo'
+                ? 'Local Sync'
+                : supabaseSyncStatus === 'table_missing'
+                  ? 'Table Missing'
+                  : 'Offline'}
+          </span>
+        </div>
         <button
           type="button"
           onClick={onCloseToMap}
-          className="text-xs font-semibold text-purple-300 hover:text-white underline"
+          className="shrink-0 text-xs font-semibold text-purple-300 hover:text-white underline"
         >
           Back to Floorplan
         </button>
@@ -637,6 +673,11 @@ export function VipPassOverlay({
                 <span>
                   {latestBoothPage.acknowledged_by || latestBoothPage.assigned_host} is on the way
                 </span>
+              </span>
+            ) : tablePagerSyncStatus === 'table_missing' ? (
+              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/35 text-[9px] font-extrabold text-rose-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                <span>Pager Table Pending</span>
               </span>
             ) : null}
           </div>
@@ -804,9 +845,14 @@ export function VipPassOverlay({
                       key={item.key}
                       className="flex items-center justify-between gap-2 rounded-xl bg-midnight/85 border border-purple-500/15 px-2.5 py-1.5 text-xs"
                     >
-                      <span className="truncate text-white font-medium">
-                        <strong className="text-purple-300">{item.qty}×</strong> {item.name}
-                      </span>
+                      <div className="min-w-0">
+                        <span className="block truncate text-white font-medium">
+                          <strong className="text-purple-300">{item.qty}×</strong> {item.name}
+                        </span>
+                        <span className="block text-[9.5px] text-purple-300/65">
+                          {formatPHP(item.unitPricePhp)} ea
+                        </span>
+                      </div>
                       <span className="shrink-0 font-bold text-purple-100">
                         {formatPHP(item.lineTotalPhp)}
                       </span>
