@@ -30,7 +30,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="h-[100dvh] w-full overflow-hidden flex items-center justify-center sm:p-3 font-sans antialiased">
+      <body className="h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-midnight font-sans antialiased">
         {children}
       </body>
     </html>

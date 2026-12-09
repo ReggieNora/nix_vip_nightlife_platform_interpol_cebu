@@ -348,8 +348,8 @@ export function NixApp() {
         })}
       </div>
 
-      {/* LOCKED 100dvh MOBILE CONTAINER (Full-bleed mobile, framed on desktop) */}
-      <main className="relative h-full w-full max-w-[430px] bg-midnight sm:rounded-[2.25rem] sm:border sm:border-purple-500/25 sm:shadow-[0_0_60px_rgba(139,92,246,0.2)] flex flex-col overflow-hidden">
+      {/* LOCKED 100dvh SEAMLESS MIDNIGHT-PURPLE CONTAINER */}
+      <main className="relative h-full w-full max-w-[430px] bg-midnight flex flex-col overflow-hidden">
         {/* Ambient Midnight Purple Top Aura */}
         <div className="absolute top-0 inset-x-0 h-44 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
         {/* Subtle Bottom Floor Anchor Glow */}
@@ -360,6 +360,7 @@ export function NixApp() {
           appMode={appMode}
           selectedDate={selectedDate}
           hideDateTabs={!store.localHydrated || (effectiveShowVipPass && Boolean(store.activeBooking))}
+          showGuestMenu={appMode === 'guest' && effectiveShowVipPass && isCheckedInPass}
           onSelectDate={handleSelectDate}
           onTriggerStaffPin={() => setShowStaffPin(true)}
           onExitStaff={() => {
@@ -368,6 +369,10 @@ export function NixApp() {
               setBrowsingFloorplan(false);
               setShowVipPass(true);
             }
+          }}
+          onViewFloorplan={() => {
+            setBrowsingFloorplan(true);
+            setShowVipPass(false);
           }}
           onResetDemo={() => {
             void store.resetDemoState().then(() => {
@@ -383,7 +388,7 @@ export function NixApp() {
         {/* 2. GUEST VIEW: ZERO-SCROLL FLOORPLAN + SLIDE-UP DRAWERS */}
         {appMode === 'guest' ? (
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-            {store.localHydrated && (
+            {store.localHydrated && !(effectiveShowVipPass && Boolean(store.activeBooking)) && (
               <GuestFloorplan
                 selectedDate={selectedDate}
                 tables={store.tables}

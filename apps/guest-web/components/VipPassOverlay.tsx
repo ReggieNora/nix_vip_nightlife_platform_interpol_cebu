@@ -103,7 +103,7 @@ export function VipPassOverlay({
   const venueId = booking?.venueId || 'interpol-cebu';
   const isCheckedIn = Boolean(booking?.checkedInAt || booking?.status === 'checked_in');
 
-  const { tickets, supabaseSyncStatus } = useLiveTickets({
+  const { tickets } = useLiveTickets({
     venueId,
     pollIntervalMs: 2000,
   });
@@ -798,69 +798,13 @@ export function VipPassOverlay({
       : 'translate3d(0, 0, 0)';
 
   return (
-    <div className="absolute inset-0 z-40 bg-midnight flex flex-col overflow-hidden">
-      {/* Compact Concierge Top Bar */}
-      <div className="shrink-0 z-30 px-4 py-2 border-b border-purple-500/20 bg-plum/95 backdrop-blur-md flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 truncate">
-            <svg
-              className="w-3.5 h-3.5 shrink-0"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-            Nix VIP Pass • Checked In
-          </span>
-          <span
-            className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-extrabold tracking-wide ${
-              supabaseSyncStatus === 'live_supabase'
-                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                : supabaseSyncStatus === 'local_demo'
-                  ? 'bg-purple-500/15 border-purple-400/35 text-purple-200'
-                  : supabaseSyncStatus === 'table_missing'
-                    ? 'bg-rose-500/15 border-rose-400/35 text-rose-200'
-                    : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                supabaseSyncStatus === 'live_supabase'
-                  ? 'bg-emerald-400 animate-pulse'
-                  : supabaseSyncStatus === 'local_demo'
-                    ? 'bg-purple-300'
-                    : supabaseSyncStatus === 'table_missing'
-                      ? 'bg-rose-400 animate-pulse'
-                      : 'bg-amber-400 animate-pulse'
-              }`}
-            />
-            {supabaseSyncStatus === 'live_supabase'
-              ? 'LIVE'
-              : supabaseSyncStatus === 'local_demo'
-                ? 'Local'
-                : supabaseSyncStatus === 'table_missing'
-                  ? 'Table'
-                  : 'Offline'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onCloseToMap}
-          className="shrink-0 text-xs font-semibold text-purple-300 hover:text-white underline"
-        >
-          Back to Floorplan
-        </button>
-      </div>
-
+    <div className="absolute inset-0 z-40 bg-transparent flex flex-col overflow-hidden">
       {/* Zero-Scroll Two-Layer Interactive Stage */}
-      <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-midnight">
+      <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-transparent">
         {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + LIVE ORDER TRACKER */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-6 px-5 pb-[124px] text-center bg-[radial-gradient(circle_at_50%_40%,rgba(168,85,247,0.22),rgba(7,4,15,0.96)_72%)]"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-6 px-5 pb-[124px] text-center bg-[radial-gradient(circle_at_50%_40%,rgba(168,85,247,0.22),transparent_72%)]"
         >
           {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
           <div className="relative flex items-center justify-center">
