@@ -427,10 +427,17 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
       .subscribe();
 
     // 2-second background fetch fallback guarantees convergence even if Realtime publication
-    // is not yet enabled on `public.drink_tickets` or club Wi-Fi drops WebSocket frames
+    // is not yet enabled on `public.drink_tickets` or club Wi-Fi drops WebSocket frames.
+    // Backs off for 30s on 404/400 schema errors so optional/unmigrated tables never spam console.
+    let supabasePollBackoffUntil = 0;
     const pollId = setInterval(async () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       if (simulateOfflineRef.current) return;
+
+      if (Date.now() < supabasePollBackoffUntil) {
+        await syncFromLocalBridge();
+        return;
+      }
 
       const { data, error } = await supabase
         .from('drink_tickets')
@@ -439,6 +446,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
         .limit(100);
 
       if (!error && data) {
+        supabasePollBackoffUntil = 0;
         setSupabaseSyncStatus('live_supabase');
         const remote = data
           .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueId))
@@ -449,8 +457,11 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           return merged;
         });
       } else if (error && isSupabaseMissingTableError(error)) {
+        supabasePollBackoffUntil = Date.now() + 30_000;
         setSupabaseSyncStatus('table_missing');
         await syncFromLocalBridge();
+      } else if (error) {
+        supabasePollBackoffUntil = Date.now() + 30_000;
       }
     }, pollIntervalMs);
 

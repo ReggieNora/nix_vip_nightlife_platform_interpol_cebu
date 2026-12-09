@@ -378,6 +378,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     demoMode ? 'local_demo' : 'live_supabase'
   );
   const lastRemoteLiveRef = useRef(false);
+  const supabaseBackoffUntilRef = useRef(0);
 
   const fetchFromFallbackApi = useCallback(async () => {
     try {
@@ -439,6 +440,12 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       return;
     }
 
+    // Back off direct PostgREST polling for 30s after a 404/400 schema error to prevent console spam
+    if (Date.now() < supabaseBackoffUntilRef.current) {
+      await fetchFromFallbackApi();
+      return;
+    }
+
     const { data: pagesData, error: pagesError } = await supabase
       .from('table_pages')
       .select(TABLE_PAGES_SELECT_COLUMNS)
@@ -447,6 +454,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
 
     if (!pagesError && Array.isArray(pagesData)) {
       lastRemoteLiveRef.current = true;
+      supabaseBackoffUntilRef.current = 0;
       setSyncStatus('live_supabase');
       const remotePages = pagesData.map((row) =>
         mapSupabaseTablePageRow(row as Record<string, unknown>, venueId)
@@ -463,9 +471,11 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         return next;
       });
     } else if (pagesError && isSupabaseMissingTableError(pagesError)) {
+      supabaseBackoffUntilRef.current = Date.now() + 30_000;
       setSyncStatus('table_missing');
       await fetchFromFallbackApi();
     } else if (pagesError) {
+      supabaseBackoffUntilRef.current = Date.now() + 30_000;
       setSyncStatus(
         typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'table_missing'
       );
