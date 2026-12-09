@@ -139,6 +139,7 @@ export function BarDispatchKiosk() {
     demoZeroBaseSpend,
     hydrated,
     submit,
+    markPreparing,
     markReady,
     fulfillManually,
     recallTicket,
@@ -226,9 +227,9 @@ export function BarDispatchKiosk() {
       initializedRef.current = true;
       const initialAck: Record<string, string> = {};
       for (const t of tickets) {
-        if (t.status === 'sent') {
+        if (t.status === 'sent' || t.status === 'preparing' || t.status === 'making') {
           seenSentKeysRef.current.add(t.idempotency_key);
-          initialAck[t.idempotency_key] = t.created_at;
+          initialAck[t.idempotency_key] = t.updated_at || t.created_at;
         }
         if (isManualOverrideStatus(t.status)) {
           seenManualKeysRef.current.add(t.idempotency_key);
@@ -309,10 +310,13 @@ export function BarDispatchKiosk() {
     return () => clearInterval(repeatChimeId);
   }, [soundEnabled, unacknowledgedTickets.length]);
 
-  // Active Dispatch grid: ONLY acknowledged `sent` tickets + 5-second manual-override alerts
+  // Active Dispatch grid: acknowledged `sent` / `preparing` tickets + 5-second manual-override alerts
   const visibleQueue = useMemo(() => {
     return tickets
       .filter((t) => {
+        if (t.status === 'preparing' || t.status === 'making') {
+          return true;
+        }
         if (t.status === 'sent') {
           return !unacknowledgedKeySet.has(t.idempotency_key);
         }
@@ -351,18 +355,22 @@ export function BarDispatchKiosk() {
     [tickets]
   );
 
-  // "On It" batch acknowledgment: stops strobe & chime, closes modal, populates active queue as In Prep
+  // "On It" batch acknowledgment: stops strobe & chime, closes modal, advances status -> 'preparing' in Supabase
   const handleAcknowledgeBatch = useCallback(() => {
     const nowIso = new Date().toISOString();
+    const toPrepare = [...unacknowledgedTickets];
     setAcknowledgedAtMap((prev) => {
       const next = { ...prev };
-      for (const ticket of unacknowledgedTickets) {
+      for (const ticket of toPrepare) {
         next[ticket.idempotency_key] = nowIso;
       }
       return next;
     });
     setUnacknowledgedIds([]);
-  }, [unacknowledgedTickets]);
+    for (const ticket of toPrepare) {
+      void markPreparing(ticket.idempotency_key);
+    }
+  }, [markPreparing, unacknowledgedTickets]);
 
   const handleMarkReady = useCallback(
     async (idempotencyKey: string) => {

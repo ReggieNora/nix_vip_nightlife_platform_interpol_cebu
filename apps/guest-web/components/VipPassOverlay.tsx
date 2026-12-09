@@ -76,7 +76,7 @@ export function VipPassOverlay({
   const [liveMessage, setLiveMessage] = useState('');
   const [showEntryQrModal, setShowEntryQrModal] = useState(false);
   const [showPaidReceipt, setShowPaidReceipt] = useState(false);
-  const [drawerSnap, setDrawerSnap] = useState<'expanded' | 'peek'>('expanded');
+  const [drawerSnap, setDrawerSnap] = useState<'expanded' | 'peek'>('peek');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [heroReadyPulse, setHeroReadyPulse] = useState(false);
   const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
@@ -119,7 +119,7 @@ export function VipPassOverlay({
     if (!open || !isCheckedIn) {
       setShowEntryQrModal(false);
       setShowPaidReceipt(false);
-      setDrawerSnap('expanded');
+      setDrawerSnap('peek');
       setDrawerDragY(null);
       drawerDragRef.current = null;
       setWheelIndex(0);
@@ -278,6 +278,71 @@ export function VipPassOverlay({
 
   const hasPriorSettlement = settledTickets.length > 0;
   const isTabSettled = hasPriorSettlement && unsettledTickets.length === 0;
+
+  // Active in-flight order tracker for Peek Mode (pending/sent -> preparing/making -> ready/completed)
+  const activeOrderTracker = useMemo(() => {
+    const inFlight = unsettledTickets.filter((t) => {
+      if (!t.items || t.items.length === 0) return false;
+      const s = String(t.status || '').toLowerCase();
+      return (
+        s === 'pending' ||
+        s === 'cached' ||
+        s === 'sent' ||
+        s === 'preparing' ||
+        s === 'making' ||
+        s === 'ready' ||
+        s === 'poured' ||
+        s === 'completed'
+      );
+    });
+
+    if (inFlight.length === 0) return null;
+
+    let stageIndex: 0 | 1 | 2 = 0;
+    for (const t of inFlight) {
+      const s = String(t.status || '').toLowerCase();
+      if (s === 'ready' || s === 'poured' || s === 'completed') {
+        stageIndex = 2;
+        break;
+      }
+      if (s === 'preparing' || s === 'making') {
+        stageIndex = 1;
+      }
+    }
+
+    const aggregated: Array<{ name: string; qty: number }> = [];
+    const byName = new Map<string, { name: string; qty: number }>();
+    for (const t of inFlight) {
+      for (const item of t.items) {
+        const cleanName = item.name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+        const key = item.sku_id || cleanName.toLowerCase();
+        const existing = byName.get(key);
+        if (existing) {
+          existing.qty += item.qty;
+        } else {
+          const entry = { name: cleanName, qty: item.qty };
+          byName.set(key, entry);
+          aggregated.push(entry);
+        }
+      }
+    }
+
+    const primary = aggregated[0];
+    const extraCount = Math.max(0, aggregated.length - 1);
+    const summaryLabel = primary
+      ? `${primary.qty}× ${primary.name}${extraCount > 0 ? ` • +${extraCount} more` : ''}`
+      : 'Active Booth Order';
+
+    const stageLabel =
+      stageIndex === 2 ? 'On the Way' : stageIndex === 1 ? 'Pouring at Bar' : 'Order Sent';
+
+    return {
+      stageIndex,
+      stageLabel,
+      summaryLabel,
+      ticketCount: inFlight.length,
+    };
+  }, [unsettledTickets]);
 
   // Aggregate active unpaid items (pre-ordered bottles only before first settlement + unsettled POS tickets)
   const unsettledTabItems = useMemo<LiveTabLineItem[]>(() => {
@@ -792,10 +857,10 @@ export function VipPassOverlay({
 
       {/* Zero-Scroll Two-Layer Interactive Stage */}
       <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-midnight">
-        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + RADIAL COOLDOWN SWEEP */}
+        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + LIVE ORDER TRACKER */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
-          className="absolute inset-0 z-10 flex items-center justify-center px-6 pb-[132px] text-center bg-[radial-gradient(circle_at_50%_42%,rgba(168,85,247,0.22),rgba(7,4,15,0.96)_70%)]"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-6 px-5 pb-[124px] text-center bg-[radial-gradient(circle_at_50%_40%,rgba(168,85,247,0.22),rgba(7,4,15,0.96)_72%)]"
         >
           {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
           <div className="relative flex items-center justify-center">
@@ -895,6 +960,132 @@ export function VipPassOverlay({
               </div>
             </button>
           </div>
+
+          {/* Conditional Live 3-Stage Order Progress Tracker (Hidden When No In-Flight Orders) */}
+          {activeOrderTracker && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="w-full max-w-[330px] rounded-2xl bg-[#160e2a]/85 backdrop-blur-md border border-purple-400/25 px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.55),0_0_24px_rgba(168,85,247,0.14)] space-y-3 text-left"
+            >
+              {/* Top Row: Active Order Summary + Live Status Pill */}
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11.5px] font-display font-bold text-white truncate">
+                  {activeOrderTracker.summaryLabel}
+                </p>
+                <span
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[9.5px] font-extrabold tracking-wide ${
+                    activeOrderTracker.stageIndex === 2
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : activeOrderTracker.stageIndex === 1
+                        ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
+                        : 'bg-purple-500/20 border-purple-400/50 text-purple-200'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                      activeOrderTracker.stageIndex === 2
+                        ? 'bg-emerald-300'
+                        : activeOrderTracker.stageIndex === 1
+                          ? 'bg-fuchsia-300'
+                          : 'bg-purple-300'
+                    }`}
+                  />
+                  {activeOrderTracker.stageLabel}
+                </span>
+              </div>
+
+              {/* Horizontal 3-Node Step Track with Glowing Animated Connector */}
+              <div className="relative pt-1">
+                {/* Connector Track Background */}
+                <div
+                  aria-hidden="true"
+                  className="absolute left-[16%] right-[16%] top-[10px] h-[3px] rounded-full bg-purple-950/90 overflow-hidden"
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ease-out ${
+                      activeOrderTracker.stageIndex === 2
+                        ? 'bg-gradient-to-r from-violet-500 via-fuchsia-400 to-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.65)]'
+                        : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400 shadow-[0_0_12px_rgba(192,132,252,0.65)]'
+                    }`}
+                    style={{
+                      width:
+                        activeOrderTracker.stageIndex === 2
+                          ? '100%'
+                          : activeOrderTracker.stageIndex === 1
+                            ? '50%'
+                            : '8%',
+                    }}
+                  />
+                </div>
+
+                {/* 3 Step Nodes */}
+                <div className="relative z-10 grid grid-cols-3 gap-1 text-center">
+                  {(['Order Sent', 'Pouring at Bar', 'On the Way'] as const).map((label, idx) => {
+                    const isCompleted = idx < activeOrderTracker.stageIndex;
+                    const isCurrent = idx === activeOrderTracker.stageIndex;
+                    const isFinalReady = idx === 2 && isCurrent;
+
+                    return (
+                      <div key={label} className="flex flex-col items-center gap-1.5">
+                        <div className="relative flex items-center justify-center w-4 h-4">
+                          {isCurrent && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute inset-0 rounded-full animate-ping ${
+                                isFinalReady ? 'bg-emerald-400/50' : 'bg-purple-400/50'
+                              }`}
+                            />
+                          )}
+                          <span
+                            className={`relative w-3.5 h-3.5 rounded-full border flex items-center justify-center transition-all duration-300 ${
+                              isFinalReady
+                                ? 'bg-emerald-400 border-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.85)]'
+                                : isCurrent
+                                  ? 'bg-purple-400 border-purple-100 shadow-[0_0_12px_rgba(192,132,252,0.85)]'
+                                  : isCompleted
+                                    ? 'bg-violet-500 border-purple-300'
+                                    : 'bg-midnight border-purple-500/35'
+                            }`}
+                          >
+                            {isCompleted && (
+                              <svg
+                                className="w-2 h-2 text-white"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.2"
+                                viewBox="0 0 24 24"
+                                aria-hidden="true"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M5 13l4 4L19 7"
+                                />
+                              </svg>
+                            )}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[9.5px] font-bold leading-tight ${
+                            isFinalReady
+                              ? 'text-emerald-200'
+                              : isCurrent
+                                ? 'text-white'
+                                : isCompleted
+                                  ? 'text-purple-200/85'
+                                  : 'text-purple-300/45'
+                          }`}
+                        >
+                          {label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* LAYER 2: GRAB-STYLE INTERACTIVE BOTTOM SHEET DRAWER (EXPANDED <-> PEEK) */}

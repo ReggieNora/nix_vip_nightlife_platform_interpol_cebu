@@ -29,6 +29,8 @@ export type DrinkTicketStatus =
   | 'pending'
   | 'cached'
   | 'sent'
+  | 'preparing'
+  | 'making'
   | 'ready'
   | 'poured'
   | 'completed'

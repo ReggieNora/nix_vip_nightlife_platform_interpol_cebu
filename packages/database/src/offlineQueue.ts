@@ -582,6 +582,56 @@ export async function markFulfilledManually(
 }
 
 /**
+ * Marks a ticket as acknowledged & actively pouring at the bar (`status: 'preparing'`),
+ * advancing the guest's live Order Progress Tracker from "Order Sent" to "Pouring at Bar".
+ */
+export async function markTicketPreparing(
+  idempotencyKey: string
+): Promise<DrinkTicket | null> {
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  const nowIso = new Date().toISOString();
+
+  const updatedTicket: DrinkTicket = existing
+    ? { ...existing, status: 'preparing', updated_at: nowIso }
+    : {
+        id: generateUuid(),
+        idempotency_key: idempotencyKey,
+        table_id: 'VIP',
+        items: [],
+        status: 'preparing',
+        created_at: nowIso,
+        updated_at: nowIso,
+        venue_id: 'interpol-cebu',
+      };
+
+  upsertLocalTicket(updatedTicket, true);
+
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase
+        .from('drink_tickets')
+        .update({ status: 'preparing', updated_at: nowIso })
+        .eq('idempotency_key', idempotencyKey);
+
+      if (error) {
+        const res = await upsertTicketInSupabase(updatedTicket, 5000);
+        if (res.missingTable) {
+          void mirrorTicketToLocalBridge(updatedTicket);
+        }
+      }
+    }
+  }
+
+  return updatedTicket;
+}
+
+/**
  * Marks a ticket as ready / poured at the bar (`status: 'ready'`, `ready_at: now()`, `updated_at: now()`),
  * triggering the Server Pickup Alert on `apps/staff-pos`.
  */

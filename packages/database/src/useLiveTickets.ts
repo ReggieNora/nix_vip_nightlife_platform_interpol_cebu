@@ -12,6 +12,7 @@ import {
   markFulfilledBar,
   markFulfilledManually,
   markTicketDelivered,
+  markTicketPreparing,
   markTicketReady,
   readDemoZeroSpendFlag,
   readLocalTickets,
@@ -34,6 +35,8 @@ import type { DrinkTicket, DrinkTicketStatus } from './types';
 export type SupabaseSyncStatus = 'live_supabase' | 'table_missing' | 'local_demo' | 'offline';
 
 const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
+  'preparing',
+  'making',
   'ready',
   'poured',
   'completed',
@@ -537,6 +540,18 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     [refreshPendingCount]
   );
 
+  const markPreparing = useCallback(
+    async (idempotencyKey: string) => {
+      const updated = await markTicketPreparing(idempotencyKey);
+      if (updated) {
+        setTickets((prev) => mergeTicketLists(prev, [updated]));
+      }
+      await refreshPendingCount();
+      return updated;
+    },
+    [refreshPendingCount]
+  );
+
   const markReady = useCallback(
     async (idempotencyKey: string) => {
       const updated = await markTicketReady(idempotencyKey);
@@ -634,6 +649,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     setSimulateOffline,
     submit,
     fulfillManually,
+    markPreparing,
     markReady,
     markDelivered,
     fulfillBar,

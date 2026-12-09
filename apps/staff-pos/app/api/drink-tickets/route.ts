@@ -15,6 +15,8 @@ interface LocalDrinkTicketsFileState {
 const TICKETS_BRIDGE_PATH = path.join(os.tmpdir(), 'nix-interpol-demo-drink-tickets.json');
 
 const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
+  'preparing',
+  'making',
   'ready',
   'poured',
   'completed',

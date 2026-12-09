@@ -2207,7 +2207,9 @@ export function StaffPosApp() {
                       );
                       const isCached = ticket.status === 'cached';
                       const showTimeoutOverride = isCached && elapsedSec >= 8;
-                      const isSent = ticket.status === 'sent';
+                      const isSent = ticket.status === 'sent' || ticket.status === 'pending';
+                      const isPreparing =
+                        ticket.status === 'preparing' || ticket.status === 'making';
                       const isReadyAtBar = isPickupReadyStatus(ticket.status);
                       const isDelivered = ticket.status === 'delivered';
                       const isSettled =
@@ -2226,7 +2228,7 @@ export function StaffPosApp() {
                               ? 'bg-emerald-950/60 ready-card-glow'
                               : isCached
                                 ? 'bg-amber-950/35 shadow-[0_0_20px_rgba(245,158,11,0.16),inset_0_0_18px_rgba(245,158,11,0.1)]'
-                                : isSent
+                                : isSent || isPreparing
                                   ? 'bg-plum/90 border border-purple-500/20'
                                   : isManual
                                     ? 'bg-zinc-900/70 border border-amber-500/20 opacity-85'
@@ -2262,6 +2264,12 @@ export function StaffPosApp() {
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/50 text-[10px] font-extrabold text-purple-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
                                 Sent
+                              </span>
+                            )}
+                            {isPreparing && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/55 text-[10px] font-extrabold text-fuchsia-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-300 animate-pulse" />
+                                Pouring at Bar
                               </span>
                             )}
                             {isReadyAtBar && (
