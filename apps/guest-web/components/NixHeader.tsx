@@ -84,32 +84,49 @@ export function NixHeader({
     lastTapTimeRef.current = now;
   };
 
-  return (
-    <header className="relative z-50 shrink-0 px-3 pt-2 pb-1.5 bg-transparent">
-      {/* Nix Black Cat Background Watermark (Framed behind title) */}
-      <div
-        className="absolute inset-x-0 top-0 h-[56px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
-        aria-hidden="true"
-      >
-        <svg
-          className="w-24 h-24 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M5 3.5L8.6 7.4C9.65 7.05 10.8 6.85 12 6.85C13.2 6.85 14.35 7.05 15.4 7.4L19 3.5L19.6 11.4C19.85 12.2 20 13.05 20 13.95C20 18.1 16.4 20.5 12 20.5C7.6 20.5 4 18.1 4 13.95C4 13.05 4.15 12.2 4.4 11.4L5 3.5Z"
-            fill="currentColor"
-            stroke="#C084FC"
-            strokeWidth="1.1"
-            strokeLinejoin="round"
-          />
-          <path d="M8.1 12.6L10.4 13.5L8.5 14.3L8.1 12.6Z" fill="#07040F" />
-          <path d="M15.9 12.6L13.6 13.5L15.5 14.3L15.9 12.6Z" fill="#07040F" />
-        </svg>
-      </div>
+  const isConciergeHeader = appMode === 'guest' && hideDateTabs;
 
-      <div className="relative flex items-center justify-center min-h-[34px]">
+  return (
+    <header
+      className={`relative z-50 shrink-0 bg-transparent overflow-visible ${
+        isConciergeHeader ? 'px-4 pt-5 pb-4 min-h-[116px]' : 'px-3 pt-2.5 pb-1.5'
+      }`}
+    >
+      <div
+        className={`relative flex items-center justify-center overflow-visible ${
+          isConciergeHeader ? 'min-h-[92px]' : 'min-h-[76px]'
+        }`}
+      >
+        {/* Soft Radial Ambient Purple Backlight + Full Unclipped Interpol Black-Cat Emblem */}
+        <div
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible"
+          aria-hidden="true"
+        >
+          <div
+            className={`pointer-events-none absolute rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_45%,transparent_72%)] ${
+              isConciergeHeader ? 'w-48 h-48' : 'w-36 h-36'
+            }`}
+          />
+          <svg
+            className={`relative overflow-visible text-purple-400 opacity-[0.28] drop-shadow-[0_0_16px_rgba(168,85,247,0.45)] ${
+              isConciergeHeader ? 'w-[92px] h-[92px]' : 'w-[74px] h-[74px]'
+            }`}
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M5 3.5L8.6 7.4C9.65 7.05 10.8 6.85 12 6.85C13.2 6.85 14.35 7.05 15.4 7.4L19 3.5L19.6 11.4C19.85 12.2 20 13.05 20 13.95C20 18.1 16.4 20.5 12 20.5C7.6 20.5 4 18.1 4 13.95C4 13.05 4.15 12.2 4.4 11.4L5 3.5Z"
+              fill="currentColor"
+              stroke="#C084FC"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
+            <path d="M8.1 12.6L10.4 13.5L8.5 14.3L8.1 12.6Z" fill="#07040F" />
+            <path d="M15.9 12.6L13.6 13.5L15.5 14.3L15.9 12.6Z" fill="#07040F" />
+          </svg>
+        </div>
+
         {/* Centered Editorial Venue Title (Double-click / Double-tap / 700ms Hold for Staff PIN) */}
         <button
           id="nix-secret-trigger"
@@ -125,12 +142,20 @@ export function NixHeader({
             onTriggerStaffPin();
           }}
           onClick={handleClick}
-          className="relative flex flex-col items-center justify-center px-6 py-0.5 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
+          className="relative z-10 flex flex-col items-center justify-center px-6 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
         >
-          <h1 className="font-display font-extrabold text-[18px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+          <h1
+            className={`font-display font-bold tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)] ${
+              isConciergeHeader ? 'text-[19px]' : 'text-[18px]'
+            }`}
+          >
             INTERPOL
           </h1>
-          <span className="text-[9px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+          <span
+            className={`font-semibold tracking-[0.35em] text-purple-200/90 uppercase pl-[0.35em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] ${
+              isConciergeHeader ? 'text-xs mt-1' : 'text-[10px] mt-0.5'
+            }`}
+          >
             VIP
           </span>
           {holding && (
@@ -143,7 +168,7 @@ export function NixHeader({
 
         {/* Quiet Top-Right Utility Menu (Checked-In VIP Concierge Mode) */}
         {appMode === 'guest' && showGuestMenu && (
-          <div ref={menuRef} className="absolute right-0 flex items-center">
+          <div ref={menuRef} className="absolute right-0 top-0 flex items-center z-20">
             <button
               type="button"
               aria-label="VIP concierge menu"
