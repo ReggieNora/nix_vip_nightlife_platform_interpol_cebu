@@ -934,6 +934,60 @@ export function useNixStore(selectedDate: string) {
     [bookings, updateLocalTable, venueId]
   );
 
+  const completeCheckedInSession = useCallback(
+    (passCode: string) => {
+      const normalizedCode = passCode.toUpperCase();
+      const targetBooking =
+        bookings.find((b) => b.passCode.toUpperCase() === normalizedCode) || null;
+
+      clearCheckInSession();
+
+      setBookings((prev) => {
+        const remaining = prev.filter((b) => b.passCode.toUpperCase() !== normalizedCode);
+        const existing = loadDemoState(venueId);
+        const nextTablesByNight = targetBooking
+          ? {
+              ...existing.tablesByNight,
+              [targetBooking.eventNightSlug]: (
+                existing.tablesByNight[targetBooking.eventNightSlug] || []
+              ).map((t) =>
+                t.id === targetBooking.tableId
+                  ? { ...t, status: 'available' as const, guest: null, promoter: null }
+                  : t
+              ),
+            }
+          : existing.tablesByNight;
+
+        saveDemoState({
+          ...existing,
+          tablesByNight: nextTablesByNight,
+          bookings: remaining,
+          lastBookingPassCode: null,
+        });
+        return remaining;
+      });
+
+      setLastBookingPassCode(null);
+
+      if (targetBooking) {
+        updateLocalTable(targetBooking.eventNightSlug, targetBooking.tableId, {
+          status: 'available',
+          guest: null,
+          promoter: null,
+        });
+      }
+
+      // Clear server/Supabase check-in flag for this completed pass so reload doesn't re-enter Peek Mode
+      void fetch(
+        `/api/door/scan?venueId=${encodeURIComponent(venueId)}&passCode=${encodeURIComponent(passCode)}`,
+        { method: 'DELETE' }
+      ).catch(() => {
+        // Local session state is already cleared
+      });
+    },
+    [bookings, updateLocalTable, venueId]
+  );
+
   const resetDemoState = useCallback(async () => {
     const freshTables = createSeedTablesByNight(venueId);
     const freshPromoters = SEED_PROMOTERS.map((p) => ({ ...p }));
@@ -976,6 +1030,7 @@ export function useNixStore(selectedDate: string) {
     cycleStaffTableStatus,
     triggerFomoHold,
     markBookingCheckedIn,
+    completeCheckedInSession,
     resetDemoState,
   };
 }

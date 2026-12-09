@@ -18,6 +18,15 @@ const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
 
 const PAGER_ITEM_HEIGHT = 54;
 const DRAWER_PEEK_HEIGHT = 120;
+const SERVER_RATINGS_STORAGE_KEY = 'nix_interpol_server_ratings_v1';
+
+const STAR_RATING_LABELS: Record<number, string> = {
+  5: '5.0 • Exceptional',
+  4: '4.0 • Great Service',
+  3: '3.0 • Good',
+  2: '2.0 • Could Be Better',
+  1: '1.0 • Needs Attention',
+};
 
 const PAGER_WHEEL_FADE_MASK = {
   WebkitMaskImage:
@@ -36,6 +45,7 @@ interface VipPassOverlayProps {
   tableZone?: BoothZone;
   onCloseToMap: () => void;
   onSimulateDoorCheckIn: (passCode: string) => void;
+  onCompleteCheckoutSession?: (passCode: string) => void;
   onToggleSplitPaid: (passCode: string, shareIndex: number) => void;
   onToast: (message: string, type?: 'info' | 'success' | 'warn') => void;
 }
@@ -70,6 +80,7 @@ export function VipPassOverlay({
   tableZone,
   onCloseToMap,
   onSimulateDoorCheckIn,
+  onCompleteCheckoutSession,
   onToast,
 }: VipPassOverlayProps) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -85,6 +96,12 @@ export function VipPassOverlay({
   const ackCelebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const celebratedAckIdsRef = useRef<Set<string>>(new Set());
   const prevPageStatusRef = useRef<{ id: string; status: string } | null>(null);
+  const [postCheckoutPhase, setPostCheckoutPhase] = useState<'idle' | 'rate' | 'thank_you'>('idle');
+  const [selectedStars, setSelectedStars] = useState<number>(5);
+  const [submittingRating, setSubmittingRating] = useState(false);
+  const hasSeenUnsettledRef = useRef(false);
+  const triggeredSettlementKeyRef = useRef<string | null>(null);
+  const thankYouTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
@@ -138,8 +155,17 @@ export function VipPassOverlay({
         clearTimeout(ackCelebrationTimerRef.current);
         ackCelebrationTimerRef.current = null;
       }
+      if (thankYouTimerRef.current) {
+        clearTimeout(thankYouTimerRef.current);
+        thankYouTimerRef.current = null;
+      }
       setBellTapRinging(false);
       setAckCelebration(false);
+      setPostCheckoutPhase('idle');
+      setSelectedStars(5);
+      setSubmittingRating(false);
+      hasSeenUnsettledRef.current = false;
+      triggeredSettlementKeyRef.current = null;
       if (pagerWheelRef.current) {
         pagerWheelRef.current.scrollTop = 0;
       }
@@ -152,6 +178,10 @@ export function VipPassOverlay({
       if (ackCelebrationTimerRef.current) {
         clearTimeout(ackCelebrationTimerRef.current);
         ackCelebrationTimerRef.current = null;
+      }
+      if (thankYouTimerRef.current) {
+        clearTimeout(thankYouTimerRef.current);
+        thankYouTimerRef.current = null;
       }
     };
   }, [open, isCheckedIn]);
@@ -304,6 +334,49 @@ export function VipPassOverlay({
 
   const hasPriorSettlement = settledTickets.length > 0;
   const isTabSettled = hasPriorSettlement && unsettledTickets.length === 0;
+
+  const settlementSessionKey = useMemo(() => {
+    if (!booking || !isTabSettled) return null;
+    const ids = settledTickets
+      .map((t) => t.idempotency_key || t.id)
+      .sort()
+      .join(',');
+    return `${booking.passCode.toUpperCase()}:${ids}`;
+  }, [booking, isTabSettled, settledTickets]);
+
+  // Trigger post-checkout Server Rating modal once when the checked-in session's tab settles
+  useEffect(() => {
+    if (!open || !booking || !isCheckedIn) return;
+
+    if (unsettledTickets.length > 0) {
+      hasSeenUnsettledRef.current = true;
+      return;
+    }
+
+    if (!isTabSettled || !settlementSessionKey) return;
+    if (triggeredSettlementKeyRef.current === settlementSessionKey) return;
+
+    const checkedInMs = booking.checkedInAt ? new Date(booking.checkedInAt).getTime() : 0;
+    const hasSessionSettledTicket = settledTickets.some((t) => {
+      const ts = new Date(t.updated_at || t.created_at).getTime();
+      return !checkedInMs || ts >= checkedInMs - 15_000;
+    });
+
+    if (!hasSeenUnsettledRef.current && !hasSessionSettledTicket) return;
+
+    triggeredSettlementKeyRef.current = settlementSessionKey;
+    setShowEntryQrModal(false);
+    setSelectedStars(5);
+    setPostCheckoutPhase('rate');
+  }, [
+    open,
+    booking,
+    isCheckedIn,
+    unsettledTickets.length,
+    isTabSettled,
+    settlementSessionKey,
+    settledTickets,
+  ]);
 
   // Active in-flight order tracker for Peek Mode (pending/sent -> preparing/making -> ready/completed)
   const activeOrderTracker = useMemo(() => {
@@ -622,6 +695,57 @@ export function VipPassOverlay({
     } finally {
       setSendingKind(null);
     }
+  };
+
+  const handleFinishPostCheckout = (rating: number | null) => {
+    if (submittingRating) return;
+    setSubmittingRating(true);
+
+    const createdAt = new Date().toISOString();
+    if (rating !== null) {
+      const payload = {
+        booth_id: boothInfo.code,
+        server_name: boothInfo.assignedServer.name,
+        rating,
+        created_at: createdAt,
+      };
+
+      // Persist rating locally immediately
+      try {
+        const raw = window.localStorage.getItem(SERVER_RATINGS_STORAGE_KEY);
+        const existing = raw ? (JSON.parse(raw) as unknown[]) : [];
+        const next = [payload, ...(Array.isArray(existing) ? existing.slice(0, 49) : [])];
+        window.localStorage.setItem(SERVER_RATINGS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      // Safely sync to optional Supabase `server_ratings` via server route (zero 404/400 browser errors)
+      void fetch('/api/server-ratings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).catch(() => {
+        // Local persistence already succeeded
+      });
+    }
+
+    setSubmittingRating(false);
+    setPostCheckoutPhase('thank_you');
+
+    if (thankYouTimerRef.current) {
+      clearTimeout(thankYouTimerRef.current);
+    }
+    const passCodeToClear = booking.passCode;
+    thankYouTimerRef.current = setTimeout(() => {
+      thankYouTimerRef.current = null;
+      setPostCheckoutPhase('idle');
+      if (onCompleteCheckoutSession) {
+        onCompleteCheckoutSession(passCodeToClear);
+      } else {
+        onCloseToMap();
+      }
+    }, 2500);
   };
 
   const announceCopy = (ok: boolean, url: string) => {
@@ -1730,6 +1854,160 @@ export function VipPassOverlay({
             >
               Close Entry QR
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* POST-CHECKOUT SERVER RATING & THANK-YOU CONFIRMATION MODAL */}
+      {postCheckoutPhase !== 'idle' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            postCheckoutPhase === 'rate'
+              ? `Rate ${boothInfo.assignedServer.name}`
+              : 'Thank you for partying at Interpol'
+          }
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#07040F]/88 backdrop-blur-xl px-5 py-6"
+        >
+          <div className="w-full max-w-[356px] rounded-[28px] border border-purple-400/30 bg-gradient-to-b from-[#1a1033]/98 via-[#110a24]/98 to-[#0a0616]/98 px-6 py-7 shadow-[0_24px_64px_rgba(0,0,0,0.8),0_0_44px_rgba(168,85,247,0.18)] text-center flex flex-col items-center">
+            {postCheckoutPhase === 'rate' ? (
+              <>
+                {/* Top Settled Pill Badge */}
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/45 text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-200 mb-5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_#34d399]" />
+                  TAB SETTLED • ₱0 DUE
+                </span>
+
+                {/* Assigned Server Portrait */}
+                <div className="relative mb-3">
+                  {boothInfo.assignedServer.avatarUrl &&
+                  avatarFailedId !== boothInfo.assignedServer.id ? (
+                    <img
+                      src={boothInfo.assignedServer.avatarUrl}
+                      alt={boothInfo.assignedServer.name}
+                      onError={() => setAvatarFailedId(boothInfo.assignedServer.id)}
+                      className="w-16 h-16 rounded-full object-cover ring-2 ring-purple-400/55 shadow-[0_0_24px_rgba(168,85,247,0.35)]"
+                    />
+                  ) : (
+                    <span className="w-16 h-16 rounded-full bg-gradient-to-br from-purple-500 to-violet-700 ring-2 ring-purple-400/55 flex items-center justify-center text-xl font-display font-extrabold text-white shadow-[0_0_24px_rgba(168,85,247,0.35)]">
+                      {boothInfo.assignedServer.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+
+                {/* Headline & Booth Subtitle */}
+                <h2 className="font-display font-extrabold text-[22px] text-white leading-tight">
+                  Rate {boothInfo.assignedServer.name}
+                </h2>
+                <p className="text-xs font-medium text-purple-200/75 mt-1">
+                  {boothInfo.spaceLabel}
+                </p>
+
+                {/* Interactive 5-Star Rating Selector */}
+                <div className="mt-5 mb-2 w-full flex flex-col items-center gap-2.5">
+                  <div
+                    role="radiogroup"
+                    aria-label={`Star rating for ${boothInfo.assignedServer.name}`}
+                    className="flex items-center justify-center gap-2"
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const active = star <= selectedStars;
+                      return (
+                        <button
+                          key={star}
+                          type="button"
+                          role="radio"
+                          aria-checked={selectedStars === star}
+                          aria-label={`${star} ${star === 1 ? 'star' : 'stars'}`}
+                          onClick={() => setSelectedStars(star)}
+                          className={`p-1 rounded-xl transition-all duration-150 cursor-pointer active:scale-90 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/70 ${
+                            active ? 'scale-105' : 'scale-100 opacity-65 hover:opacity-90'
+                          }`}
+                        >
+                          <svg
+                            className={`w-10 h-10 transition-all duration-150 ${
+                              active
+                                ? 'text-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.55)]'
+                                : 'text-purple-300/30'
+                            }`}
+                            fill={active ? 'currentColor' : 'none'}
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                          </svg>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/25 text-xs font-bold text-amber-200 tabular-nums">
+                    {STAR_RATING_LABELS[selectedStars] || '5.0 • Exceptional'}
+                  </span>
+                </div>
+
+                {/* Primary CTA + Subtle Skip */}
+                <div className="mt-5 w-full flex flex-col items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={submittingRating}
+                    onClick={() => handleFinishPostCheckout(selectedStars)}
+                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] text-white font-display font-bold text-sm tracking-wide shadow-[0_10px_28px_rgba(147,51,234,0.42)] transition-all disabled:opacity-60"
+                  >
+                    Submit Rating
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingRating}
+                    onClick={() => handleFinishPostCheckout(null)}
+                    className="px-4 py-1.5 text-xs font-semibold text-purple-300/65 hover:text-purple-200 transition-colors"
+                  >
+                    Skip
+                  </button>
+                </div>
+              </>
+            ) : (
+              /* THANK-YOU CONFIRMATION PHASE (2.5s AUTO-RETURN TO FLOORPLAN) */
+              <div className="py-4 flex flex-col items-center gap-3.5">
+                <div className="relative flex items-center justify-center">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-24 h-24 rounded-full border border-emerald-400/45 emerald-shockwave-ring"
+                  />
+                  <span className="thumbs-up-pop w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-400/60 shadow-[0_0_36px_rgba(16,185,129,0.45)] flex items-center justify-center text-emerald-300">
+                    <svg
+                      className="w-8 h-8"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="M5 13l4 4L19 7" />
+                    </svg>
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <h2 className="font-display font-extrabold text-2xl text-white">
+                    Thank You!
+                  </h2>
+                  <p className="text-sm font-semibold text-purple-100">
+                    Thank you for partying at Interpol
+                  </p>
+                  <p className="text-xs text-purple-300/75 pt-0.5">
+                    Your VIP session is complete
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

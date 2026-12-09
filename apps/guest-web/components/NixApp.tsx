@@ -453,6 +453,12 @@ export function NixApp() {
                   'success'
                 );
               }}
+              onCompleteCheckoutSession={(passCode) => {
+                store.completeCheckedInSession(passCode);
+                setBrowsingFloorplan(false);
+                setShowVipPass(false);
+                setSelectedTableId(null);
+              }}
               onToggleSplitPaid={handleToggleSplitPaid}
               onToast={showToast}
             />
