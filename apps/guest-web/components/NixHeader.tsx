@@ -103,8 +103,8 @@ export function NixHeader({
           aria-hidden="true"
         >
           <div
-            className={`pointer-events-none absolute rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_45%,transparent_72%)] ${
-              isConciergeHeader ? 'w-48 h-48' : 'w-36 h-36'
+            className={`pointer-events-none absolute rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)] ${
+              isConciergeHeader ? 'w-44 h-44' : 'w-36 h-36'
             }`}
           />
           <svg

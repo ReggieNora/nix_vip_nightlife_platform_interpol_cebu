@@ -350,8 +350,6 @@ export function NixApp() {
 
       {/* LOCKED 100dvh SEAMLESS MIDNIGHT-PURPLE CONTAINER */}
       <main className="relative h-full w-full max-w-[430px] bg-midnight flex flex-col overflow-hidden">
-        {/* Ambient Midnight Purple Top Aura */}
-        <div className="absolute top-0 inset-x-0 h-44 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
         {/* Subtle Bottom Floor Anchor Glow */}
         <div className="absolute bottom-0 inset-x-0 h-28 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
