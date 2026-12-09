@@ -79,6 +79,8 @@ export function VipPassOverlay({
   const [drawerSnap, setDrawerSnap] = useState<'expanded' | 'peek'>('peek');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [heroReadyPulse, setHeroReadyPulse] = useState(false);
+  const [bellTapRinging, setBellTapRinging] = useState(false);
+  const bellRingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
@@ -124,10 +126,21 @@ export function VipPassOverlay({
       drawerDragRef.current = null;
       setWheelIndex(0);
       setWheelProgress(0);
+      if (bellRingTimerRef.current) {
+        clearTimeout(bellRingTimerRef.current);
+        bellRingTimerRef.current = null;
+      }
+      setBellTapRinging(false);
       if (pagerWheelRef.current) {
         pagerWheelRef.current.scrollTop = 0;
       }
     }
+    return () => {
+      if (bellRingTimerRef.current) {
+        clearTimeout(bellRingTimerRef.current);
+        bellRingTimerRef.current = null;
+      }
+    };
   }, [open, isCheckedIn]);
 
   const handleDrawerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -521,6 +534,15 @@ export function VipPassOverlay({
 
   const handleSendTablePage = async (kind: TablePageKind) => {
     if (sendingKind || cooldownRemainingSec > 0) return;
+    if (bellRingTimerRef.current) {
+      clearTimeout(bellRingTimerRef.current);
+    }
+    setBellTapRinging(true);
+    bellRingTimerRef.current = setTimeout(() => {
+      setBellTapRinging(false);
+      bellRingTimerRef.current = null;
+    }, 820);
+
     setSendingKind(kind);
     try {
       const created = await sendPage({
@@ -863,6 +885,12 @@ export function VipPassOverlay({
                 {/* Concierge Service Bell Icon */}
                 <svg
                   className={`w-9 h-9 ${
+                    bellTapRinging
+                      ? 'bell-ring-tap'
+                      : isPagerLocked
+                        ? 'bell-ring-ambient'
+                        : ''
+                  } ${
                     isPagerLocked && latestBoothPage?.status === 'acknowledged'
                       ? 'text-emerald-200 drop-shadow-[0_0_10px_rgba(52,211,153,0.6)]'
                       : 'text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]'
@@ -880,8 +908,12 @@ export function VipPassOverlay({
                   />
                 </svg>
 
-                <span className="font-display font-extrabold text-[17px] tracking-wider uppercase leading-tight drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)]">
-                  CALL {boothInfo.assignedHost.toUpperCase()}
+                <span
+                  className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)] ${
+                    isPagerLocked ? 'text-[15.5px]' : 'text-[17px]'
+                  }`}
+                >
+                  {isPagerLocked ? 'CALLING' : 'CALL'} {boothInfo.assignedServer.name.toUpperCase()}
                 </span>
 
                 <span
@@ -894,7 +926,7 @@ export function VipPassOverlay({
                   }`}
                 >
                   {sendingKind
-                    ? 'SENDING...'
+                    ? 'SENT • WAITING'
                     : isPagerLocked
                       ? latestBoothPage?.status === 'acknowledged'
                         ? 'ON THE WAY'
