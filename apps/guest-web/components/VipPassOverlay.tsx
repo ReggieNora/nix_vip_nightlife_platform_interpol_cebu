@@ -78,10 +78,12 @@ export function VipPassOverlay({
   const [showPaidReceipt, setShowPaidReceipt] = useState(false);
   const [drawerSnap, setDrawerSnap] = useState<'expanded' | 'peek'>('expanded');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
+  const [heroReadyPulse, setHeroReadyPulse] = useState(false);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
   const [wheelProgress, setWheelProgress] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const prevCooldownActiveRef = useRef(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const drawerDragRef = useRef<{
     pointerId: number;
@@ -243,14 +245,6 @@ export function VipPassOverlay({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showEntryQrModal]);
 
-  // 1-second ticker while checked-in concierge is open for smooth 60s pager cooldown
-  useEffect(() => {
-    if (!open || !booking || !isCheckedIn) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [open, booking, isCheckedIn]);
-
   const boothInfo = useMemo(() => {
     if (!booking) return null;
     return getBoothPilotInfo(booking.tableId, booking.tableName, tableZone);
@@ -398,13 +392,41 @@ export function VipPassOverlay({
     return pages.find((p) => normalizeBoothCode(p.table_code) === targetCode) || null;
   }, [booking, pages]);
 
-  const cooldownRemainingSec = useMemo(() => {
-    if (!latestBoothPage) return 0;
-    const elapsedSec = Math.floor(
-      (nowMs - new Date(latestBoothPage.created_at).getTime()) / 1000
-    );
-    return Math.max(0, TABLE_PAGE_COOLDOWN_SECONDS - Math.max(0, elapsedSec));
-  }, [latestBoothPage, nowMs]);
+  const cooldownTotalMs = TABLE_PAGE_COOLDOWN_SECONDS * 1000;
+  const cooldownElapsedMs = useMemo(() => {
+    if (!latestBoothPage) return cooldownTotalMs;
+    return Math.max(0, nowMs - new Date(latestBoothPage.created_at).getTime());
+  }, [cooldownTotalMs, latestBoothPage, nowMs]);
+
+  const cooldownRemainingMs = latestBoothPage
+    ? Math.max(0, cooldownTotalMs - cooldownElapsedMs)
+    : 0;
+  const cooldownRemainingSec = Math.ceil(cooldownRemainingMs / 1000);
+  const cooldownUnshadedDeg =
+    cooldownRemainingMs > 0
+      ? Math.max(0, Math.min(360, (cooldownElapsedMs / cooldownTotalMs) * 360))
+      : 360;
+  const isCooldownActive = cooldownRemainingMs > 0;
+
+  // Smooth 100ms ticker during active 60s radial clock-sweep cooldown (quiet 1s ticker when idle)
+  useEffect(() => {
+    if (!open || !booking || !isCheckedIn) return;
+    setNowMs(Date.now());
+    const intervalMs = isCooldownActive || Boolean(sendingKind) ? 100 : 1000;
+    const id = window.setInterval(() => setNowMs(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [open, booking, isCheckedIn, isCooldownActive, sendingKind]);
+
+  // Subtle completion pulse when the radial cooldown sweep hits 360deg (0s remaining)
+  useEffect(() => {
+    const wasActive = prevCooldownActiveRef.current;
+    prevCooldownActiveRef.current = isCooldownActive;
+    if (wasActive && !isCooldownActive) {
+      setHeroReadyPulse(true);
+      const timer = window.setTimeout(() => setHeroReadyPulse(false), 850);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isCooldownActive]);
 
   if (!open || !booking || !boothInfo) return null;
 
@@ -769,43 +791,21 @@ export function VipPassOverlay({
 
       {/* Zero-Scroll Two-Layer Interactive Stage */}
       <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-midnight">
-        {/* LAYER 1: BACKGROUND AMBIENT STAGE — HERO CALL SERVER COMMAND ORB (PEEK MODE) */}
+        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + RADIAL COOLDOWN SWEEP */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 pb-[136px] text-center bg-[radial-gradient(circle_at_50%_42%,rgba(168,85,247,0.22),rgba(7,4,15,0.96)_70%)]"
+          className="absolute inset-0 z-10 flex items-center justify-center px-6 pb-[132px] text-center bg-[radial-gradient(circle_at_50%_42%,rgba(168,85,247,0.22),rgba(7,4,15,0.96)_70%)]"
         >
-          {/* Ambient Live Status Pill */}
-          <div className="mb-6">
-            {latestBoothPage?.status === 'pending' ? (
-              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200 shadow-[0_0_18px_rgba(245,158,11,0.22)]">
-                <span className="w-2 h-2 rounded-full bg-amber-300 animate-ping" />
-                <span>Sent to {latestBoothPage.assigned_host} • Waiting...</span>
-              </span>
-            ) : latestBoothPage?.status === 'acknowledged' ? (
-              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-xs font-extrabold text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.25)]">
-                <span className="w-2 h-2 rounded-full bg-emerald-300" />
-                <span>
-                  {latestBoothPage.acknowledged_by || latestBoothPage.assigned_host} is on the way
-                </span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-purple-500/15 border border-purple-400/35 text-[11px] font-bold text-purple-200 tracking-wide">
-                <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                <span>
-                  {boothInfo.spaceLabel} • Direct VIP Bell
-                </span>
-              </span>
-            )}
-          </div>
-
           {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
           <div className="relative flex items-center justify-center">
-            {!isPagerLocked && (
+            {(!isPagerLocked || heroReadyPulse) && (
               <>
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute w-52 h-52 rounded-full bg-purple-500/15 animate-ping"
-                  style={{ animationDuration: '2.8s' }}
+                  className={`pointer-events-none absolute w-52 h-52 rounded-full animate-ping ${
+                    heroReadyPulse ? 'bg-purple-400/35' : 'bg-purple-500/15'
+                  }`}
+                  style={{ animationDuration: heroReadyPulse ? '0.85s' : '2.8s' }}
                 />
                 <span
                   aria-hidden="true"
@@ -818,70 +818,82 @@ export function VipPassOverlay({
               type="button"
               disabled={isPagerLocked}
               onClick={() => void handleSendTablePage('need_server')}
-              aria-label={`Call ${boothInfo.assignedHost} for immediate table service`}
-              className={`relative z-10 w-44 h-44 rounded-full flex flex-col items-center justify-center gap-1.5 px-4 transition-all select-none ${
+              aria-label={
                 isPagerLocked
                   ? latestBoothPage?.status === 'acknowledged'
-                    ? 'bg-emerald-950/90 border-2 border-emerald-400/55 text-emerald-100 shadow-[0_0_42px_rgba(16,185,129,0.28)] cursor-not-allowed'
-                    : 'bg-plum/95 border-2 border-amber-400/50 text-amber-100 shadow-[0_0_36px_rgba(245,158,11,0.22)] cursor-not-allowed'
-                  : 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 text-white shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                    ? `${latestBoothPage.acknowledged_by || boothInfo.assignedHost} is on the way, ready in ${cooldownRemainingSec} seconds`
+                    : `Sent to ${boothInfo.assignedHost}, waiting, ready in ${cooldownRemainingSec} seconds`
+                  : `Call ${boothInfo.assignedHost} for immediate table service`
+              }
+              className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
+                isPagerLocked
+                  ? latestBoothPage?.status === 'acknowledged'
+                    ? 'border border-emerald-300/65 ring-2 ring-inset ring-emerald-300/75 shadow-[0_0_46px_rgba(16,185,129,0.4),inset_0_0_24px_rgba(16,185,129,0.26)] cursor-not-allowed'
+                    : 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
+                  : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
+                      heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
+                    }`
               }`}
             >
-              {/* Concierge Service Bell Icon */}
-              <svg
-                className={`w-9 h-9 ${
-                  isPagerLocked
-                    ? latestBoothPage?.status === 'acknowledged'
-                      ? 'text-emerald-300'
-                      : 'text-amber-300'
-                    : 'text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]'
-                }`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+              {/* Radial Clock-Sweep ("Unshading Pie") Cooldown Overlay */}
+              {isPagerLocked && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full z-10"
+                  style={{
+                    background: sendingKind
+                      ? 'rgba(15, 10, 30, 0.72)'
+                      : `conic-gradient(transparent 0deg, transparent ${cooldownUnshadedDeg.toFixed(1)}deg, rgba(15, 10, 30, 0.72) ${cooldownUnshadedDeg.toFixed(1)}deg, rgba(15, 10, 30, 0.72) 360deg)`,
+                  }}
                 />
-              </svg>
-
-              {sendingKind ? (
-                <span className="font-display font-extrabold text-sm tracking-wider uppercase">
-                  Sending...
-                </span>
-              ) : cooldownRemainingSec > 0 ? (
-                <>
-                  <span className="font-display font-extrabold text-base tracking-wide uppercase">
-                    {latestBoothPage?.status === 'acknowledged' ? 'ON THE WAY' : 'PAGED'}
-                  </span>
-                  <span className="text-[11px] font-bold opacity-85 tabular-nums">
-                    Ready in {cooldownRemainingSec}s
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="font-display font-extrabold text-[17px] tracking-wider uppercase leading-tight drop-shadow-[0_2px_6px_rgba(7,4,15,0.4)]">
-                    CALL {boothInfo.assignedHost.toUpperCase()}
-                  </span>
-                  <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-purple-100/85">
-                    CALL SERVER
-                  </span>
-                </>
               )}
+
+              {/* Integrated Orb Content (Above Radial Overlay) */}
+              <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
+                {/* Concierge Service Bell Icon */}
+                <svg
+                  className={`w-9 h-9 ${
+                    isPagerLocked && latestBoothPage?.status === 'acknowledged'
+                      ? 'text-emerald-200 drop-shadow-[0_0_10px_rgba(52,211,153,0.6)]'
+                      : 'text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]'
+                  }`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                  />
+                </svg>
+
+                <span className="font-display font-extrabold text-[17px] tracking-wider uppercase leading-tight drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)]">
+                  CALL {boothInfo.assignedHost.toUpperCase()}
+                </span>
+
+                <span
+                  className={`text-[10px] font-extrabold uppercase tracking-[0.18em] drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)] ${
+                    isPagerLocked && latestBoothPage?.status === 'acknowledged'
+                      ? 'text-emerald-200'
+                      : isPagerLocked
+                        ? 'text-amber-200'
+                        : 'text-purple-100/90'
+                  }`}
+                >
+                  {sendingKind
+                    ? 'SENDING...'
+                    : isPagerLocked
+                      ? latestBoothPage?.status === 'acknowledged'
+                        ? 'ON THE WAY'
+                        : 'SENT • WAITING'
+                      : 'CALL SERVER'}
+                </span>
+              </div>
             </button>
           </div>
-
-          <p className="mt-6 text-xs font-medium text-purple-200/80 max-w-[230px] leading-snug">
-            {isPagerLocked
-              ? latestBoothPage?.status === 'acknowledged'
-                ? `${latestBoothPage.acknowledged_by || boothInfo.assignedHost} has acknowledged your table.`
-                : `Alert sent silently to ${boothInfo.assignedHost}'s wristband & POS.`
-              : 'Tap for immediate table service'}
-          </p>
         </div>
 
         {/* LAYER 2: GRAB-STYLE INTERACTIVE BOTTOM SHEET DRAWER (EXPANDED <-> PEEK) */}
