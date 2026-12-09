@@ -17,7 +17,7 @@ import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
 
 const PAGER_ITEM_HEIGHT = 54;
-const DRAWER_PEEK_HEIGHT = 128;
+const DRAWER_PEEK_HEIGHT = 120;
 
 const PAGER_WHEEL_FADE_MASK = {
   WebkitMaskImage:
@@ -79,6 +79,7 @@ export function VipPassOverlay({
   const [drawerSnap, setDrawerSnap] = useState<'expanded' | 'peek'>('expanded');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [heroReadyPulse, setHeroReadyPulse] = useState(false);
+  const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
   const [wheelProgress, setWheelProgress] = useState<number>(0);
@@ -927,26 +928,55 @@ export function VipPassOverlay({
             }}
             className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-4 pt-2.5 pb-3 border-b border-purple-500/20 bg-gradient-to-b from-velvet/80 to-transparent space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-400/70"
           >
-            {/* Centered Pill Grab Handle + Subtle State Hint */}
-            <div className="flex flex-col items-center gap-1">
-              <div className="w-12 h-1.5 rounded-full bg-purple-400/40" />
-              <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-purple-300/65">
-                {drawerSnap === 'expanded'
-                  ? '⌄ Slide down for Quick Call'
-                  : '⌃ Slide up for Live Tab & QR'}
-              </span>
+            {/* Sleek Centered Pill Grab Handle */}
+            <div className="flex justify-center pt-0.5 pb-1">
+              <div className="w-10 h-1 rounded-full bg-purple-400/40" />
             </div>
 
-            {/* Booth Identity & Status Pill */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="font-display font-extrabold text-sm text-white tracking-wide truncate">
+            {/* Booth Identity, Server Avatar + Star Rating & Status Pill */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 space-y-1.5">
+                <h2 className="font-display font-extrabold text-sm text-white tracking-wide truncate leading-tight">
                   {boothInfo.spaceLabel}
                 </h2>
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-200/85">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-                  <span>Hosted by {boothInfo.assignedHost}</span>
-                </p>
+                <div className="flex items-center gap-2 min-w-0">
+                  {/* Circular Server Avatar with Bottom-Right Live Status Dot */}
+                  <div className="relative shrink-0 w-7 h-7">
+                    {boothInfo.assignedServer.avatarUrl &&
+                    avatarFailedId !== boothInfo.assignedServer.id ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={boothInfo.assignedServer.avatarUrl}
+                        alt={`${boothInfo.assignedServer.name} (${boothInfo.assignedServer.role})`}
+                        onError={() => setAvatarFailedId(boothInfo.assignedServer.id)}
+                        className="w-7 h-7 rounded-full object-cover ring-1 ring-purple-400/40 bg-velvet"
+                      />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className="w-7 h-7 rounded-full bg-gradient-to-br from-purple-500 to-violet-700 ring-1 ring-purple-400/40 flex items-center justify-center text-[11px] font-display font-extrabold text-white"
+                      >
+                        {boothInfo.assignedServer.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#170e2c] shadow-[0_0_6px_#34d399]"
+                    />
+                  </div>
+
+                  <span className="text-xs font-semibold text-purple-100/90 truncate">
+                    Hosted by {boothInfo.assignedServer.name}
+                  </span>
+
+                  <span
+                    aria-label={`Rated ${boothInfo.assignedServer.rating.toFixed(1)} out of 5 stars`}
+                    className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-amber-300 bg-amber-400/10 border border-amber-400/25 px-1.5 py-0.5 rounded-full leading-none tabular-nums"
+                  >
+                    <span aria-hidden="true">★</span>
+                    <span>{boothInfo.assignedServer.rating.toFixed(1)}</span>
+                  </span>
+                </div>
               </div>
               <span
                 className={`shrink-0 px-2.5 py-0.5 rounded-full border text-[9px] font-extrabold uppercase tracking-wider ${

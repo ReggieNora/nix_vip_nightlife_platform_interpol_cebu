@@ -33,12 +33,21 @@ export interface SharedApprovedComp {
   resolvedAt?: string | null;
 }
 
+export interface AssignedServerProfile {
+  id: string;
+  name: string;
+  role: string;
+  avatarUrl: string | null;
+  rating: number;
+}
+
 export interface BoothPilotInfo {
   code: string;
   zoneLabel: string;
   spaceLabel: string;
   assignedHost: string;
   assignedHostFull: string;
+  assignedServer: AssignedServerProfile;
 }
 
 export const TABLE_PAGE_COOLDOWN_SECONDS = 60;
@@ -121,8 +130,23 @@ export function getBoothPilotInfo(
   // Route flagship DJ skyboxes and VIP Couches V1–V4 to Marco (VIP Lead), V5–V6 & High-Tops to Ken (Floor)
   const isKenSection =
     code === 'V5' || code === 'V6' || code.startsWith('H') || code.startsWith('B');
-  const assignedHost = isKenSection ? 'Ken' : 'Marco';
-  const assignedHostFull = isKenSection ? 'Ken (Floor)' : 'Marco (VIP Lead)';
+  const assignedServer: AssignedServerProfile = isKenSection
+    ? {
+        id: 'staff-ken',
+        name: 'Ken',
+        role: 'Floor',
+        avatarUrl: '/avatars/ken.jpg',
+        rating: 4.8,
+      }
+    : {
+        id: 'staff-marco',
+        name: 'Marco',
+        role: 'VIP Lead',
+        avatarUrl: '/avatars/marco.jpg',
+        rating: 4.9,
+      };
+  const assignedHost = assignedServer.name;
+  const assignedHostFull = `${assignedServer.name} (${assignedServer.role})`;
 
   void tableName;
   return {
@@ -131,6 +155,7 @@ export function getBoothPilotInfo(
     spaceLabel,
     assignedHost,
     assignedHostFull,
+    assignedServer,
   };
 }
 
