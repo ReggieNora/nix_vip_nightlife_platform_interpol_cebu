@@ -894,29 +894,32 @@ export function VipPassOverlay({
         >
           {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
           <div className="relative flex items-center justify-center">
-            {((!isPagerLocked && !ackCelebration) || heroReadyPulse || ackCelebration) && (
+            {ackCelebration ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-emerald-400/70 shadow-[0_0_32px_rgba(52,211,153,0.45)] emerald-shockwave-ring"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/35 shadow-[0_0_44px_rgba(52,211,153,0.3)]"
+                />
+              </>
+            ) : (!isPagerLocked || heroReadyPulse) ? (
               <>
                 <span
                   aria-hidden="true"
                   className={`pointer-events-none absolute w-52 h-52 rounded-full animate-ping ${
-                    ackCelebration
-                      ? 'bg-emerald-400/30'
-                      : heroReadyPulse
-                        ? 'bg-purple-400/35'
-                        : 'bg-purple-500/15'
+                    heroReadyPulse ? 'bg-purple-400/35' : 'bg-purple-500/15'
                   }`}
-                  style={{ animationDuration: ackCelebration || heroReadyPulse ? '1s' : '2.8s' }}
+                  style={{ animationDuration: heroReadyPulse ? '0.85s' : '2.8s' }}
                 />
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute w-48 h-48 rounded-full border transition-all duration-300 ${
-                    ackCelebration
-                      ? 'border-emerald-300/60 shadow-[0_0_52px_rgba(16,185,129,0.45)]'
-                      : 'border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.35)]'
-                  }`}
+                  className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.35)]"
                 />
               </>
-            )}
+            ) : null}
 
             <button
               type="button"
@@ -931,7 +934,7 @@ export function VipPassOverlay({
               }
               className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
                 ackCelebration
-                  ? 'scale-[1.03] border border-emerald-300/80 ring-2 ring-inset ring-emerald-300/85 shadow-[0_0_54px_rgba(16,185,129,0.52),inset_0_0_28px_rgba(16,185,129,0.32)] cursor-default'
+                  ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
                   : isPagerLocked
                     ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
                     : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
@@ -954,7 +957,7 @@ export function VipPassOverlay({
 
               {/* Integrated Orb Content (Above Radial Overlay) */}
               <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
-                {/* Morphing Icon Slot: Ringing Bell <-> Celebratory Thumbs-Up */}
+                {/* Morphing Icon Slot: Ringing Bell <-> Crisp White Thumbs-Up */}
                 <div className="relative w-9 h-9 flex items-center justify-center">
                   {/* Concierge Service Bell Icon */}
                   <svg
@@ -982,10 +985,10 @@ export function VipPassOverlay({
                     />
                   </svg>
 
-                  {/* Celebratory Thumbs-Up Confirmation Icon */}
+                  {/* Crisp White Thumbs-Up Confirmation Icon */}
                   {ackCelebration && (
                     <svg
-                      className="thumbs-up-pop absolute inset-0 w-9 h-9 text-emerald-200 drop-shadow-[0_0_12px_rgba(52,211,153,0.75)]"
+                      className="thumbs-up-pop absolute inset-0 w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
                       fill="none"
                       stroke="currentColor"
                       strokeWidth="2"
@@ -1002,12 +1005,12 @@ export function VipPassOverlay({
 
                 {/* Main Bold Orb Headline */}
                 <span
-                  className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)] ${
+                  className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)] ${
                     ackCelebration
-                      ? 'text-[16px] text-emerald-100'
+                      ? 'text-[16px]'
                       : isPagerLocked
-                        ? 'text-[15.5px] text-white'
-                        : 'text-[17px] text-white'
+                        ? 'text-[15.5px]'
+                        : 'text-[17px]'
                   }`}
                 >
                   {ackCelebration
@@ -1017,9 +1020,9 @@ export function VipPassOverlay({
                       : `CALL ${boothInfo.assignedServer.name.toUpperCase()}`}
                 </span>
 
-                {/* Sub-Label: Hidden During Active Cooldown, Shown When Idle or Celebratory Ack */}
+                {/* Sub-Label: Hidden During Active Cooldown, Crisp White When Idle or Ack */}
                 {ackCelebration ? (
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-200 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
                     {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
                   </span>
                 ) : !isPagerLocked ? (
