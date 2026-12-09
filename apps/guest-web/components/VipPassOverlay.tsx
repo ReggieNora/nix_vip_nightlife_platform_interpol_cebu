@@ -808,11 +808,6 @@ export function VipPassOverlay({
         >
           {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
           <div className="relative flex items-center justify-center">
-            {/* Soft Self-Contained Radial Halo Behind Orb (Never Touches or Clips Against Header Edge) */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute w-80 h-80 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_44%,transparent_70%)]"
-            />
             {(!isPagerLocked || heroReadyPulse) && (
               <>
                 <span

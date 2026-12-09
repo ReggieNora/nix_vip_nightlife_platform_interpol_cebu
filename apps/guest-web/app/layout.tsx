@@ -30,7 +30,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-midnight font-sans antialiased">
+      <body className="h-[100dvh] min-h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-[#090512] bg-[radial-gradient(ellipse_90%_45%_at_50%_0%,rgba(126,34,206,0.34)_0%,rgba(76,29,149,0.16)_48%,transparent_82%),radial-gradient(circle_at_50%_52%,rgba(147,51,234,0.14)_0%,transparent_55%)] font-sans antialiased">
         {children}
       </body>
     </html>

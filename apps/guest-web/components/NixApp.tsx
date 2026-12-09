@@ -349,7 +349,7 @@ export function NixApp() {
       </div>
 
       {/* LOCKED 100dvh SEAMLESS MIDNIGHT-PURPLE CONTAINER */}
-      <main className="relative h-full w-full max-w-[430px] bg-midnight flex flex-col overflow-hidden">
+      <main className="relative h-full w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden">
         {/* Subtle Bottom Floor Anchor Glow */}
         <div className="absolute bottom-0 inset-x-0 h-28 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
