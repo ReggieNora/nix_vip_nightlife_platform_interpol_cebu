@@ -35,6 +35,7 @@ export type DrinkTicketStatus =
   | 'delivered'
   | 'settled'
   | 'paid'
+  | 'closed'
   | 'fulfilled_manual'
   | 'fulfilled_bar'
   | 'manual_override';

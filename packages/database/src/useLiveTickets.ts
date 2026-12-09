@@ -40,10 +40,13 @@ const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
   'delivered',
   'settled',
   'paid',
+  'closed',
   'fulfilled_manual',
   'fulfilled_bar',
   'manual_override',
 ]);
+
+const SETTLED_STATUSES = new Set<DrinkTicketStatus>(['settled', 'paid', 'closed']);
 
 function sortTicketsOldestFirst(list: DrinkTicket[]): DrinkTicket[] {
   return [...list].sort(
@@ -69,8 +72,16 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
     ) {
       continue;
     }
+    // Terminal settled/paid/closed status always wins over non-settled status regardless of device clock skew
+    if (existing && SETTLED_STATUSES.has(existing.status) && !SETTLED_STATUSES.has(t.status)) {
+      if (t.status !== 'sent') continue;
+    }
     // Preserve newer optimistic/remote status updates over older in-flight poll snapshots
-    if (existing && getTicketTimestamp(t) < getTicketTimestamp(existing)) {
+    if (
+      existing &&
+      !(SETTLED_STATUSES.has(t.status) && !SETTLED_STATUSES.has(existing.status)) &&
+      getTicketTimestamp(t) < getTicketTimestamp(existing)
+    ) {
       continue;
     }
     const isReopened = t.status === 'sent';
@@ -404,29 +415,17 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: '*',
           schema: 'public',
           table: 'drink_tickets',
         },
-        (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'drink_tickets',
-        },
-        (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'drink_tickets',
-        },
-        (payload) => handleRealtimeDelete(payload.old as Record<string, unknown> | undefined)
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            handleRealtimeDelete(payload.old as Record<string, unknown> | undefined);
+          } else {
+            handleRealtimeRow(payload.new as Record<string, unknown> | undefined);
+          }
+        }
       )
       .subscribe();
 

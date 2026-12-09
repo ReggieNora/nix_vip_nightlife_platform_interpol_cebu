@@ -848,25 +848,51 @@ export async function settleBoothTickets(
 
   const supabase = createNixSupabaseClient();
   if (supabase) {
-    if (matchingLocal.length > 0) {
-      const { error } = await supabase
-        .from('drink_tickets')
-        .update({ status: 'settled', updated_at: nowIso })
-        .eq('table_id', code)
-        .eq('venue_id', venueId);
+    // Always update ALL remote `drink_tickets` rows for this booth first (even if local cache was empty)
+    const { data: updatedRows, error: updateError } = await supabase
+      .from('drink_tickets')
+      .update({ status: 'settled', updated_at: nowIso })
+      .eq('table_id', code)
+      .select('id');
 
-      if (error) {
-        for (const ticket of settledList) {
-          const res = await upsertTicketInSupabase(ticket, 5000);
-          if (res.missingTable) {
-            void mirrorTicketToLocalBridge(ticket);
-          }
+    if (updateError) {
+      // Fallback: if schema uses `booth_id` instead of `table_id`, try updating by `booth_id`
+      if (isSupabaseMissingColumnError(updateError)) {
+        const { data: boothUpdated, error: boothErr } = await supabase
+          .from('drink_tickets')
+          .update({ status: 'settled', updated_at: nowIso })
+          .eq('booth_id', code)
+          .select('id');
+
+        if (!boothErr && Array.isArray(boothUpdated) && boothUpdated.length > 0) {
+          return settledList;
         }
       }
-    } else {
-      const res = await upsertTicketInSupabase(settledList[0], 5000);
+
+      for (const ticket of settledList) {
+        const res = await upsertTicketInSupabase(ticket, 5000);
+        if (res.missingTable) {
+          void mirrorTicketToLocalBridge(ticket);
+        }
+      }
+    } else if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+      // Zero existing remote rows for this booth (settled minimum before ordering drinks) — upsert marker
+      const markerToInsert =
+        settledList[0] ?? {
+          id: generateUuid(),
+          idempotency_key: generateUuid(),
+          table_id: code,
+          items: [],
+          status: 'settled' as const,
+          notes: settlementNote,
+          staff_name: input.staffName || 'VIP Server',
+          venue_id: venueId,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      const res = await upsertTicketInSupabase(markerToInsert, 5000);
       if (res.missingTable) {
-        void mirrorTicketToLocalBridge(settledList[0]);
+        void mirrorTicketToLocalBridge(markerToInsert);
       }
     }
   }
@@ -905,10 +931,12 @@ export async function flushOfflineQueue(
       localMatch?.status === 'delivered' ||
       localMatch?.status === 'settled' ||
       localMatch?.status === 'paid' ||
+      localMatch?.status === 'closed' ||
       ticket.status === 'fulfilled_manual' ||
       ticket.status === 'manual_override' ||
       ticket.status === 'settled' ||
-      ticket.status === 'paid'
+      ticket.status === 'paid' ||
+      ticket.status === 'closed'
     ) {
       const targetStatus: DrinkTicketStatus =
         localMatch?.status && localMatch.status !== 'cached' && localMatch.status !== 'pending'

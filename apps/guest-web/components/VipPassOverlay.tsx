@@ -74,6 +74,7 @@ export function VipPassOverlay({
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [liveMessage, setLiveMessage] = useState('');
   const [showEntryQrModal, setShowEntryQrModal] = useState(false);
+  const [showPaidReceipt, setShowPaidReceipt] = useState(false);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
   const [wheelProgress, setWheelProgress] = useState<number>(0);
@@ -90,7 +91,7 @@ export function VipPassOverlay({
 
   const { tickets, supabaseSyncStatus } = useLiveTickets({
     venueId,
-    pollIntervalMs: 2500,
+    pollIntervalMs: 2000,
   });
 
   const { pages, approvedComps, tablePagerSyncStatus, sendPage } = useTablePages({
@@ -103,6 +104,7 @@ export function VipPassOverlay({
   useEffect(() => {
     if (!open || !isCheckedIn) {
       setShowEntryQrModal(false);
+      setShowPaidReceipt(false);
       setWheelIndex(0);
       setWheelProgress(0);
       if (pagerWheelRef.current) {
@@ -183,46 +185,55 @@ export function VipPassOverlay({
     return getBoothPilotInfo(booking.tableId, booking.tableName, tableZone);
   }, [booking, tableZone]);
 
-  // Fetch all active & settled non-canceled drink tickets for this guest's assigned booth
-  const boothTickets = useMemo(() => {
-    if (!booking) return [];
+  // Split active/unsettled vs settled/paid/closed non-canceled drink tickets for this booth
+  const { unsettledTickets, settledTickets } = useMemo(() => {
+    if (!booking) return { unsettledTickets: [], settledTickets: [] };
     const targetCode = normalizeBoothCode(booking.tableId);
-    return tickets.filter((t) => {
+    const unsettled: typeof tickets = [];
+    const settled: typeof tickets = [];
+
+    for (const t of tickets) {
       const statusLower = String(t.status || '').toLowerCase();
       if (statusLower === 'canceled' || statusLower === 'cancelled' || statusLower === 'void') {
-        return false;
+        continue;
       }
-      return normalizeBoothCode(t.table_id) === targetCode;
-    });
+      if (normalizeBoothCode(t.table_id) !== targetCode) {
+        continue;
+      }
+      if (statusLower === 'settled' || statusLower === 'paid' || statusLower === 'closed') {
+        settled.push(t);
+      } else {
+        unsettled.push(t);
+      }
+    }
+
+    return { unsettledTickets: unsettled, settledTickets: settled };
   }, [booking, tickets]);
 
-  const isTabSettled = useMemo(() => {
-    if (boothTickets.length === 0) return false;
-    return boothTickets.every((t) => {
-      const statusLower = String(t.status || '').toLowerCase();
-      return statusLower === 'settled' || statusLower === 'paid';
-    });
-  }, [boothTickets]);
+  const hasPriorSettlement = settledTickets.length > 0;
+  const isTabSettled = hasPriorSettlement && unsettledTickets.length === 0;
 
-  // Aggregate live items ordered on this booth (pre-ordered bottles + active & settled live POS tickets)
-  const liveTabItems = useMemo<LiveTabLineItem[]>(() => {
+  // Aggregate active unpaid items (pre-ordered bottles only before first settlement + unsettled POS tickets)
+  const unsettledTabItems = useMemo<LiveTabLineItem[]>(() => {
     if (!booking) return [];
     const byKey = new Map<string, LiveTabLineItem>();
 
-    for (const bottle of booking.preorderedBottles || []) {
-      if (bottle.qty <= 0) continue;
-      const key = `pre-${bottle.id}`;
-      byKey.set(key, {
-        key,
-        name: bottle.name,
-        qty: bottle.qty,
-        unitPricePhp: bottle.price,
-        lineTotalPhp: bottle.qty * bottle.price,
-        source: 'preorder',
-      });
+    if (!hasPriorSettlement) {
+      for (const bottle of booking.preorderedBottles || []) {
+        if (bottle.qty <= 0) continue;
+        const key = `pre-${bottle.id}`;
+        byKey.set(key, {
+          key,
+          name: bottle.name,
+          qty: bottle.qty,
+          unitPricePhp: bottle.price,
+          lineTotalPhp: bottle.qty * bottle.price,
+          source: 'preorder',
+        });
+      }
     }
 
-    for (const ticket of boothTickets) {
+    for (const ticket of unsettledTickets) {
       for (const item of ticket.items) {
         const key = `live-${item.sku_id}`;
         const existing = byKey.get(key);
@@ -243,7 +254,48 @@ export function VipPassOverlay({
     }
 
     return Array.from(byKey.values());
-  }, [booking, boothTickets]);
+  }, [booking, hasPriorSettlement, unsettledTickets]);
+
+  // Aggregate paid / settled items for the collapsible "Paid Receipt" list
+  const settledTabItems = useMemo<LiveTabLineItem[]>(() => {
+    if (!booking || !hasPriorSettlement) return [];
+    const byKey = new Map<string, LiveTabLineItem>();
+
+    for (const bottle of booking.preorderedBottles || []) {
+      if (bottle.qty <= 0) continue;
+      const key = `pre-${bottle.id}`;
+      byKey.set(key, {
+        key,
+        name: bottle.name,
+        qty: bottle.qty,
+        unitPricePhp: bottle.price,
+        lineTotalPhp: bottle.qty * bottle.price,
+        source: 'preorder',
+      });
+    }
+
+    for (const ticket of settledTickets) {
+      for (const item of ticket.items) {
+        const key = `settled-${item.sku_id}`;
+        const existing = byKey.get(key);
+        if (existing) {
+          existing.qty += item.qty;
+          existing.lineTotalPhp += item.qty * item.unit_price_php;
+        } else {
+          byKey.set(key, {
+            key,
+            name: item.name,
+            qty: item.qty,
+            unitPricePhp: item.unit_price_php,
+            lineTotalPhp: item.qty * item.unit_price_php,
+            source: 'live',
+          });
+        }
+      }
+    }
+
+    return Array.from(byKey.values());
+  }, [booking, hasPriorSettlement, settledTickets]);
 
   const boothApprovedComps = useMemo(() => {
     if (!booking) return [];
@@ -251,10 +303,17 @@ export function VipPassOverlay({
     return approvedComps.filter((c) => normalizeBoothCode(c.tableCode) === targetCode);
   }, [booking, approvedComps]);
 
-  const grossOrderedPhp = useMemo(
-    () => liveTabItems.reduce((sum, item) => sum + item.lineTotalPhp, 0),
-    [liveTabItems]
+  const unsettledGrossPhp = useMemo(
+    () => unsettledTabItems.reduce((sum, item) => sum + item.lineTotalPhp, 0),
+    [unsettledTabItems]
   );
+
+  const settledGrossPhp = useMemo(
+    () => settledTabItems.reduce((sum, item) => sum + item.lineTotalPhp, 0),
+    [settledTabItems]
+  );
+
+  const totalOrderedPhp = unsettledGrossPhp + settledGrossPhp;
 
   const approvedCompsPhp = useMemo(
     () => boothApprovedComps.reduce((sum, c) => sum + Math.max(0, c.discountAmountPhp), 0),
@@ -278,19 +337,26 @@ export function VipPassOverlay({
 
   if (!open || !booking || !boothInfo) return null;
 
-  const netOrderedPhp = Math.max(0, grossOrderedPhp - approvedCompsPhp);
-  const minSpendPct =
-    booking.minSpend <= 0
+  const netOrderedPhp = Math.max(0, totalOrderedPhp - approvedCompsPhp);
+  const minSpendPct = isTabSettled
+    ? 100
+    : booking.minSpend <= 0
       ? 100
       : Math.min(100, Math.round((netOrderedPhp / booking.minSpend) * 100));
-  const minSpendMet = netOrderedPhp >= booking.minSpend && booking.minSpend > 0;
+  const minSpendMet = isTabSettled || (netOrderedPhp >= booking.minSpend && booking.minSpend > 0);
+  const minSpendRemainingPhp = isTabSettled
+    ? 0
+    : Math.max(0, booking.minSpend - netOrderedPhp);
 
-  const checkTotalBeforeDeposit = Math.max(
-    0,
-    Math.max(booking.minSpend, grossOrderedPhp) - approvedCompsPhp
-  );
-  const unsettledBalanceDue = Math.max(0, checkTotalBeforeDeposit - booking.deposit);
-  const remainingBalanceDue = isTabSettled ? 0 : unsettledBalanceDue;
+  // Never double-charge already-settled rounds or minimum spend if new drinks are ordered after settlement
+  const remainingBalanceDue = isTabSettled
+    ? 0
+    : hasPriorSettlement
+      ? Math.max(0, unsettledGrossPhp - approvedCompsPhp)
+      : Math.max(
+          0,
+          Math.max(booking.minSpend, unsettledGrossPhp) - approvedCompsPhp - booking.deposit
+        );
 
   const selectedPagerOption = PAGER_WHEEL_SLOTS[wheelIndex] ?? PAGER_WHEEL_SLOTS[0];
 
@@ -654,17 +720,26 @@ export function VipPassOverlay({
           <div className="space-y-1 tabular-nums">
             <div className="flex items-center justify-between text-[10.5px]">
               <span className="font-bold text-white">
-                {formatPHP(netOrderedPhp)}{' '}
-                <span className="text-purple-300/75 font-medium">
-                  / {formatPHP(booking.minSpend)} Minimum
-                </span>
+                {isTabSettled ? (
+                  <>
+                    {formatPHP(0)}{' '}
+                    <span className="text-emerald-300/85 font-medium">Minimum Remaining</span>
+                  </>
+                ) : (
+                  <>
+                    {formatPHP(netOrderedPhp)}{' '}
+                    <span className="text-purple-300/75 font-medium">
+                      / {formatPHP(booking.minSpend)} Minimum
+                    </span>
+                  </>
+                )}
               </span>
               <span
                 className={`text-[10px] font-extrabold ${
                   minSpendMet ? 'text-emerald-300' : 'text-purple-200'
                 }`}
               >
-                {minSpendMet ? 'Min Met' : `${minSpendPct}%`}
+                {isTabSettled ? 'Settled' : minSpendMet ? 'Min Met' : `${minSpendPct}%`}
               </span>
             </div>
             <div className="w-full h-1.5 rounded-full bg-midnight/95 overflow-hidden border border-purple-500/15">
@@ -674,7 +749,7 @@ export function VipPassOverlay({
                     ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
                     : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
                 }`}
-                style={{ width: `${Math.max(netOrderedPhp > 0 ? 6 : 0, minSpendPct)}%` }}
+                style={{ width: `${Math.max(netOrderedPhp > 0 || isTabSettled ? 6 : 0, minSpendPct)}%` }}
               />
             </div>
           </div>
@@ -899,33 +974,124 @@ export function VipPassOverlay({
           {/* Live Tab Content (Internal Scroll Only When 3+ Bottles Ordered) */}
           <div className="flex-1 min-h-0 flex flex-col justify-between p-3 gap-2 overflow-hidden tabular-nums">
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-0.5 space-y-1.5">
-              {liveTabItems.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-center px-2">
-                  <p className="text-[11px] text-purple-300/70">
-                    No bottles ordered yet — full {formatPHP(booking.minSpend)} consumable ready.
-                  </p>
+              {isTabSettled ? (
+                <div className="space-y-2">
+                  <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/40 px-3 py-2.5 text-center space-y-1">
+                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/50 text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-100">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                      TAB SETTLED
+                    </div>
+                    <p className="text-xs font-display font-extrabold text-emerald-100">
+                      Settled in Full • Thank You
+                    </p>
+                    <p className="text-[10px] text-emerald-200/75">
+                      Your booth check is cleared — ₱0 balance remaining.
+                    </p>
+                  </div>
+
+                  {settledTabItems.length > 0 && (
+                    <div className="rounded-xl bg-midnight/75 border border-emerald-500/20 overflow-hidden">
+                      <button
+                        type="button"
+                        aria-expanded={showPaidReceipt}
+                        onClick={() => setShowPaidReceipt((prev) => !prev)}
+                        className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10.5px] font-bold text-emerald-200/90 hover:bg-emerald-500/10 transition-colors"
+                      >
+                        <span>
+                          Paid Receipt ({settledTabItems.reduce((s, i) => s + i.qty, 0)} items •{' '}
+                          {formatPHP(settledGrossPhp)})
+                        </span>
+                        <span className="text-[10px] text-emerald-300">
+                          {showPaidReceipt ? 'Hide ⌃' : 'View ⌄'}
+                        </span>
+                      </button>
+                      {showPaidReceipt && (
+                        <ul className="px-2.5 pb-2 pt-1 space-y-1 border-t border-emerald-500/15">
+                          {settledTabItems.map((item) => (
+                            <li
+                              key={item.key}
+                              className="flex items-center justify-between gap-2 text-[11px] text-purple-200/75"
+                            >
+                              <span className="truncate">
+                                <strong className="text-emerald-300/90">{item.qty}×</strong>{' '}
+                                {item.name}
+                              </span>
+                              <span className="shrink-0 font-semibold line-through decoration-emerald-400/50">
+                                {formatPHP(item.lineTotalPhp)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
-                <ul className="space-y-1.5">
-                  {liveTabItems.map((item) => (
-                    <li
-                      key={item.key}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-midnight/85 border border-purple-500/15 px-2.5 py-1.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <span className="block truncate text-white font-medium">
-                          <strong className="text-purple-300">{item.qty}×</strong> {item.name}
+                <>
+                  {unsettledTabItems.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-center px-2">
+                      <p className="text-[11px] text-purple-300/70">
+                        No bottles ordered yet — full {formatPHP(booking.minSpend)} consumable
+                        ready.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {unsettledTabItems.map((item) => (
+                        <li
+                          key={item.key}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-midnight/85 border border-purple-500/15 px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="block truncate text-white font-medium">
+                              <strong className="text-purple-300">{item.qty}×</strong> {item.name}
+                            </span>
+                            <span className="block text-[9.5px] text-purple-300/65">
+                              {formatPHP(item.unitPricePhp)} ea
+                            </span>
+                          </div>
+                          <span className="shrink-0 font-bold text-purple-100">
+                            {formatPHP(item.lineTotalPhp)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {hasPriorSettlement && settledTabItems.length > 0 && (
+                    <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/20 overflow-hidden">
+                      <button
+                        type="button"
+                        aria-expanded={showPaidReceipt}
+                        onClick={() => setShowPaidReceipt((prev) => !prev)}
+                        className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10px] font-bold text-emerald-200/85 hover:bg-emerald-500/10 transition-colors"
+                      >
+                        <span>
+                          Previous Paid Receipt ({settledTabItems.reduce((s, i) => s + i.qty, 0)}{' '}
+                          items • Paid)
                         </span>
-                        <span className="block text-[9.5px] text-purple-300/65">
-                          {formatPHP(item.unitPricePhp)} ea
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-bold text-purple-100">
-                        {formatPHP(item.lineTotalPhp)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                        <span>{showPaidReceipt ? 'Hide ⌃' : 'View ⌄'}</span>
+                      </button>
+                      {showPaidReceipt && (
+                        <ul className="px-2.5 pb-1.5 pt-1 space-y-1 border-t border-emerald-500/15">
+                          {settledTabItems.map((item) => (
+                            <li
+                              key={item.key}
+                              className="flex items-center justify-between gap-2 text-[10.5px] text-purple-200/70"
+                            >
+                              <span className="truncate">
+                                {item.qty}× {item.name}
+                              </span>
+                              <span className="shrink-0 line-through decoration-emerald-400/50">
+                                {formatPHP(item.lineTotalPhp)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
 
               {boothApprovedComps.length > 0 && (
@@ -949,33 +1115,43 @@ export function VipPassOverlay({
 
             {/* Pinned Compact Check Breakdown */}
             <div className="shrink-0 pt-2 border-t border-purple-500/20 space-y-1 text-[11px]">
-              <div className="flex justify-between text-purple-200/80">
-                <span>Consumable Minimum</span>
-                <span>{formatPHP(booking.minSpend)}</span>
-              </div>
-              {approvedCompsPhp > 0 && (
+              {!hasPriorSettlement && (
+                <div className="flex justify-between text-purple-200/80">
+                  <span>Consumable Minimum</span>
+                  <span>{formatPHP(booking.minSpend)}</span>
+                </div>
+              )}
+              {isTabSettled && (
+                <div className="flex justify-between text-emerald-200/85">
+                  <span>Minimum Spend Remaining</span>
+                  <span className="font-bold">{formatPHP(minSpendRemainingPhp)}</span>
+                </div>
+              )}
+              {approvedCompsPhp > 0 && !isTabSettled && (
                 <div className="flex justify-between text-amber-200 font-semibold">
                   <span>Approved Comps</span>
                   <span>-{formatPHP(approvedCompsPhp)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-emerald-300 font-semibold">
-                <span>Deposit Credited</span>
-                <span>-{formatPHP(booking.deposit)}</span>
-              </div>
+              {!hasPriorSettlement && (
+                <div className="flex justify-between text-emerald-300 font-semibold">
+                  <span>Deposit Credited</span>
+                  <span>-{formatPHP(booking.deposit)}</span>
+                </div>
+              )}
               {isTabSettled && (
                 <div className="flex justify-between items-center text-emerald-200 font-bold bg-emerald-500/15 border border-emerald-400/35 rounded-lg px-2 py-1">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                     Paid / Settled in Full
                   </span>
-                  <span>
-                    {unsettledBalanceDue > 0 ? `-${formatPHP(unsettledBalanceDue)}` : 'Settled'}
-                  </span>
+                  <span>Cleared</span>
                 </div>
               )}
               <div className="pt-1 border-t border-purple-500/20 flex justify-between items-baseline">
-                <span className="font-display font-extrabold text-xs text-white">Balance Due</span>
+                <span className="font-display font-extrabold text-xs text-white">
+                  Remaining Balance Due
+                </span>
                 <span
                   className={`font-display font-extrabold text-base ${
                     isTabSettled ? 'text-emerald-300' : 'text-white'

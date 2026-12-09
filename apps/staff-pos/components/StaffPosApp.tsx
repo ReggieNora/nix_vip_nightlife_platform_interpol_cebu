@@ -1238,7 +1238,13 @@ export function StaffPosApp() {
   const ticketsNewestFirst = useMemo(
     () =>
       tickets
-        .filter((t) => !(t.items.length === 0 && (t.status === 'settled' || t.status === 'paid')))
+        .filter(
+          (t) =>
+            !(
+              t.items.length === 0 &&
+              (t.status === 'settled' || t.status === 'paid' || t.status === 'closed')
+            )
+        )
         .sort(
           (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         ),
@@ -2204,7 +2210,10 @@ export function StaffPosApp() {
                       const isSent = ticket.status === 'sent';
                       const isReadyAtBar = isPickupReadyStatus(ticket.status);
                       const isDelivered = ticket.status === 'delivered';
-                      const isSettled = ticket.status === 'settled' || ticket.status === 'paid';
+                      const isSettled =
+                        ticket.status === 'settled' ||
+                        ticket.status === 'paid' ||
+                        ticket.status === 'closed';
                       const isManual = isManualOverrideStatus(ticket.status);
                       const isBarLegacy = ticket.status === 'fulfilled_bar';
 
