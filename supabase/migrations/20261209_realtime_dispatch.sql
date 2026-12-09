@@ -53,29 +53,25 @@ create index if not exists idx_drink_tickets_table
 
 -- -----------------------------------------------------------------------------
 -- 2. TABLE PAGES (Guest Silent Table Pager -> Staff POS Floating Alert)
+-- Exact live columns: (id, booth_id, booth_label, staff_name, request_type, status, created_at, acknowledged_at)
 -- -----------------------------------------------------------------------------
 create table if not exists public.table_pages (
-  id text primary key,
-  venue_id text not null default 'interpol-cebu',
-  table_code text not null,
-  table_label text not null,
-  guest_name text not null default 'VIP Guest',
-  kind text not null default 'need_server'
-    check (kind in ('need_server', 'ice_mixers', 'order_bottle', 'bill_out')),
-  label text not null default 'Need Server',
-  assigned_host text not null default 'Marco',
+  id uuid primary key default gen_random_uuid(),
+  booth_id text not null,
+  booth_label text not null,
+  staff_name text not null default 'Marco',
+  request_type text not null default 'need_server',
   status text not null default 'pending'
     check (status in ('pending', 'acknowledged')),
   created_at timestamptz not null default now(),
-  acknowledged_at timestamptz,
-  acknowledged_by text
+  acknowledged_at timestamptz
 );
 
-create index if not exists idx_table_pages_venue_status
-  on public.table_pages (venue_id, status, created_at desc);
+create index if not exists idx_table_pages_status_created
+  on public.table_pages (status, created_at desc);
 
-create index if not exists idx_table_pages_table_code
-  on public.table_pages (venue_id, table_code, created_at desc);
+create index if not exists idx_table_pages_booth_id
+  on public.table_pages (booth_id, created_at desc);
 
 -- -----------------------------------------------------------------------------
 -- 2B. TABLE COMPS (Staff/Owner Approved Comps & Discounts -> Guest Live Tab)

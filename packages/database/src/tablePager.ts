@@ -59,6 +59,20 @@ export const TABLE_PAGES_COMPS_STORAGE_KEY = 'nix_interpol_pilot_approved_comps_
 export const TABLE_PAGES_CHANNEL_NAME = 'nix_interpol_table_pages_sync_v1';
 export const TABLE_PAGES_LOCAL_EVENT = 'nix:table_pages:updated';
 
+const TABLE_PAGES_SELECT_COLUMNS =
+  'id, booth_id, booth_label, staff_name, request_type, status, created_at, acknowledged_at';
+
+function generatePageUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 /**
  * Normalizes booth / table identifiers across apps (`"Booth V4"`, `"VIP Couch V4"`, `"v4"` -> `"V4"`).
  */
@@ -138,45 +152,67 @@ export function canStaffSeeTablePage(
   return lower.startsWith(host) || lower.includes(host);
 }
 
-function mapSupabaseTablePageRow(row: Record<string, unknown>): TablePageRequest {
-  const tableCode = normalizeBoothCode(
-    String(row.table_code ?? row.booth_id ?? 'V4')
-  ) || 'V4';
-  const rawKind = String(row.kind ?? row.request_type ?? 'need_server') as TablePageKind;
-  const kind: TablePageKind = TABLE_PAGE_OPTIONS.some((o) => o.kind === rawKind)
-    ? rawKind
-    : 'need_server';
-  const defaultOption =
-    TABLE_PAGE_OPTIONS.find((o) => o.kind === kind) ?? TABLE_PAGE_OPTIONS[0];
+function resolveKindFromRequestType(value: unknown): { kind: TablePageKind; label: string } {
+  const raw = String(value || 'need_server').trim();
+  const lower = raw.toLowerCase();
+  const byKind = TABLE_PAGE_OPTIONS.find((o) => o.kind === lower);
+  if (byKind) return { kind: byKind.kind, label: byKind.label };
+  const byLabel = TABLE_PAGE_OPTIONS.find((o) => o.label.toLowerCase() === lower);
+  if (byLabel) return { kind: byLabel.kind, label: byLabel.label };
+  if (lower.includes('ice') || lower.includes('mixer')) {
+    return { kind: 'ice_mixers', label: 'Ice & Mixers' };
+  }
+  if (lower.includes('bottle') || lower.includes('order')) {
+    return { kind: 'order_bottle', label: 'Order Bottle' };
+  }
+  if (lower.includes('bill') || lower.includes('check')) {
+    return { kind: 'bill_out', label: 'Bill Out' };
+  }
+  return { kind: 'need_server', label: raw || 'Need Server' };
+}
+
+function mapSupabaseTablePageRow(
+  row: Record<string, unknown>,
+  venueId = 'interpol-cebu'
+): TablePageRequest {
+  const boothId =
+    normalizeBoothCode(String(row.booth_id ?? row.table_code ?? 'V4')) || 'V4';
+  const resolved = resolveKindFromRequestType(row.request_type ?? row.kind);
+  const staffName = String(row.staff_name ?? row.assigned_host ?? 'Marco').trim() || 'Marco';
+  const boothLabel =
+    String(row.booth_label ?? row.table_label ?? `Booth ${boothId}`).trim() ||
+    `Booth ${boothId}`;
 
   return {
     id: String(row.id),
-    venue_id: String(row.venue_id || 'interpol-cebu'),
-    table_code: tableCode,
-    table_label: String(row.table_label ?? row.booth_label ?? `Booth ${tableCode}`),
+    venue_id: String(row.venue_id || venueId),
+    table_code: boothId,
+    table_label: boothLabel,
     guest_name: String(row.guest_name || 'VIP Guest'),
-    kind,
-    label: String(row.label || defaultOption.label),
-    assigned_host: String(row.assigned_host ?? row.staff_name ?? 'Marco'),
+    kind: resolved.kind,
+    label: String(row.label || resolved.label),
+    assigned_host: staffName,
     status: row.status === 'acknowledged' ? 'acknowledged' : 'pending',
     created_at: String(row.created_at || new Date().toISOString()),
     acknowledged_at: row.acknowledged_at ? String(row.acknowledged_at) : null,
-    acknowledged_by: row.acknowledged_by ? String(row.acknowledged_by) : null,
+    acknowledged_by: row.acknowledged_by
+      ? String(row.acknowledged_by)
+      : row.status === 'acknowledged'
+        ? staffName
+        : null,
   };
 }
 
-function mapSupabaseCompRow(row: Record<string, unknown>): SharedApprovedComp {
+function toSupabaseTablePageRow(page: TablePageRequest) {
   return {
-    id: String(row.id),
-    tableCode: normalizeBoothCode(String(row.table_code ?? row.tableCode ?? 'V4')) || 'V4',
-    offerSummary: String(row.offer_summary ?? row.offerSummary ?? 'Approved Comp'),
-    reason: String(row.reason ?? 'VIP Comp'),
-    discountAmountPhp: Number(row.discount_amount_php ?? row.discountAmountPhp ?? 0) || 0,
-    resolvedAt: row.resolved_at
-      ? String(row.resolved_at)
-      : row.resolvedAt
-        ? String(row.resolvedAt)
-        : null,
+    id: page.id,
+    booth_id: normalizeBoothCode(page.table_code) || 'V4',
+    booth_label: page.table_label,
+    staff_name: page.assigned_host,
+    request_type: page.kind,
+    status: page.status,
+    created_at: page.created_at,
+    acknowledged_at: page.acknowledged_at,
   };
 }
 
@@ -198,6 +234,7 @@ function mergePages(base: TablePageRequest[], incoming: TablePageRequest[]): Tab
     byId.set(p.id, {
       ...existing,
       ...p,
+      acknowledged_by: p.acknowledged_by ?? existing?.acknowledged_by ?? null,
     });
   }
   return sortPagesNewestFirst(Array.from(byId.values()));
@@ -278,12 +315,10 @@ export async function clearTablePagesPilotState(venueId = 'interpol-cebu'): Prom
     const supabase = createNixSupabaseClient();
     if (supabase) {
       try {
-        await supabase.from('table_pages').delete().eq('venue_id', venueId);
-      } catch {
-        // Ignore if table not provisioned
-      }
-      try {
-        await supabase.from('table_comps').delete().eq('venue_id', venueId);
+        await supabase
+          .from('table_pages')
+          .delete()
+          .neq('id', '00000000-0000-0000-0000-000000000000');
       } catch {
         // Ignore if table not provisioned
       }
@@ -304,26 +339,6 @@ export async function syncPilotApprovedComps(
   comps: SharedApprovedComp[]
 ): Promise<void> {
   writeLocalApprovedComps(comps);
-
-  if (!isNixDemoMode()) {
-    const supabase = createNixSupabaseClient();
-    if (supabase && comps.length > 0) {
-      try {
-        const rows = comps.map((c) => ({
-          id: c.id,
-          venue_id: venueId,
-          table_code: normalizeBoothCode(c.tableCode) || 'V4',
-          offer_summary: c.offerSummary,
-          reason: c.reason,
-          discount_amount_php: c.discountAmountPhp,
-          resolved_at: c.resolvedAt || new Date().toISOString(),
-        }));
-        await supabase.from('table_comps').upsert(rows, { onConflict: 'id' });
-      } catch {
-        // Table not yet provisioned — fall back cleanly
-      }
-    }
-  }
 
   try {
     await fetch('/api/table-pages', {
@@ -379,7 +394,6 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
 
       if (Array.isArray(data.pages)) {
         setPages((prev) => {
-          // Only overwrite with an empty array if the backend is authoritative (live or local demo)
           const next =
             data.pages!.length === 0
               ? data.live || demoMode
@@ -427,8 +441,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
 
     const { data: pagesData, error: pagesError } = await supabase
       .from('table_pages')
-      .select('*')
-      .eq('venue_id', venueId)
+      .select(TABLE_PAGES_SELECT_COLUMNS)
       .order('created_at', { ascending: false })
       .limit(50);
 
@@ -436,7 +449,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       lastRemoteLiveRef.current = true;
       setSyncStatus('live_supabase');
       const remotePages = pagesData.map((row) =>
-        mapSupabaseTablePageRow(row as Record<string, unknown>)
+        mapSupabaseTablePageRow(row as Record<string, unknown>, venueId)
       );
       setPages((prev) => {
         const next = reconcilePagesWithRemote(prev, remotePages);
@@ -453,23 +466,9 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       setSyncStatus('table_missing');
       await fetchFromFallbackApi();
     } else if (pagesError) {
-      setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'table_missing');
-    }
-
-    // Best-effort sync of cross-domain approved comps from `public.table_comps`
-    const { data: compsData, error: compsError } = await supabase
-      .from('table_comps')
-      .select('*')
-      .eq('venue_id', venueId)
-      .order('created_at', { ascending: false })
-      .limit(50);
-
-    if (!compsError && Array.isArray(compsData)) {
-      const mappedComps = compsData.map((row) =>
-        mapSupabaseCompRow(row as Record<string, unknown>)
+      setSyncStatus(
+        typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'table_missing'
       );
-      setApprovedComps(mappedComps);
-      writeLocalApprovedComps(mappedComps);
     }
   }, [demoMode, fetchFromFallbackApi, venueId]);
 
@@ -538,7 +537,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     };
   }, [enabled, fetchFromServer, pollIntervalMs]);
 
-  // 2. Live Supabase Realtime subscription on `public.table_pages` & `public.table_comps`
+  // 2. Live Supabase Realtime subscription on `public.table_pages`
   useEffect(() => {
     if (!enabled || demoMode) return;
     const supabase = createNixSupabaseClient();
@@ -547,7 +546,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     const handlePageUpsert = (row: Record<string, unknown> | undefined) => {
       if (!row || !row.id) return;
       setSyncStatus('live_supabase');
-      const mapped = mapSupabaseTablePageRow(row);
+      const mapped = mapSupabaseTablePageRow(row, venueId);
       setPages((prev) => {
         const next = mergePages(prev, [mapped]);
         if (typeof window !== 'undefined') {
@@ -577,10 +576,6 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       });
     };
 
-    const handleCompChange = () => {
-      void fetchFromServer();
-    };
-
     const rtChannel = supabase
       .channel(`nix-table-pages-${venueId}`)
       .on(
@@ -589,7 +584,6 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
           event: 'INSERT',
           schema: 'public',
           table: 'table_pages',
-          filter: `venue_id=eq.${venueId}`,
         },
         (payload) => handlePageUpsert(payload.new as Record<string, unknown> | undefined)
       )
@@ -599,7 +593,6 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
           event: 'UPDATE',
           schema: 'public',
           table: 'table_pages',
-          filter: `venue_id=eq.${venueId}`,
         },
         (payload) => handlePageUpsert(payload.new as Record<string, unknown> | undefined)
       )
@@ -609,26 +602,15 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
           event: 'DELETE',
           schema: 'public',
           table: 'table_pages',
-          filter: `venue_id=eq.${venueId}`,
         },
         (payload) => handlePageDelete(payload.old as Record<string, unknown> | undefined)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'table_comps',
-          filter: `venue_id=eq.${venueId}`,
-        },
-        handleCompChange
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(rtChannel);
     };
-  }, [demoMode, enabled, fetchFromServer, venueId]);
+  }, [demoMode, enabled, venueId]);
 
   const sendPage = useCallback(
     async (input: SendTablePageInput): Promise<TablePageRequest> => {
@@ -638,7 +620,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       const nowIso = new Date().toISOString();
 
       const nextPage: TablePageRequest = {
-        id: `page-${info.code.toLowerCase()}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        id: generatePageUuid(),
         venue_id: venueId,
         table_code: info.code,
         table_label: info.spaceLabel,
@@ -663,7 +645,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         if (supabase) {
           const { error } = await supabase
             .from('table_pages')
-            .upsert(nextPage, { onConflict: 'id' });
+            .insert(toSupabaseTablePageRow(nextPage));
           if (!error) {
             setSyncStatus('live_supabase');
             return nextPage;
@@ -716,7 +698,6 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
             .from('table_pages')
             .update({
               status: 'acknowledged',
-              acknowledged_by: shortName,
               acknowledged_at: ackAt,
             })
             .eq('id', pageId);

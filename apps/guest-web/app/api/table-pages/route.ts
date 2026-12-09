@@ -1,12 +1,15 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
   createNixSupabaseAdminClient,
   createNixSupabaseClient,
   isNixDemoMode,
+  TABLE_PAGE_OPTIONS,
   type SharedApprovedComp,
+  type TablePageKind,
   type TablePageRequest,
 } from '@nix/database';
 
@@ -19,13 +22,18 @@ interface LocalPilotFileState {
 
 const PILOT_FILE_PATH = path.join(os.tmpdir(), 'nix-interpol-pilot-table-pages.json');
 
+const TABLE_PAGES_SELECT_COLUMNS =
+  'id, booth_id, booth_label, staff_name, request_type, status, created_at, acknowledged_at';
+
 async function readLocalPilotFile(): Promise<LocalPilotFileState> {
   try {
     const raw = await fs.readFile(PILOT_FILE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<LocalPilotFileState>;
     return {
-      pagesByVenue: parsed.pagesByVenue && typeof parsed.pagesByVenue === 'object' ? parsed.pagesByVenue : {},
-      compsByVenue: parsed.compsByVenue && typeof parsed.compsByVenue === 'object' ? parsed.compsByVenue : {},
+      pagesByVenue:
+        parsed.pagesByVenue && typeof parsed.pagesByVenue === 'object' ? parsed.pagesByVenue : {},
+      compsByVenue:
+        parsed.compsByVenue && typeof parsed.compsByVenue === 'object' ? parsed.compsByVenue : {},
     };
   } catch {
     return { pagesByVenue: {}, compsByVenue: {} };
@@ -45,20 +53,33 @@ function getSupabaseServerClient() {
   return createNixSupabaseAdminClient() ?? createNixSupabaseClient();
 }
 
-function mapSupabaseRow(row: Record<string, unknown>): TablePageRequest {
+function resolveKind(value: unknown): { kind: TablePageKind; label: string } {
+  const raw = String(value || 'need_server').trim();
+  const lower = raw.toLowerCase();
+  const byKind = TABLE_PAGE_OPTIONS.find((o) => o.kind === lower);
+  if (byKind) return { kind: byKind.kind, label: byKind.label };
+  const byLabel = TABLE_PAGE_OPTIONS.find((o) => o.label.toLowerCase() === lower);
+  if (byLabel) return { kind: byLabel.kind, label: byLabel.label };
+  return { kind: 'need_server', label: raw || 'Need Server' };
+}
+
+function mapSupabaseRow(row: Record<string, unknown>, venueId = 'interpol-cebu'): TablePageRequest {
+  const boothId = String(row.booth_id ?? row.table_code ?? 'V4').trim().toUpperCase() || 'V4';
+  const staffName = String(row.staff_name ?? row.assigned_host ?? 'Marco').trim() || 'Marco';
+  const resolved = resolveKind(row.request_type ?? row.kind);
   return {
     id: String(row.id),
-    venue_id: String(row.venue_id || 'interpol-cebu'),
-    table_code: String(row.table_code || 'V4'),
-    table_label: String(row.table_label || `Booth ${String(row.table_code || 'V4')}`),
-    guest_name: String(row.guest_name || 'VIP Guest'),
-    kind: (row.kind as TablePageRequest['kind']) || 'need_server',
-    label: String(row.label || 'Need Server'),
-    assigned_host: String(row.assigned_host || 'Marco'),
+    venue_id: venueId,
+    table_code: boothId,
+    table_label: String(row.booth_label ?? row.table_label ?? `Booth ${boothId}`),
+    guest_name: 'VIP Guest',
+    kind: resolved.kind,
+    label: resolved.label,
+    assigned_host: staffName,
     status: row.status === 'acknowledged' ? 'acknowledged' : 'pending',
     created_at: String(row.created_at || new Date().toISOString()),
     acknowledged_at: row.acknowledged_at ? String(row.acknowledged_at) : null,
-    acknowledged_by: row.acknowledged_by ? String(row.acknowledged_by) : null,
+    acknowledged_by: row.status === 'acknowledged' ? staffName : null,
   };
 }
 
@@ -70,36 +91,10 @@ export async function GET(request: Request) {
 
   const supabase = getSupabaseServerClient();
   if (supabase) {
-    let liveComps = approvedComps;
-    try {
-      const { data: compRows, error: compErr } = await supabase
-        .from('table_comps')
-        .select('*')
-        .eq('venue_id', venueId)
-        .order('created_at', { ascending: false })
-        .limit(50);
-      if (!compErr && Array.isArray(compRows)) {
-        liveComps = compRows.map((row) => {
-          const r = row as Record<string, unknown>;
-          return {
-            id: String(r.id),
-            tableCode: String(r.table_code || 'V4'),
-            offerSummary: String(r.offer_summary || 'Approved Comp'),
-            reason: String(r.reason || 'VIP Comp'),
-            discountAmountPhp: Number(r.discount_amount_php || 0) || 0,
-            resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
-          };
-        });
-      }
-    } catch {
-      // Optional `table_comps` table not migrated yet
-    }
-
     try {
       const { data, error } = await supabase
         .from('table_pages')
-        .select('*')
-        .eq('venue_id', venueId)
+        .select(TABLE_PAGES_SELECT_COLUMNS)
         .order('created_at', { ascending: false })
         .limit(40);
 
@@ -107,12 +102,12 @@ export async function GET(request: Request) {
         return NextResponse.json({
           ok: true,
           live: true,
-          pages: data.map((row) => mapSupabaseRow(row as Record<string, unknown>)),
-          approvedComps: liveComps,
+          pages: data.map((row) => mapSupabaseRow(row as Record<string, unknown>, venueId)),
+          approvedComps,
         });
       }
     } catch {
-      // Optional `table_pages` table not migrated yet — fall back silently with HTTP 200
+      // Fall back cleanly with HTTP 200
     }
   }
 
@@ -126,18 +121,27 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as Partial<TablePageRequest>;
+    const body = (await request.json()) as Partial<TablePageRequest> & {
+      booth_id?: string;
+      booth_label?: string;
+      staff_name?: string;
+      request_type?: string;
+    };
     const venueId = String(body.venue_id || 'interpol-cebu').trim();
+    const boothId = String(body.booth_id ?? body.table_code ?? 'V4').trim().toUpperCase() || 'V4';
+    const boothLabel = String(body.booth_label ?? body.table_label ?? `Booth ${boothId}`);
+    const staffName = String(body.staff_name ?? body.assigned_host ?? 'Marco');
+    const resolved = resolveKind(body.request_type ?? body.kind);
 
     const page: TablePageRequest = {
-      id: String(body.id || `page-${Date.now()}`),
+      id: String(body.id || randomUUID()),
       venue_id: venueId,
-      table_code: String(body.table_code || 'V4'),
-      table_label: String(body.table_label || `Booth ${String(body.table_code || 'V4')}`),
+      table_code: boothId,
+      table_label: boothLabel,
       guest_name: String(body.guest_name || 'VIP Guest'),
-      kind: (body.kind as TablePageRequest['kind']) || 'need_server',
-      label: String(body.label || 'Need Server'),
-      assigned_host: String(body.assigned_host || 'Marco'),
+      kind: resolved.kind,
+      label: String(body.label || resolved.label),
+      assigned_host: staffName,
       status: 'pending',
       created_at: String(body.created_at || new Date().toISOString()),
       acknowledged_at: null,
@@ -147,7 +151,16 @@ export async function POST(request: Request) {
     const supabase = getSupabaseServerClient();
     if (supabase) {
       try {
-        const { error } = await supabase.from('table_pages').upsert(page, { onConflict: 'id' });
+        const { error } = await supabase.from('table_pages').insert({
+          id: page.id,
+          booth_id: page.table_code,
+          booth_label: page.table_label,
+          staff_name: page.assigned_host,
+          request_type: page.kind,
+          status: page.status,
+          created_at: page.created_at,
+          acknowledged_at: null,
+        });
         if (!error) {
           return NextResponse.json({ ok: true, live: true, page });
         }
@@ -191,7 +204,6 @@ export async function PATCH(request: Request) {
           .from('table_pages')
           .update({
             status: 'acknowledged',
-            acknowledged_by: acknowledgedBy,
             acknowledged_at: acknowledgedAt,
           })
           .eq('id', pageId);
@@ -233,27 +245,6 @@ export async function PUT(request: Request) {
     const venueId = String(body.venueId || 'interpol-cebu').trim();
     const comps = Array.isArray(body.approvedComps) ? body.approvedComps : [];
 
-    const supabase = getSupabaseServerClient();
-    if (supabase && comps.length > 0) {
-      try {
-        const rows = comps.map((c) => ({
-          id: c.id,
-          venue_id: venueId,
-          table_code: c.tableCode,
-          offer_summary: c.offerSummary,
-          reason: c.reason,
-          discount_amount_php: c.discountAmountPhp,
-          resolved_at: c.resolvedAt || new Date().toISOString(),
-        }));
-        const { error } = await supabase.from('table_comps').upsert(rows, { onConflict: 'id' });
-        if (!error) {
-          return NextResponse.json({ ok: true, live: true });
-        }
-      } catch {
-        // Fall through to local file fallback
-      }
-    }
-
     const local = await readLocalPilotFile();
     local.compsByVenue[venueId] = comps;
     await writeLocalPilotFile(local);
@@ -271,12 +262,10 @@ export async function DELETE(request: Request) {
   const supabase = getSupabaseServerClient();
   if (supabase) {
     try {
-      await supabase.from('table_pages').delete().eq('venue_id', venueId);
-    } catch {
-      // Ignore if table not provisioned
-    }
-    try {
-      await supabase.from('table_comps').delete().eq('venue_id', venueId);
+      await supabase
+        .from('table_pages')
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000');
     } catch {
       // Ignore if table not provisioned
     }

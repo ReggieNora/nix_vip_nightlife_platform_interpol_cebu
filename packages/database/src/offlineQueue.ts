@@ -236,7 +236,13 @@ export async function resetDemoPatronsAndTickets(
     const supabase = createNixSupabaseClient();
     if (supabase) {
       try {
-        await supabase.from('drink_tickets').delete().eq('venue_id', venueId);
+        const { error } = await supabase.from('drink_tickets').delete().eq('venue_id', venueId);
+        if (error && isSupabaseMissingColumnError(error)) {
+          await supabase
+            .from('drink_tickets')
+            .delete()
+            .neq('id', '00000000-0000-0000-0000-000000000000');
+        }
       } catch {
         // Ignore RLS or offline delete errors during demo reset
       }
@@ -367,37 +373,60 @@ async function upsertTicketInSupabase(
   const supabase = createNixSupabaseClient();
   if (!supabase) return { ok: false, error: 'Supabase not configured' };
 
-  const basePayload = {
+  const totalAmountPhp = ticket.items.reduce(
+    (sum, item) => sum + Number(item.qty || 0) * Number(item.unit_price_php || 0),
+    0
+  );
+  const staffName = ticket.staff_name || 'VIP Server';
+  const updatedAt = ticket.updated_at || new Date().toISOString();
+
+  // Matches live production `public.drink_tickets` columns exactly (zero 400 PGRST204 retries)
+  const livePayload = {
     id: ticket.id,
     venue_id: ticket.venue_id || 'interpol-cebu',
     idempotency_key: ticket.idempotency_key,
     table_id: ticket.table_id,
-    staff_name: ticket.staff_name || 'VIP Server',
+    table_name: `Booth ${ticket.table_id}`,
+    staff_name: staffName,
+    server_name: staffName,
     items: ticket.items,
-    status: ticket.status,
+    total_amount: totalAmountPhp,
     notes: ticket.notes ?? null,
+    status: ticket.status,
     created_at: ticket.created_at,
-    updated_at: ticket.updated_at || new Date().toISOString(),
+    updated_at: updatedAt,
   };
 
-  const extendedPayload = {
-    ...basePayload,
-    ready_at: ticket.ready_at ?? null,
-    delivered_at: ticket.delivered_at ?? null,
+  // Fallback payload if a project provisions the alternate `booth_id` schema
+  const boothSchemaPayload = {
+    id: ticket.id,
+    booth_id: ticket.table_id,
+    booth_label: `Booth ${ticket.table_id}`,
+    guest_name: 'VIP Guest',
+    staff_name: staffName,
+    items: ticket.items,
+    total_amount: totalAmountPhp,
+    comp_amount: 0,
+    status: ticket.status,
+    created_at: ticket.created_at,
+    updated_at: updatedAt,
   };
-
-  const runUpsert = (payload: Record<string, unknown>) =>
-    supabase.from('drink_tickets').upsert(payload, { onConflict: 'idempotency_key' });
 
   const timeoutPromise = new Promise<{ error: SupabaseErrorLike }>((resolve) => {
     setTimeout(() => resolve({ error: { message: 'Request timed out' } }), timeoutMs);
   });
 
   try {
-    const result = await Promise.race([runUpsert(extendedPayload), timeoutPromise]);
+    const result = await Promise.race([
+      supabase.from('drink_tickets').upsert(livePayload, { onConflict: 'idempotency_key' }),
+      timeoutPromise,
+    ]);
     if (result.error) {
       if (isSupabaseMissingColumnError(result.error)) {
-        const retry = await Promise.race([runUpsert(basePayload), timeoutPromise]);
+        const retry = await Promise.race([
+          supabase.from('drink_tickets').upsert(boothSchemaPayload, { onConflict: 'id' }),
+          timeoutPromise,
+        ]);
         if (!retry.error) {
           return { ok: true };
         }
@@ -588,7 +617,7 @@ export async function markTicketReady(
     if (supabase) {
       const { error } = await supabase
         .from('drink_tickets')
-        .update({ status: 'ready', ready_at: nowIso, updated_at: nowIso })
+        .update({ status: 'ready', updated_at: nowIso })
         .eq('idempotency_key', idempotencyKey);
 
       if (error) {
@@ -647,8 +676,6 @@ export async function markTicketDelivered(
         .from('drink_tickets')
         .update({
           status: 'delivered',
-          ready_at: updatedTicket.ready_at,
-          delivered_at: nowIso,
           updated_at: nowIso,
         })
         .eq('idempotency_key', idempotencyKey);
@@ -697,8 +724,6 @@ export async function reopenTicket(
         .from('drink_tickets')
         .update({
           status: 'sent',
-          ready_at: null,
-          delivered_at: null,
           updated_at: nowIso,
         })
         .eq('idempotency_key', idempotencyKey);

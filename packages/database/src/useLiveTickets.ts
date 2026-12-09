@@ -89,10 +89,13 @@ function reconcileWithRemoteTickets(prev: DrinkTicket[], remote: DrinkTicket[]):
 }
 
 function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
+  const id = String(row.id);
+  const idempotencyKey = String(row.idempotency_key ?? id);
+  const tableId = String(row.table_id ?? row.booth_id ?? '').trim().toUpperCase() || 'VIP';
   return {
-    id: String(row.id),
-    idempotency_key: String(row.idempotency_key),
-    table_id: String(row.table_id),
+    id,
+    idempotency_key: idempotencyKey,
+    table_id: tableId,
     items: Array.isArray(row.items) ? (row.items as DrinkTicket['items']) : [],
     status: row.status as DrinkTicket['status'],
     created_at: String(row.created_at),
@@ -107,6 +110,11 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
         : 'VIP Server',
     notes: row.notes ? String(row.notes) : undefined,
   };
+}
+
+function rowMatchesVenue(row: Record<string, unknown>, venueId: string): boolean {
+  if (!row.venue_id) return true;
+  return String(row.venue_id) === venueId;
 }
 
 export interface UseLiveTicketsOptions {
@@ -211,16 +219,15 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
         const { data, error } = await supabase
           .from('drink_tickets')
           .select('*')
-          .eq('venue_id', venueId)
           .order('created_at', { ascending: true })
           .limit(100);
 
         if (!cancelled) {
           if (!error && data) {
             setSupabaseSyncStatus('live_supabase');
-            const remote = data.map((row) =>
-              mapSupabaseTicketRow(row as Record<string, unknown>)
-            );
+            const remote = data
+              .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueId))
+              .map((row) => mapSupabaseTicketRow(row as Record<string, unknown>));
             setTickets((prev) => {
               const merged = reconcileWithRemoteTickets(prev, remote);
               writeLocalTickets(merged, false);
@@ -363,7 +370,8 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     }
 
     const handleRealtimeRow = (row: Record<string, unknown> | undefined) => {
-      if (!row || !row.idempotency_key) return;
+      if (!row || (!row.idempotency_key && !row.id)) return;
+      if (!rowMatchesVenue(row, venueId)) return;
       setSupabaseSyncStatus('live_supabase');
       const mapped = mapSupabaseTicketRow(row);
       upsertLocalTicket(mapped, false);
@@ -395,7 +403,6 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           event: 'INSERT',
           schema: 'public',
           table: 'drink_tickets',
-          filter: `venue_id=eq.${venueId}`,
         },
         (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
       )
@@ -405,7 +412,6 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           event: 'UPDATE',
           schema: 'public',
           table: 'drink_tickets',
-          filter: `venue_id=eq.${venueId}`,
         },
         (payload) => handleRealtimeRow(payload.new as Record<string, unknown> | undefined)
       )
@@ -415,7 +421,6 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           event: 'DELETE',
           schema: 'public',
           table: 'drink_tickets',
-          filter: `venue_id=eq.${venueId}`,
         },
         (payload) => handleRealtimeDelete(payload.old as Record<string, unknown> | undefined)
       )
@@ -430,15 +435,14 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
       const { data, error } = await supabase
         .from('drink_tickets')
         .select('*')
-        .eq('venue_id', venueId)
         .order('created_at', { ascending: true })
         .limit(100);
 
       if (!error && data) {
         setSupabaseSyncStatus('live_supabase');
-        const remote = data.map((row) =>
-          mapSupabaseTicketRow(row as Record<string, unknown>)
-        );
+        const remote = data
+          .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueId))
+          .map((row) => mapSupabaseTicketRow(row as Record<string, unknown>));
         setTickets((prev) => {
           const merged = reconcileWithRemoteTickets(prev, remote);
           writeLocalTickets(merged, false);
