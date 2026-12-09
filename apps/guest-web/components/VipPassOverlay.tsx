@@ -17,6 +17,7 @@ import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
 
 const PAGER_ITEM_HEIGHT = 54;
+const DRAWER_PEEK_HEIGHT = 128;
 
 const PAGER_WHEEL_FADE_MASK = {
   WebkitMaskImage:
@@ -75,10 +76,20 @@ export function VipPassOverlay({
   const [liveMessage, setLiveMessage] = useState('');
   const [showEntryQrModal, setShowEntryQrModal] = useState(false);
   const [showPaidReceipt, setShowPaidReceipt] = useState(false);
+  const [drawerSnap, setDrawerSnap] = useState<'expanded' | 'peek'>('expanded');
+  const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
   const [wheelProgress, setWheelProgress] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const drawerDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    baseTranslateY: number;
+    maxTranslateY: number;
+    moved: boolean;
+  } | null>(null);
   const pagerWheelRef = useRef<HTMLDivElement | null>(null);
   const pagerPointerDownRef = useRef<{ x: number; y: number; scrollTop: number } | null>(null);
   const pagerDraggedRef = useRef(false);
@@ -100,11 +111,14 @@ export function VipPassOverlay({
     enabled: open && Boolean(booking) && isCheckedIn,
   });
 
-  // Reset modal overlay & pager wheel cleanly whenever pass closes or stage changes
+  // Reset modal overlay, bottom sheet snap state & pager wheel cleanly whenever pass closes or stage changes
   useEffect(() => {
     if (!open || !isCheckedIn) {
       setShowEntryQrModal(false);
       setShowPaidReceipt(false);
+      setDrawerSnap('expanded');
+      setDrawerDragY(null);
+      drawerDragRef.current = null;
       setWheelIndex(0);
       setWheelProgress(0);
       if (pagerWheelRef.current) {
@@ -112,6 +126,63 @@ export function VipPassOverlay({
       }
     }
   }, [open, isCheckedIn]);
+
+  const handleDrawerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const stageHeight = stageRef.current?.clientHeight || 560;
+    const maxTranslateY = Math.max(180, stageHeight - DRAWER_PEEK_HEIGHT);
+    const baseTranslateY = drawerSnap === 'peek' ? maxTranslateY : 0;
+    drawerDragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      baseTranslateY,
+      maxTranslateY,
+      moved: false,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on synthetic events
+    }
+  };
+
+  const handleDrawerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = drawerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const deltaY = e.clientY - drag.startY;
+    if (Math.abs(deltaY) > 6) {
+      drag.moved = true;
+    }
+    if (drag.moved) {
+      const nextY = Math.max(0, Math.min(drag.maxTranslateY, drag.baseTranslateY + deltaY));
+      setDrawerDragY(nextY);
+    }
+  };
+
+  const handleDrawerPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = drawerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const deltaY = e.clientY - drag.startY;
+    const wasMoved = drag.moved;
+    drawerDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    setDrawerDragY(null);
+
+    if (!wasMoved) {
+      setDrawerSnap((prev) => (prev === 'expanded' ? 'peek' : 'expanded'));
+      return;
+    }
+
+    const threshold = Math.min(64, drag.maxTranslateY * 0.18);
+    if (drawerSnap === 'expanded') {
+      setDrawerSnap(deltaY > threshold ? 'peek' : 'expanded');
+    } else {
+      setDrawerSnap(deltaY < -threshold ? 'expanded' : 'peek');
+    }
+  };
 
   const scrollPagerWheelTo = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
     const clamped = Math.max(0, Math.min(PAGER_WHEEL_SLOTS.length - 1, index));
@@ -628,12 +699,20 @@ export function VipPassOverlay({
   }
 
   // =========================================================================
-  // STAGE 3: CHECKED-IN VIP CONCIERGE (ZERO-SCROLL 100dvh SINGLE VIEWPORT)
+  // STAGE 3: CHECKED-IN VIP CONCIERGE — GRAB-STYLE TWO-STATE BOTTOM SHEET
   // =========================================================================
+  const isDraggingDrawer = drawerDragY !== null;
+  const isPagerLocked = Boolean(sendingKind) || cooldownRemainingSec > 0;
+  const drawerTransform = isDraggingDrawer
+    ? `translate3d(0, ${drawerDragY.toFixed(1)}px, 0)`
+    : drawerSnap === 'peek'
+      ? `translate3d(0, calc(100% - ${DRAWER_PEEK_HEIGHT}px), 0)`
+      : 'translate3d(0, 0, 0)';
+
   return (
     <div className="absolute inset-0 z-40 bg-midnight flex flex-col overflow-hidden">
       {/* Compact Concierge Top Bar */}
-      <div className="shrink-0 px-4 py-2 border-b border-purple-500/20 bg-plum/90 flex items-center justify-between gap-2">
+      <div className="shrink-0 z-30 px-4 py-2 border-b border-purple-500/20 bg-plum/95 backdrop-blur-md flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 truncate">
             <svg
@@ -646,7 +725,7 @@ export function VipPassOverlay({
             >
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
-            VIP Concierge
+            Nix VIP Pass • Checked In
           </span>
           <span
             className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-extrabold tracking-wide ${
@@ -671,11 +750,11 @@ export function VipPassOverlay({
               }`}
             />
             {supabaseSyncStatus === 'live_supabase'
-              ? 'LIVE • Supabase'
+              ? 'LIVE'
               : supabaseSyncStatus === 'local_demo'
-                ? 'Local Sync'
+                ? 'Local'
                 : supabaseSyncStatus === 'table_missing'
-                  ? 'Table Missing'
+                  ? 'Table'
                   : 'Offline'}
           </span>
         </div>
@@ -688,72 +767,229 @@ export function VipPassOverlay({
         </button>
       </div>
 
-      {/* Zero-Scroll Single-Viewport Stack */}
-      <div className="flex-1 min-h-0 flex flex-col gap-2.5 p-3.5 overflow-hidden">
-        {/* 1. COMPACT ASSIGNED SPACE HEADER CARD */}
-        <section
-          aria-label="Assigned VIP space and minimum spend progress"
-          className="shrink-0 rounded-2xl bg-gradient-to-br from-velvet/95 via-plum to-midnight border border-purple-400/35 px-3.5 py-2.5 space-y-2 shadow-[0_8px_24px_rgba(139,92,246,0.16)]"
+      {/* Zero-Scroll Two-Layer Interactive Stage */}
+      <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-midnight">
+        {/* LAYER 1: BACKGROUND AMBIENT STAGE — HERO CALL SERVER COMMAND ORB (PEEK MODE) */}
+        <div
+          aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 pb-[136px] text-center bg-[radial-gradient(circle_at_50%_42%,rgba(168,85,247,0.22),rgba(7,4,15,0.96)_70%)]"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="font-display font-extrabold text-sm text-white tracking-wide truncate">
-                {boothInfo.spaceLabel}
-              </h2>
-              <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-200/85">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-                <span>Hosted by {boothInfo.assignedHost}</span>
-              </p>
-            </div>
-            <span
-              className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold uppercase tracking-wider ${
-                isTabSettled
-                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
-                  : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-              }`}
-            >
-              {isTabSettled ? 'Tab Settled' : 'Seated'}
-            </span>
+          {/* Ambient Live Status Pill */}
+          <div className="mb-6">
+            {latestBoothPage?.status === 'pending' ? (
+              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200 shadow-[0_0_18px_rgba(245,158,11,0.22)]">
+                <span className="w-2 h-2 rounded-full bg-amber-300 animate-ping" />
+                <span>Sent to {latestBoothPage.assigned_host} • Waiting...</span>
+              </span>
+            ) : latestBoothPage?.status === 'acknowledged' ? (
+              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-xs font-extrabold text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.25)]">
+                <span className="w-2 h-2 rounded-full bg-emerald-300" />
+                <span>
+                  {latestBoothPage.acknowledged_by || latestBoothPage.assigned_host} is on the way
+                </span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-purple-500/15 border border-purple-400/35 text-[11px] font-bold text-purple-200 tracking-wide">
+                <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
+                <span>
+                  {boothInfo.spaceLabel} • Direct VIP Bell
+                </span>
+              </span>
+            )}
           </div>
 
-          {/* Tight Minimum Spend Progress Bar */}
-          <div className="space-y-1 tabular-nums">
-            <div className="flex items-center justify-between text-[10.5px]">
-              <span className="font-bold text-white">
-                {isTabSettled ? (
-                  <>
-                    {formatPHP(0)}{' '}
-                    <span className="text-emerald-300/85 font-medium">Minimum Remaining</span>
-                  </>
-                ) : (
-                  <>
-                    {formatPHP(netOrderedPhp)}{' '}
-                    <span className="text-purple-300/75 font-medium">
-                      / {formatPHP(booking.minSpend)} Minimum
-                    </span>
-                  </>
-                )}
+          {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
+          <div className="relative flex items-center justify-center">
+            {!isPagerLocked && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-52 h-52 rounded-full bg-purple-500/15 animate-ping"
+                  style={{ animationDuration: '2.8s' }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.35)]"
+                />
+              </>
+            )}
+
+            <button
+              type="button"
+              disabled={isPagerLocked}
+              onClick={() => void handleSendTablePage('need_server')}
+              aria-label={`Call ${boothInfo.assignedHost} for immediate table service`}
+              className={`relative z-10 w-44 h-44 rounded-full flex flex-col items-center justify-center gap-1.5 px-4 transition-all select-none ${
+                isPagerLocked
+                  ? latestBoothPage?.status === 'acknowledged'
+                    ? 'bg-emerald-950/90 border-2 border-emerald-400/55 text-emerald-100 shadow-[0_0_42px_rgba(16,185,129,0.28)] cursor-not-allowed'
+                    : 'bg-plum/95 border-2 border-amber-400/50 text-amber-100 shadow-[0_0_36px_rgba(245,158,11,0.22)] cursor-not-allowed'
+                  : 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 text-white shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+              }`}
+            >
+              {/* Concierge Service Bell Icon */}
+              <svg
+                className={`w-9 h-9 ${
+                  isPagerLocked
+                    ? latestBoothPage?.status === 'acknowledged'
+                      ? 'text-emerald-300'
+                      : 'text-amber-300'
+                    : 'text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]'
+                }`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                />
+              </svg>
+
+              {sendingKind ? (
+                <span className="font-display font-extrabold text-sm tracking-wider uppercase">
+                  Sending...
+                </span>
+              ) : cooldownRemainingSec > 0 ? (
+                <>
+                  <span className="font-display font-extrabold text-base tracking-wide uppercase">
+                    {latestBoothPage?.status === 'acknowledged' ? 'ON THE WAY' : 'PAGED'}
+                  </span>
+                  <span className="text-[11px] font-bold opacity-85 tabular-nums">
+                    Ready in {cooldownRemainingSec}s
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="font-display font-extrabold text-[17px] tracking-wider uppercase leading-tight drop-shadow-[0_2px_6px_rgba(7,4,15,0.4)]">
+                    CALL {boothInfo.assignedHost.toUpperCase()}
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-purple-100/85">
+                    CALL SERVER
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <p className="mt-6 text-xs font-medium text-purple-200/80 max-w-[230px] leading-snug">
+            {isPagerLocked
+              ? latestBoothPage?.status === 'acknowledged'
+                ? `${latestBoothPage.acknowledged_by || boothInfo.assignedHost} has acknowledged your table.`
+                : `Alert sent silently to ${boothInfo.assignedHost}'s wristband & POS.`
+              : 'Tap for immediate table service'}
+          </p>
+        </div>
+
+        {/* LAYER 2: GRAB-STYLE INTERACTIVE BOTTOM SHEET DRAWER (EXPANDED <-> PEEK) */}
+        <div
+          style={{ transform: drawerTransform }}
+          className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-t border-x border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)] overflow-hidden ${
+            isDraggingDrawer
+              ? 'transition-none'
+              : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          }`}
+        >
+          {/* ALWAYS-VISIBLE GRAB HANDLE + BOOTH SUMMARY HEADER (DRAGGABLE & TAPPABLE) */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-expanded={drawerSnap === 'expanded'}
+            aria-label={
+              drawerSnap === 'expanded'
+                ? 'Slide down VIP tab drawer to reveal Call Server button'
+                : 'Slide up VIP tab drawer to view Live Tab and Entry QR'
+            }
+            onPointerDown={handleDrawerPointerDown}
+            onPointerMove={handleDrawerPointerMove}
+            onPointerUp={handleDrawerPointerEnd}
+            onPointerCancel={handleDrawerPointerEnd}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setDrawerSnap((prev) => (prev === 'expanded' ? 'peek' : 'expanded'));
+              }
+            }}
+            className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-4 pt-2.5 pb-3 border-b border-purple-500/20 bg-gradient-to-b from-velvet/80 to-transparent space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-400/70"
+          >
+            {/* Centered Pill Grab Handle + Subtle State Hint */}
+            <div className="flex flex-col items-center gap-1">
+              <div className="w-12 h-1.5 rounded-full bg-purple-400/40" />
+              <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-purple-300/65">
+                {drawerSnap === 'expanded'
+                  ? '⌄ Slide down for Quick Call'
+                  : '⌃ Slide up for Live Tab & QR'}
               </span>
+            </div>
+
+            {/* Booth Identity & Status Pill */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-display font-extrabold text-sm text-white tracking-wide truncate">
+                  {boothInfo.spaceLabel}
+                </h2>
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-200/85">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                  <span>Hosted by {boothInfo.assignedHost}</span>
+                </p>
+              </div>
               <span
-                className={`text-[10px] font-extrabold ${
-                  minSpendMet ? 'text-emerald-300' : 'text-purple-200'
+                className={`shrink-0 px-2.5 py-0.5 rounded-full border text-[9px] font-extrabold uppercase tracking-wider ${
+                  isTabSettled
+                    ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                    : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
                 }`}
               >
-                {isTabSettled ? 'Settled' : minSpendMet ? 'Min Met' : `${minSpendPct}%`}
+                {isTabSettled ? 'TAB SETTLED' : 'CHECKED IN'}
               </span>
             </div>
-            <div className="w-full h-1.5 rounded-full bg-midnight/95 overflow-hidden border border-purple-500/15">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  minSpendMet
-                    ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                    : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
-                }`}
-                style={{ width: `${Math.max(netOrderedPhp > 0 || isTabSettled ? 6 : 0, minSpendPct)}%` }}
-              />
+
+            {/* Tight Minimum Spend Progress Bar */}
+            <div className="space-y-1 tabular-nums">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="font-bold text-white">
+                  {isTabSettled ? (
+                    <>
+                      {formatPHP(0)}{' '}
+                      <span className="text-emerald-300/85 font-medium">Minimum Remaining</span>
+                    </>
+                  ) : (
+                    <>
+                      {formatPHP(minSpendRemainingPhp)}{' '}
+                      <span className="text-purple-300/75 font-medium">
+                        Minimum Remaining ({formatPHP(netOrderedPhp)} / {formatPHP(booking.minSpend)})
+                      </span>
+                    </>
+                  )}
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold shrink-0 ml-1 ${
+                    minSpendMet ? 'text-emerald-300' : 'text-purple-200'
+                  }`}
+                >
+                  {isTabSettled ? '100%' : minSpendMet ? 'Min Met' : `${minSpendPct}%`}
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-midnight/95 overflow-hidden border border-purple-500/15">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    minSpendMet
+                      ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                      : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
+                  }`}
+                  style={{
+                    width: `${Math.max(netOrderedPhp > 0 || isTabSettled ? 6 : 0, minSpendPct)}%`,
+                  }}
+                />
+              </div>
             </div>
           </div>
-        </section>
+
+          {/* EXPANDED DRAWER BODY: UNIFIED DRUM PAGER + LIVE TAB & ENTRY QR */}
+          <div className="flex-1 min-h-0 flex flex-col gap-2.5 p-3 overflow-hidden">
 
         {/* 2. SILENT TABLE PAGER ("CALL SERVER") — UNIFIED SCROLLABLE DRUM-ACTION BUTTON */}
         <section
@@ -1163,6 +1399,8 @@ export function VipPassOverlay({
             </div>
           </div>
         </section>
+          </div>
+        </div>
       </div>
 
       {/* CENTERED ENTRY QR RE-VERIFICATION MODAL */}
