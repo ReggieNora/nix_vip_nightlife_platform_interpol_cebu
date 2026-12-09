@@ -78,6 +78,7 @@ export interface ConfirmedBooking {
   promoterRef: string;
   promoterHandle: string;
   preorderedBottles: PreorderedBottle[];
+  status?: 'paid' | 'pending_checkin' | 'checked_in';
   checkedInAt?: string | null;
   scanCount: number;
   createdAt: string;

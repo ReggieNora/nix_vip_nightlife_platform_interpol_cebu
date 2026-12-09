@@ -1,7 +1,21 @@
 import { NextResponse } from 'next/server';
-import { demoScanPass } from '@/lib/demo-server-state';
+import { demoResetServerState, demoScanPass } from '@/lib/demo-server-state';
 import { getVenueId, isDemoMode } from '@/lib/env';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { getSupabaseAdminClient, getSupabaseBrowserClient } from '@/lib/supabase';
+
+function isMissingSchemaError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    code === '42703' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the table') ||
+    msg.includes('schema cache')
+  );
+}
 
 export async function POST(request: Request) {
   try {
@@ -22,79 +36,92 @@ export async function POST(request: Request) {
       );
     }
 
-    const admin = !isDemoMode() ? getSupabaseAdminClient() : null;
+    const supabase = !isDemoMode()
+      ? (getSupabaseAdminClient() ?? getSupabaseBrowserClient())
+      : null;
 
-    if (admin && !forceMode) {
-      const { data: booking, error } = await admin
-        .from('bookings')
-        .select('*')
-        .eq('venue_id', venueId)
-        .eq('pass_code', passCode)
-        .maybeSingle();
-
-      if (error) {
-        return NextResponse.json(
-          { status: 'invalid', passCode, message: error.message },
-          { status: 500 }
-        );
-      }
-
-      if (!booking) {
-        return NextResponse.json(
-          {
-            status: 'invalid',
-            passCode,
-            message: `Pass ${passCode} was not found for Interpol Cebu.`,
-          },
-          { status: 404 }
-        );
-      }
-
-      const nextScanCount = Number(booking.scan_count ?? 0) + 1;
-
-      if (booking.checked_in_at) {
-        await admin
+    if (supabase && !forceMode) {
+      try {
+        const { data: booking, error } = await supabase
           .from('bookings')
-          .update({ scan_count: nextScanCount })
-          .eq('id', booking.id);
+          .select('*')
+          .eq('venue_id', venueId)
+          .eq('pass_code', passCode)
+          .maybeSingle();
 
-        return NextResponse.json({
-          status: 'duplicate',
-          passCode: booking.pass_code,
-          tableName: booking.table_name,
-          guestName: booking.guest_name,
-          guestCount: booking.guest_count,
-          checkedInAt: booking.checked_in_at,
-          scanCount: nextScanCount,
-          message: 'Screenshot alert — pass already checked in.',
-        });
+        if (!error && booking) {
+          const nextScanCount = Number(booking.scan_count ?? 0) + 1;
+
+          if (booking.checked_in_at) {
+            await supabase
+              .from('bookings')
+              .update({ scan_count: nextScanCount })
+              .eq('id', booking.id);
+
+            return NextResponse.json({
+              status: 'duplicate',
+              passCode: booking.pass_code,
+              tableName: booking.table_name,
+              guestName: booking.guest_name,
+              guestCount: booking.guest_count,
+              checkedInAt: booking.checked_in_at,
+              scanCount: nextScanCount,
+              message: 'Screenshot alert — pass already checked in.',
+            });
+          }
+
+          const nowIso = new Date().toISOString();
+          await supabase
+            .from('bookings')
+            .update({ checked_in_at: nowIso, scan_count: nextScanCount })
+            .eq('id', booking.id);
+
+          if (booking.table_id) {
+            await supabase
+              .from('floorplan_tables')
+              .update({ status: 'seated', updated_at: nowIso })
+              .eq('id', booking.table_id);
+          } else if (booking.table_code && booking.event_night_slug) {
+            await supabase
+              .from('floorplan_tables')
+              .update({ status: 'seated', updated_at: nowIso })
+              .eq('venue_id', venueId)
+              .eq('event_night_slug', booking.event_night_slug)
+              .eq('code', booking.table_code);
+          }
+
+          return NextResponse.json({
+            status: 'valid',
+            passCode: booking.pass_code,
+            tableName: booking.table_name,
+            guestName: booking.guest_name,
+            guestCount: booking.guest_count,
+            checkedInAt: nowIso,
+            scanCount: nextScanCount,
+          });
+        }
+
+        // If `bookings` row was not present (e.g., demo/local booking) but `floorplan_tables` exists,
+        // still mark the booth seated in Supabase so check-in syncs cleanly across devices.
+        if ((!error || isMissingSchemaError(error)) && body.fallbackBooking?.tableId) {
+          const nowIso = new Date().toISOString();
+          await supabase
+            .from('floorplan_tables')
+            .update({
+              status: 'seated',
+              guest_name: body.fallbackBooking.guestName || 'VIP Guest',
+              updated_at: nowIso,
+            })
+            .eq('venue_id', venueId)
+            .eq('event_night_slug', body.fallbackBooking.eventNightSlug || 'sat-5')
+            .eq('code', body.fallbackBooking.tableId);
+        }
+      } catch {
+        // Optional Supabase tables unavailable — fall back cleanly to demo/pilot check-in
       }
-
-      const nowIso = new Date().toISOString();
-      await admin
-        .from('bookings')
-        .update({ checked_in_at: nowIso, scan_count: nextScanCount })
-        .eq('id', booking.id);
-
-      if (booking.table_id) {
-        await admin
-          .from('floorplan_tables')
-          .update({ status: 'seated', updated_at: nowIso })
-          .eq('id', booking.table_id);
-      }
-
-      return NextResponse.json({
-        status: 'valid',
-        passCode: booking.pass_code,
-        tableName: booking.table_name,
-        guestName: booking.guest_name,
-        guestCount: booking.guest_count,
-        checkedInAt: nowIso,
-        scanCount: nextScanCount,
-      });
     }
 
-    // Demo mode check-in with duplicate scan detection
+    // Demo / pilot check-in with duplicate scan detection
     const result = demoScanPass({
       passCode,
       fallbackBooking: body.fallbackBooking ?? null,
@@ -113,4 +140,38 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+}
+
+export async function DELETE(request: Request) {
+  demoResetServerState();
+
+  const supabase = !isDemoMode()
+    ? (getSupabaseAdminClient() ?? getSupabaseBrowserClient())
+    : null;
+
+  if (supabase) {
+    const { searchParams } = new URL(request.url);
+    const venueId = (searchParams.get('venueId') || getVenueId()).trim();
+    const passCode = (searchParams.get('passCode') || '').trim().toUpperCase();
+
+    try {
+      if (passCode) {
+        await supabase
+          .from('bookings')
+          .update({ checked_in_at: null, scan_count: 0 })
+          .eq('venue_id', venueId)
+          .eq('pass_code', passCode);
+      } else {
+        await supabase
+          .from('bookings')
+          .update({ checked_in_at: null, scan_count: 0 })
+          .eq('venue_id', venueId)
+          .not('checked_in_at', 'is', null);
+      }
+    } catch {
+      // Optional table unavailable — ignore
+    }
+  }
+
+  return NextResponse.json({ ok: true });
 }

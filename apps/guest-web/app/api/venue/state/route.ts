@@ -32,12 +32,31 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const venueId = (searchParams.get('venueId') || getVenueId()).trim();
+  const passCode = (searchParams.get('passCode') || '').trim().toUpperCase();
 
   let tables: Record<string, unknown>[] | null = null;
   let promoters: Record<string, unknown>[] | null = null;
+  let activeBookingRow: Record<string, unknown> | null = null;
+  let bookingsLive = false;
 
   try {
-    const [tablesRes, promotersRes] = await Promise.all([
+    const bookingQuery = passCode
+      ? supabase
+          .from('bookings')
+          .select('*')
+          .eq('venue_id', venueId)
+          .eq('pass_code', passCode)
+          .maybeSingle()
+      : supabase
+          .from('bookings')
+          .select('*')
+          .eq('venue_id', venueId)
+          .not('checked_in_at', 'is', null)
+          .order('checked_in_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+    const [tablesRes, promotersRes, bookingRes] = await Promise.all([
       supabase
         .from('floorplan_tables')
         .select('*')
@@ -48,6 +67,7 @@ export async function GET(request: Request) {
         .select('*')
         .eq('venue_id', venueId)
         .order('total_volume_php', { ascending: false }),
+      bookingQuery,
     ]);
 
     if (!tablesRes.error && Array.isArray(tablesRes.data) && tablesRes.data.length > 0) {
@@ -57,6 +77,13 @@ export async function GET(request: Request) {
     if (!promotersRes.error && Array.isArray(promotersRes.data) && promotersRes.data.length > 0) {
       promoters = promotersRes.data as Record<string, unknown>[];
     }
+
+    if (!bookingRes.error) {
+      bookingsLive = true;
+      if (bookingRes.data && typeof bookingRes.data === 'object') {
+        activeBookingRow = bookingRes.data as Record<string, unknown>;
+      }
+    }
   } catch {
     // Missing optional Supabase tables — silently fall back to local demo data
   }
@@ -64,7 +91,9 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     live: Boolean(tables || promoters),
+    bookingsLive,
     tables,
     promoters,
+    activeBooking: activeBookingRow,
   });
 }

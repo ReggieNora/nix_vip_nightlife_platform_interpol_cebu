@@ -151,6 +151,7 @@ export function demoConfirmBooking(params: {
     promoterRef: promoterInfo.refCode,
     promoterHandle: promoterInfo.handle,
     preorderedBottles: params.preorderedBottles ?? [],
+    status: 'paid',
     checkedInAt: null,
     scanCount: 0,
     createdAt: new Date().toISOString(),
@@ -259,6 +260,7 @@ export function demoScanPass(params: {
     };
   }
 
+  booking.status = 'checked_in';
   booking.checkedInAt = new Date().toISOString();
   booking.scanCount = Math.max(1, booking.scanCount + 1);
 
@@ -277,5 +279,13 @@ export function demoScanPass(params: {
     guestCount: booking.guestCount,
     checkedInAt: booking.checkedInAt,
     scanCount: booking.scanCount,
+  };
+}
+
+export function demoResetServerState(): void {
+  globalForDemo.__NIX_DEMO_STORE__ = {
+    tablesByNight: createSeedTablesByNight(VENUE_CONFIG.id),
+    bookings: new Map<string, ConfirmedBooking>(),
+    promoters: SEED_PROMOTERS.map((p) => ({ ...p })),
   };
 }

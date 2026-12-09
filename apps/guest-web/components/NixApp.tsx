@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EVENT_NIGHTS, formatPHP } from '@/lib/mock-data';
-import { useNixStore } from '@/lib/store';
+import { isBookingCheckedIn, useNixStore } from '@/lib/store';
 import type { AppMode, ConfirmedBooking, FloorplanTable, ToastItem, ZoneFilter } from '@/lib/types';
 import { BoothBottomSheet, EmptyPassSheet } from './BoothBottomSheet';
 import { CheckoutOverlay, type CheckoutFormPayload } from './CheckoutOverlay';
@@ -28,6 +28,7 @@ export function NixApp() {
   const [showEmptyPassSheet, setShowEmptyPassSheet] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [showVipPass, setShowVipPass] = useState(false);
+  const [browsingFloorplan, setBrowsingFloorplan] = useState(false);
   const [showStaffPin, setShowStaffPin] = useState(false);
   const [showPolicies, setShowPolicies] = useState(false);
 
@@ -48,6 +49,40 @@ export function NixApp() {
   const toastCounterRef = useRef(0);
 
   const store = useNixStore(selectedDate);
+  const isCheckedInPass = isBookingCheckedIn(store.activeBooking);
+  const effectiveShowVipPass =
+    showVipPass || (store.localHydrated && isCheckedInPass && !browsingFloorplan);
+  const prevCheckedInPassRef = useRef(false);
+
+  // Auto-route checked-in patrons straight into Checked-In VIP Concierge (Peek Mode) on mount & live check-in
+  useEffect(() => {
+    if (!store.localHydrated) return;
+
+    const justCheckedIn = isCheckedInPass && !prevCheckedInPassRef.current;
+    prevCheckedInPassRef.current = isCheckedInPass;
+
+    if (justCheckedIn) {
+      setBrowsingFloorplan(false);
+      setShowVipPass(true);
+      if (store.activeBooking?.eventNightSlug) {
+        setSelectedDate(store.activeBooking.eventNightSlug);
+      }
+      return;
+    }
+
+    if (isCheckedInPass && !browsingFloorplan && !showVipPass) {
+      setShowVipPass(true);
+      if (store.activeBooking?.eventNightSlug) {
+        setSelectedDate(store.activeBooking.eventNightSlug);
+      }
+    }
+  }, [
+    store.localHydrated,
+    isCheckedInPass,
+    browsingFloorplan,
+    showVipPass,
+    store.activeBooking?.eventNightSlug,
+  ]);
 
   const showToast = useCallback((message: string, type: ToastItem['type'] = 'info') => {
     const id = `toast-${++toastCounterRef.current}`;
@@ -240,6 +275,7 @@ export function NixApp() {
       setShowCheckout(false);
       setActiveHold(null);
       setPendingCheckoutForm(null);
+      setBrowsingFloorplan(false);
       setShowVipPass(true);
       showToast('Webhook confirmed: Booth booked & VIP Pass ready!', 'success');
     } catch {
@@ -256,6 +292,7 @@ export function NixApp() {
 
   const handleOpenMyPass = () => {
     if (store.activeBooking) {
+      setBrowsingFloorplan(false);
       setShowVipPass(true);
     } else {
       setShowEmptyPassSheet(true);
@@ -322,13 +359,20 @@ export function NixApp() {
         <NixHeader
           appMode={appMode}
           selectedDate={selectedDate}
-          hideDateTabs={showVipPass && Boolean(store.activeBooking)}
+          hideDateTabs={!store.localHydrated || (effectiveShowVipPass && Boolean(store.activeBooking))}
           onSelectDate={handleSelectDate}
           onTriggerStaffPin={() => setShowStaffPin(true)}
-          onExitStaff={() => setAppMode('guest')}
+          onExitStaff={() => {
+            setAppMode('guest');
+            if (isCheckedInPass) {
+              setBrowsingFloorplan(false);
+              setShowVipPass(true);
+            }
+          }}
           onResetDemo={() => {
             void store.resetDemoState().then(() => {
               setSelectedTableId(null);
+              setBrowsingFloorplan(false);
               setShowVipPass(false);
               setShowCheckout(false);
               showToast('Demo VIP Patrons Reset', 'success');
@@ -339,17 +383,24 @@ export function NixApp() {
         {/* 2. GUEST VIEW: ZERO-SCROLL FLOORPLAN + SLIDE-UP DRAWERS */}
         {appMode === 'guest' ? (
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-            <GuestFloorplan
-              selectedDate={selectedDate}
-              tables={store.tables}
-              selectedZone={selectedZone}
-              selectedTableId={selectedTableId}
-              hasActivePass={Boolean(store.activeBooking)}
-              onSelectZone={setSelectedZone}
-              onSelectTable={handleGuestTableClick}
-              onOpenPolicies={() => setShowPolicies(true)}
-              onOpenMyPass={handleOpenMyPass}
-            />
+            {store.localHydrated && (
+              <GuestFloorplan
+                selectedDate={selectedDate}
+                tables={store.tables}
+                selectedZone={selectedZone}
+                selectedTableId={selectedTableId}
+                hasActivePass={Boolean(store.activeBooking)}
+                checkedInBoothLabel={isCheckedInPass ? store.activeBooking?.tableId ?? null : null}
+                onSelectZone={setSelectedZone}
+                onSelectTable={handleGuestTableClick}
+                onOpenPolicies={() => setShowPolicies(true)}
+                onOpenMyPass={handleOpenMyPass}
+                onReturnToVipBooth={() => {
+                  setBrowsingFloorplan(false);
+                  setShowVipPass(true);
+                }}
+              />
+            )}
 
             <BoothBottomSheet
               table={selectedTable}
@@ -376,18 +427,24 @@ export function NixApp() {
             />
 
             <VipPassOverlay
-              open={showVipPass}
+              open={effectiveShowVipPass}
               booking={store.activeBooking}
               tableZone={
                 store.activeBooking
                   ? store.tables.find((t) => t.id === store.activeBooking?.tableId)?.zone
                   : undefined
               }
-              onCloseToMap={() => setShowVipPass(false)}
+              onCloseToMap={() => {
+                if (isCheckedInPass) {
+                  setBrowsingFloorplan(true);
+                }
+                setShowVipPass(false);
+              }}
               onSimulateDoorCheckIn={(passCode) => {
                 const nowIso = new Date().toISOString();
                 const nextCount = (store.activeBooking?.scanCount ?? 0) + 1;
-                store.markBookingCheckedIn(passCode, nowIso, nextCount);
+                setBrowsingFloorplan(false);
+                store.markBookingCheckedIn(passCode, nowIso, nextCount, { syncRemote: true });
                 showToast(
                   `Checked in at Interpol Door — Welcome to ${store.activeBooking?.tableName || 'your VIP booth'}!`,
                   'success'
@@ -406,7 +463,9 @@ export function NixApp() {
             venueId={store.venueId}
             onCycleTableStatus={handleStaffCycleTable}
             onTriggerFomo={handleStaffFomo}
-            onBookingCheckedIn={store.markBookingCheckedIn}
+            onBookingCheckedIn={(passCode, checkedInAt, scanCount) =>
+              store.markBookingCheckedIn(passCode, checkedInAt, scanCount, { syncRemote: false })
+            }
             onToast={showToast}
           />
         )}

@@ -10,10 +10,12 @@ interface GuestFloorplanProps {
   selectedZone: ZoneFilter;
   selectedTableId: string | null;
   hasActivePass: boolean;
+  checkedInBoothLabel?: string | null;
   onSelectZone: (zone: ZoneFilter) => void;
   onSelectTable: (table: FloorplanTable) => void;
   onOpenPolicies: () => void;
   onOpenMyPass: () => void;
+  onReturnToVipBooth?: () => void;
 }
 
 export function GuestFloorplan({
@@ -22,15 +24,44 @@ export function GuestFloorplan({
   selectedZone,
   selectedTableId,
   hasActivePass,
+  checkedInBoothLabel,
   onSelectZone,
   onSelectTable,
   onOpenPolicies,
   onOpenMyPass,
+  onReturnToVipBooth,
 }: GuestFloorplanProps) {
   const openCount = tables.filter((t) => t.status === 'available').length;
 
   return (
     <>
+      {/* Persistent Return-to-Booth Pill when a Checked-In Patron temporarily browses the Floorplan */}
+      {checkedInBoothLabel && onReturnToVipBooth && (
+        <div className="relative z-30 shrink-0 px-3 pt-1 pb-0.5 flex justify-center">
+          <button
+            type="button"
+            onClick={onReturnToVipBooth}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-500/20 via-purple-600/35 to-fuchsia-600/30 hover:from-emerald-500/30 hover:via-purple-600/45 border border-emerald-400/45 text-[11px] font-bold text-white shadow-[0_0_18px_rgba(16,185,129,0.22)] active:scale-[0.98] transition-all"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
+            <span>Return to VIP Booth</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-extrabold text-emerald-200">
+              {checkedInBoothLabel}
+            </span>
+            <svg
+              className="w-3.5 h-3.5 text-emerald-200"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       {/* Centered Zone Filter Pills & Seat Chart Legend Strip (Blended seamlessly) */}
       <div className="relative z-20 shrink-0 px-3 pt-1 pb-1.5 flex flex-col items-center justify-center gap-1.5 bg-transparent">
         <div

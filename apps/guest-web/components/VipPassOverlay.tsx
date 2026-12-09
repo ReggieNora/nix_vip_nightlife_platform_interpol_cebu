@@ -101,7 +101,7 @@ export function VipPassOverlay({
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const venueId = booking?.venueId || 'interpol-cebu';
-  const isCheckedIn = Boolean(booking?.checkedInAt);
+  const isCheckedIn = Boolean(booking?.checkedInAt || booking?.status === 'checked_in');
 
   const { tickets, supabaseSyncStatus } = useLiveTickets({
     venueId,

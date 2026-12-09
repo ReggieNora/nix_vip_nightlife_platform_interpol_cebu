@@ -19,6 +19,164 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'nix_interpol_cebu_store_v1';
+const CHECKIN_SESSION_KEY = 'nix_interpol_vip_checkin_v1';
+
+export interface PersistedCheckInSession {
+  status: 'checked_in';
+  pass_code: string;
+  booth_id: string;
+  booth_label: string;
+  event_date: string;
+  checked_in_at: string;
+  scan_count: number;
+}
+
+export function isBookingCheckedIn(booking: ConfirmedBooking | null | undefined): boolean {
+  return Boolean(booking && (booking.status === 'checked_in' || booking.checkedInAt));
+}
+
+function loadCheckInSession(): PersistedCheckInSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CHECKIN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedCheckInSession>;
+    if (parsed.status !== 'checked_in' || !parsed.booth_id || !parsed.pass_code) {
+      return null;
+    }
+    return {
+      status: 'checked_in',
+      pass_code: String(parsed.pass_code),
+      booth_id: String(parsed.booth_id),
+      booth_label: String(parsed.booth_label || `VIP Booth ${parsed.booth_id}`),
+      event_date: String(parsed.event_date || 'sat-5'),
+      checked_in_at: String(parsed.checked_in_at || new Date().toISOString()),
+      scan_count: Math.max(1, Number(parsed.scan_count ?? 1)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCheckInSession(session: PersistedCheckInSession): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CHECKIN_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearCheckInSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CHECKIN_SESSION_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+function reconcileBookingsWithCheckIn(
+  bookings: ConfirmedBooking[],
+  lastBookingPassCode: string | null,
+  checkIn: PersistedCheckInSession | null,
+  venueId: string
+): { bookings: ConfirmedBooking[]; lastBookingPassCode: string | null } {
+  if (!checkIn) {
+    return { bookings, lastBookingPassCode };
+  }
+
+  const normalizedCode = checkIn.pass_code.toUpperCase();
+  const matched = bookings.some((b) => b.passCode.toUpperCase() === normalizedCode);
+
+  if (matched) {
+    const nextBookings = bookings.map((b) =>
+      b.passCode.toUpperCase() === normalizedCode
+        ? {
+            ...b,
+            status: 'checked_in' as const,
+            checkedInAt: b.checkedInAt || checkIn.checked_in_at,
+            scanCount: Math.max(1, b.scanCount || checkIn.scan_count),
+          }
+        : b
+    );
+    return {
+      bookings: nextBookings,
+      lastBookingPassCode: lastBookingPassCode || checkIn.pass_code,
+    };
+  }
+
+  // Fallback: reconstruct checked-in booking if check-in snapshot exists without the full store record
+  const night = EVENT_NIGHTS.find((n) => n.id === checkIn.event_date) || EVENT_NIGHTS[1];
+  const fallbackBooking: ConfirmedBooking = {
+    id: `checkin-${normalizedCode}`,
+    passCode: checkIn.pass_code,
+    venueId,
+    eventNightSlug: night.id,
+    dateLabel: night.label,
+    tableId: checkIn.booth_id,
+    tableName: checkIn.booth_label,
+    minSpend: 15000,
+    deposit: 5000,
+    convenienceFee: 0,
+    totalPaid: 5000,
+    guestName: 'VIP Guest',
+    guestPhone: '+63 917 842 9104',
+    guestCount: 6,
+    promoterRef: 'marco',
+    promoterHandle: '@marco.cebu',
+    preorderedBottles: [],
+    status: 'checked_in',
+    checkedInAt: checkIn.checked_in_at,
+    scanCount: checkIn.scan_count,
+    createdAt: checkIn.checked_in_at,
+    splitShares: [],
+  };
+
+  return {
+    bookings: [fallbackBooking, ...bookings],
+    lastBookingPassCode: lastBookingPassCode || checkIn.pass_code,
+  };
+}
+
+function mapSupabaseBookingRow(
+  row: Record<string, unknown>,
+  existing?: ConfirmedBooking | null
+): ConfirmedBooking {
+  const eventNightSlug = String(row.event_night_slug || existing?.eventNightSlug || 'sat-5');
+  const night = EVENT_NIGHTS.find((n) => n.id === eventNightSlug) || EVENT_NIGHTS[1];
+  const checkedInAt = row.checked_in_at ? String(row.checked_in_at) : existing?.checkedInAt ?? null;
+  const promoterRef = String(row.promoter_ref || existing?.promoterRef || 'marco');
+  const promoterInfo = resolvePromoterHandle(promoterRef);
+  const preorderedBottles = Array.isArray(row.preordered_bottles)
+    ? (row.preordered_bottles as ConfirmedBooking['preorderedBottles'])
+    : existing?.preorderedBottles ?? [];
+
+  return {
+    id: String(row.id || existing?.id || `booking-${row.pass_code}`),
+    passCode: String(row.pass_code || existing?.passCode || ''),
+    venueId: String(row.venue_id || existing?.venueId || 'interpol-cebu'),
+    eventNightSlug,
+    dateLabel: existing?.dateLabel || night.label,
+    tableId: String(row.table_code || existing?.tableId || 'V4'),
+    tableName: String(row.table_name || existing?.tableName || `VIP Booth ${row.table_code || 'V4'}`),
+    minSpend: Number(row.min_spend_php ?? existing?.minSpend ?? 15000),
+    deposit: Number(row.deposit_php ?? existing?.deposit ?? 5000),
+    convenienceFee: Number(row.convenience_fee_php ?? existing?.convenienceFee ?? 0),
+    totalPaid: Number(row.total_paid_php ?? existing?.totalPaid ?? 5000),
+    guestName: String(row.guest_name || existing?.guestName || 'VIP Guest'),
+    guestPhone: String(row.guest_phone || existing?.guestPhone || '+63 917 842 9104'),
+    guestCount: Number(row.guest_count ?? existing?.guestCount ?? 6),
+    promoterRef: promoterInfo.refCode,
+    promoterHandle: promoterInfo.handle,
+    preorderedBottles,
+    status: checkedInAt ? 'checked_in' : existing?.status || 'paid',
+    checkedInAt,
+    scanCount: Number(row.scan_count ?? existing?.scanCount ?? (checkedInAt ? 1 : 0)),
+    createdAt: String(row.created_at || existing?.createdAt || new Date().toISOString()),
+    splitShares: existing?.splitShares ?? [],
+  };
+}
 
 interface PersistedDemoState {
   tablesByNight: Record<string, FloorplanTable[]>;
@@ -102,32 +260,49 @@ export function useNixStore(selectedDate: string) {
     SEED_PROMOTERS.map((p) => ({ ...p }))
   );
   const [liveTablesAvailable, setLiveTablesAvailable] = useState(false);
+  const [localHydrated, setLocalHydrated] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate local demo store or safely probe optional live Supabase floorplan/promoter tables
+  // Hydrate local store + check-in state IMMEDIATELY on mount, then safely sync optional Supabase tables
   useEffect(() => {
-    const hydrateLocalFallback = () => {
+    const readReconciledLocal = () => {
       const stored = loadDemoState(venueId);
-      setTablesByNight(stored.tablesByNight);
-      setBookings(stored.bookings);
-      setLastBookingPassCode(stored.lastBookingPassCode);
-      setPromoters(stored.promoters);
-      setLiveTablesAvailable(false);
-      setHydrated(true);
+      const checkIn = loadCheckInSession();
+      const reconciled = reconcileBookingsWithCheckIn(
+        stored.bookings,
+        stored.lastBookingPassCode,
+        checkIn,
+        venueId
+      );
+      return {
+        ...stored,
+        bookings: reconciled.bookings,
+        lastBookingPassCode: reconciled.lastBookingPassCode,
+      };
     };
 
+    // 1. Synchronous immediate local hydration so checked-in patrons never flash the floorplan on load
+    const initialLocal = readReconciledLocal();
+    setTablesByNight(initialLocal.tablesByNight);
+    setBookings(initialLocal.bookings);
+    setLastBookingPassCode(initialLocal.lastBookingPassCode);
+    setPromoters(initialLocal.promoters);
+    setLocalHydrated(true);
+
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY) return;
-      const next = loadDemoState(venueId);
+      if (event.key !== STORAGE_KEY && event.key !== CHECKIN_SESSION_KEY) return;
+      const next = readReconciledLocal();
       setTablesByNight(next.tablesByNight);
       setBookings(next.bookings);
       setLastBookingPassCode(next.lastBookingPassCode);
       setPromoters(next.promoters);
     };
 
+    window.addEventListener('storage', handleStorage);
+
     if (demoMode) {
-      hydrateLocalFallback();
-      window.addEventListener('storage', handleStorage);
+      setLiveTablesAvailable(false);
+      setHydrated(true);
       return () => window.removeEventListener('storage', handleStorage);
     }
 
@@ -135,35 +310,63 @@ export function useNixStore(selectedDate: string) {
     let activeChannel: ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowserClient>>['channel']> | null =
       null;
     let activeSupabase: ReturnType<typeof getSupabaseBrowserClient> = null;
-    let storageListenerAttached = false;
 
     const loadLive = async () => {
       interface VenueStateResponse {
         ok?: boolean;
         live?: boolean;
+        bookingsLive?: boolean;
         tables?: Record<string, unknown>[] | null;
         promoters?: Record<string, unknown>[] | null;
+        activeBooking?: Record<string, unknown> | null;
       }
 
       let liveData: VenueStateResponse | null = null;
+      const passQuery = initialLocal.lastBookingPassCode
+        ? `&passCode=${encodeURIComponent(initialLocal.lastBookingPassCode)}`
+        : '';
 
       try {
-        const res = await fetch(`/api/venue/state?venueId=${encodeURIComponent(venueId)}`, {
-          cache: 'no-store',
-        });
+        const res = await fetch(
+          `/api/venue/state?venueId=${encodeURIComponent(venueId)}${passQuery}`,
+          { cache: 'no-store' }
+        );
         if (res.ok) {
           liveData = (await res.json()) as VenueStateResponse;
         }
       } catch {
-        // Network error — fall back silently to local demo state
+        // Network error — keep hydrated local state cleanly
       }
 
       if (cancelled) return;
 
-      if (!liveData?.live) {
-        hydrateLocalFallback();
-        window.addEventListener('storage', handleStorage);
-        storageListenerAttached = true;
+      // Merge any checked-in booking returned from Supabase `bookings`
+      if (liveData?.activeBooking && liveData.activeBooking.pass_code) {
+        const remoteRow = liveData.activeBooking;
+        const remoteCode = String(remoteRow.pass_code);
+        setBookings((prev) => {
+          const existing =
+            prev.find((b) => b.passCode.toUpperCase() === remoteCode.toUpperCase()) || null;
+          const mapped = mapSupabaseBookingRow(remoteRow, existing);
+          if (isBookingCheckedIn(mapped)) {
+            saveCheckInSession({
+              status: 'checked_in',
+              pass_code: mapped.passCode,
+              booth_id: mapped.tableId,
+              booth_label: mapped.tableName,
+              event_date: mapped.eventNightSlug,
+              checked_in_at: mapped.checkedInAt || new Date().toISOString(),
+              scan_count: Math.max(1, mapped.scanCount || 1),
+            });
+          }
+          return [mapped, ...prev.filter((b) => b.passCode.toUpperCase() !== remoteCode.toUpperCase())];
+        });
+        setLastBookingPassCode((prev) => prev || remoteCode);
+      }
+
+      if (!liveData?.live && !liveData?.bookingsLive) {
+        setLiveTablesAvailable(false);
+        setHydrated(true);
         return;
       }
 
@@ -178,6 +381,33 @@ export function useNixStore(selectedDate: string) {
           grouped[mapped.eventNightSlug].push(mapped);
         }
         setTablesByNight(grouped);
+
+        // If Supabase marks the patron's active booth as `seated`, sync their pass to checked_in
+        setBookings((prev) =>
+          prev.map((b) => {
+            if (isBookingCheckedIn(b)) return b;
+            const tableMatch = (grouped[b.eventNightSlug] || []).find((t) => t.id === b.tableId);
+            if (tableMatch?.status === 'seated') {
+              const nowIso = new Date().toISOString();
+              saveCheckInSession({
+                status: 'checked_in',
+                pass_code: b.passCode,
+                booth_id: b.tableId,
+                booth_label: b.tableName,
+                event_date: b.eventNightSlug,
+                checked_in_at: nowIso,
+                scan_count: Math.max(1, b.scanCount || 1),
+              });
+              return {
+                ...b,
+                status: 'checked_in',
+                checkedInAt: nowIso,
+                scanCount: Math.max(1, b.scanCount || 1),
+              };
+            }
+            return b;
+          })
+        );
       }
 
       if (Array.isArray(liveData.promoters) && liveData.promoters.length > 0) {
@@ -194,14 +424,7 @@ export function useNixStore(selectedDate: string) {
         );
       }
 
-      // Restore user's last confirmed pass from localStorage if present
-      const localBackup = loadDemoState(venueId);
-      if (localBackup.bookings.length > 0) {
-        setBookings(localBackup.bookings);
-        setLastBookingPassCode(localBackup.lastBookingPassCode);
-      }
-
-      setLiveTablesAvailable(true);
+      setLiveTablesAvailable(Boolean(liveData.live));
       setHydrated(true);
 
       // Attach Realtime channel only after verifying optional tables exist in Supabase
@@ -209,90 +432,163 @@ export function useNixStore(selectedDate: string) {
       if (!supabase || cancelled) return;
       activeSupabase = supabase;
 
-      activeChannel = supabase
-        .channel(`nix-venue-${venueId}`)
-        .on(
+      let channel = supabase.channel(`nix-venue-${venueId}`);
+
+      if (liveData.live) {
+        channel = channel
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'floorplan_tables',
+              filter: `venue_id=eq.${venueId}`,
+            },
+            (payload) => {
+              const row = payload.new as Record<string, unknown> | undefined;
+              if (!row || !row.code || !row.event_night_slug) return;
+              const mapped = mapSupabaseTableRow(row);
+              setTablesByNight((prev) => {
+                const list = prev[mapped.eventNightSlug] || [];
+                const exists = list.some((t) => t.id === mapped.id);
+                const nextList = exists
+                  ? list.map((t) => (t.id === mapped.id ? mapped : t))
+                  : [...list, mapped];
+                return { ...prev, [mapped.eventNightSlug]: nextList };
+              });
+
+              if (mapped.status === 'seated') {
+                setBookings((prev) =>
+                  prev.map((b) => {
+                    if (
+                      isBookingCheckedIn(b) ||
+                      b.tableId !== mapped.id ||
+                      b.eventNightSlug !== mapped.eventNightSlug
+                    ) {
+                      return b;
+                    }
+                    const nowIso = new Date().toISOString();
+                    saveCheckInSession({
+                      status: 'checked_in',
+                      pass_code: b.passCode,
+                      booth_id: b.tableId,
+                      booth_label: b.tableName,
+                      event_date: b.eventNightSlug,
+                      checked_in_at: nowIso,
+                      scan_count: Math.max(1, b.scanCount || 1),
+                    });
+                    return {
+                      ...b,
+                      status: 'checked_in',
+                      checkedInAt: nowIso,
+                      scanCount: Math.max(1, b.scanCount || 1),
+                    };
+                  })
+                );
+              }
+            }
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'split_shares',
+              filter: `venue_id=eq.${venueId}`,
+            },
+            (payload) => {
+              const row = payload.new as Record<string, unknown> | undefined;
+              if (!row || !row.id) return;
+              setBookings((prev) =>
+                prev.map((booking) => {
+                  if (booking.passCode !== String(row.pass_code)) return booking;
+                  return {
+                    ...booking,
+                    splitShares: booking.splitShares.map((s) =>
+                      s.id === String(row.id)
+                        ? {
+                            ...s,
+                            paid: Boolean(row.paid),
+                            paidAt: row.paid_at ? String(row.paid_at) : null,
+                          }
+                        : s
+                    ),
+                  };
+                })
+              );
+            }
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'promoters',
+              filter: `venue_id=eq.${venueId}`,
+            },
+            (payload) => {
+              const row = payload.new as Record<string, unknown> | undefined;
+              if (!row || !row.ref_code) return;
+              setPromoters((prev) =>
+                prev.map((p) =>
+                  p.refCode === String(row.ref_code)
+                    ? {
+                        ...p,
+                        tables: Number(row.tables_booked ?? p.tables),
+                        volume: Number(row.total_volume_php ?? p.volume),
+                      }
+                    : p
+                )
+              );
+            }
+          );
+      }
+
+      if (liveData.bookingsLive) {
+        channel = channel.on(
           'postgres_changes',
           {
-            event: '*',
+            event: 'UPDATE',
             schema: 'public',
-            table: 'floorplan_tables',
+            table: 'bookings',
             filter: `venue_id=eq.${venueId}`,
           },
           (payload) => {
             const row = payload.new as Record<string, unknown> | undefined;
-            if (!row || !row.code || !row.event_night_slug) return;
-            const mapped = mapSupabaseTableRow(row);
-            setTablesByNight((prev) => {
-              const list = prev[mapped.eventNightSlug] || [];
-              const exists = list.some((t) => t.id === mapped.id);
-              const nextList = exists
-                ? list.map((t) => (t.id === mapped.id ? mapped : t))
-                : [...list, mapped];
-              return { ...prev, [mapped.eventNightSlug]: nextList };
+            if (!row || !row.pass_code) return;
+            const code = String(row.pass_code);
+            setBookings((prev) => {
+              const existing =
+                prev.find((b) => b.passCode.toUpperCase() === code.toUpperCase()) || null;
+              if (!existing) return prev;
+              const mapped = mapSupabaseBookingRow(row, existing);
+              if (isBookingCheckedIn(mapped)) {
+                saveCheckInSession({
+                  status: 'checked_in',
+                  pass_code: mapped.passCode,
+                  booth_id: mapped.tableId,
+                  booth_label: mapped.tableName,
+                  event_date: mapped.eventNightSlug,
+                  checked_in_at: mapped.checkedInAt || new Date().toISOString(),
+                  scan_count: Math.max(1, mapped.scanCount || 1),
+                });
+              }
+              return prev.map((b) =>
+                b.passCode.toUpperCase() === code.toUpperCase() ? mapped : b
+              );
             });
           }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'split_shares',
-            filter: `venue_id=eq.${venueId}`,
-          },
-          (payload) => {
-            const row = payload.new as Record<string, unknown> | undefined;
-            if (!row || !row.id) return;
-            setBookings((prev) =>
-              prev.map((booking) => {
-                if (booking.passCode !== String(row.pass_code)) return booking;
-                return {
-                  ...booking,
-                  splitShares: booking.splitShares.map((s) =>
-                    s.id === String(row.id)
-                      ? { ...s, paid: Boolean(row.paid), paidAt: row.paid_at ? String(row.paid_at) : null }
-                      : s
-                  ),
-                };
-              })
-            );
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'promoters',
-            filter: `venue_id=eq.${venueId}`,
-          },
-          (payload) => {
-            const row = payload.new as Record<string, unknown> | undefined;
-            if (!row || !row.ref_code) return;
-            setPromoters((prev) =>
-              prev.map((p) =>
-                p.refCode === String(row.ref_code)
-                  ? {
-                      ...p,
-                      tables: Number(row.tables_booked ?? p.tables),
-                      volume: Number(row.total_volume_php ?? p.volume),
-                    }
-                  : p
-              )
-            );
-          }
-        )
-        .subscribe();
+        );
+      }
+
+      activeChannel = channel.subscribe();
     };
 
     void loadLive();
 
     return () => {
       cancelled = true;
-      if (storageListenerAttached) {
-        window.removeEventListener('storage', handleStorage);
-      }
+      window.removeEventListener('storage', handleStorage);
       if (activeSupabase && activeChannel) {
         void activeSupabase.removeChannel(activeChannel);
       }
@@ -301,7 +597,7 @@ export function useNixStore(selectedDate: string) {
 
   // Persist demo/fallback state changes to localStorage
   useEffect(() => {
-    if (!hydrated) return;
+    if (!localHydrated) return;
     if (demoMode || !liveTablesAvailable) {
       saveDemoState({ tablesByNight, bookings, lastBookingPassCode, promoters });
     } else if (bookings.length > 0) {
@@ -309,7 +605,7 @@ export function useNixStore(selectedDate: string) {
       saveDemoState({ ...existing, bookings, lastBookingPassCode });
     }
   }, [
-    hydrated,
+    localHydrated,
     demoMode,
     liveTablesAvailable,
     tablesByNight,
@@ -401,6 +697,9 @@ export function useNixStore(selectedDate: string) {
 
   const recordConfirmedBooking = useCallback(
     (booking: ConfirmedBooking) => {
+      if (!isBookingCheckedIn(booking)) {
+        clearCheckInSession();
+      }
       updateLocalTable(booking.eventNightSlug, booking.tableId, {
         status: 'booked',
         heldUntil: null,
@@ -551,20 +850,88 @@ export function useNixStore(selectedDate: string) {
   );
 
   const markBookingCheckedIn = useCallback(
-    (passCode: string, checkedInAt: string, scanCount: number) => {
-      setBookings((prev) =>
-        prev.map((b) =>
-          b.passCode.toUpperCase() === passCode.toUpperCase()
-            ? { ...b, checkedInAt, scanCount }
-            : b
-        )
-      );
-      const booking = bookings.find((b) => b.passCode.toUpperCase() === passCode.toUpperCase());
+    (
+      passCode: string,
+      checkedInAt: string,
+      scanCount: number,
+      options?: { syncRemote?: boolean }
+    ) => {
+      const normalizedCode = passCode.toUpperCase();
+      let matchedBooking: ConfirmedBooking | null = null;
+
+      setBookings((prev) => {
+        const next = prev.map((b) => {
+          if (b.passCode.toUpperCase() !== normalizedCode) return b;
+          const updated: ConfirmedBooking = {
+            ...b,
+            status: 'checked_in',
+            checkedInAt,
+            scanCount: Math.max(1, scanCount),
+          };
+          matchedBooking = updated;
+          return updated;
+        });
+
+        // Synchronously persist check-in snapshot + booking store so instant reloads preserve state
+        const target =
+          matchedBooking ||
+          next.find((b) => b.passCode.toUpperCase() === normalizedCode) ||
+          null;
+        if (target) {
+          saveCheckInSession({
+            status: 'checked_in',
+            pass_code: target.passCode,
+            booth_id: target.tableId,
+            booth_label: target.tableName,
+            event_date: target.eventNightSlug,
+            checked_in_at: checkedInAt,
+            scan_count: Math.max(1, scanCount),
+          });
+        }
+        const existing = loadDemoState(venueId);
+        saveDemoState({
+          ...existing,
+          bookings: next,
+          lastBookingPassCode: target?.passCode ?? existing.lastBookingPassCode,
+        });
+
+        return next;
+      });
+
+      const booking =
+        matchedBooking ||
+        bookings.find((b) => b.passCode.toUpperCase() === normalizedCode) ||
+        null;
+
       if (booking) {
         updateLocalTable(booking.eventNightSlug, booking.tableId, { status: 'seated' });
       }
+
+      // Persist check-in state to Supabase (`bookings` / `floorplan_tables`) & server state cleanly
+      if (options?.syncRemote !== false) {
+        void fetch('/api/door/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            venueId,
+            passCode,
+            fallbackBooking: booking
+              ? {
+                  passCode: booking.passCode,
+                  tableName: booking.tableName,
+                  guestName: booking.guestName,
+                  guestCount: booking.guestCount,
+                  eventNightSlug: booking.eventNightSlug,
+                  tableId: booking.tableId,
+                }
+              : null,
+          }),
+        }).catch(() => {
+          // Local check-in state is already persisted
+        });
+      }
     },
-    [bookings, updateLocalTable]
+    [bookings, updateLocalTable, venueId]
   );
 
   const resetDemoState = useCallback(async () => {
@@ -574,12 +941,20 @@ export function useNixStore(selectedDate: string) {
     setBookings([]);
     setLastBookingPassCode(null);
     setPromoters(freshPromoters);
+    clearCheckInSession();
     saveDemoState({
       tablesByNight: freshTables,
       bookings: [],
       lastBookingPassCode: null,
       promoters: freshPromoters,
     });
+    try {
+      await fetch(`/api/door/scan?venueId=${encodeURIComponent(venueId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // Ignore network errors during demo reset
+    }
     await resetDemoPatronsAndTickets(venueId);
     await clearTablePagesPilotState(venueId);
   }, [venueId]);
@@ -587,6 +962,7 @@ export function useNixStore(selectedDate: string) {
   return {
     venueId,
     demoMode,
+    localHydrated,
     hydrated,
     tables,
     tablesByNight,
