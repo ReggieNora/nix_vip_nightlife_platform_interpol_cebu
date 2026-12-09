@@ -183,7 +183,28 @@ export function VipPassOverlay({
     return getBoothPilotInfo(booking.tableId, booking.tableName, tableZone);
   }, [booking, tableZone]);
 
-  // Aggregate live items ordered on this booth (pre-ordered bottles + live POS drink tickets)
+  // Fetch all active & settled non-canceled drink tickets for this guest's assigned booth
+  const boothTickets = useMemo(() => {
+    if (!booking) return [];
+    const targetCode = normalizeBoothCode(booking.tableId);
+    return tickets.filter((t) => {
+      const statusLower = String(t.status || '').toLowerCase();
+      if (statusLower === 'canceled' || statusLower === 'cancelled' || statusLower === 'void') {
+        return false;
+      }
+      return normalizeBoothCode(t.table_id) === targetCode;
+    });
+  }, [booking, tickets]);
+
+  const isTabSettled = useMemo(() => {
+    if (boothTickets.length === 0) return false;
+    return boothTickets.every((t) => {
+      const statusLower = String(t.status || '').toLowerCase();
+      return statusLower === 'settled' || statusLower === 'paid';
+    });
+  }, [boothTickets]);
+
+  // Aggregate live items ordered on this booth (pre-ordered bottles + active & settled live POS tickets)
   const liveTabItems = useMemo<LiveTabLineItem[]>(() => {
     if (!booking) return [];
     const byKey = new Map<string, LiveTabLineItem>();
@@ -201,14 +222,6 @@ export function VipPassOverlay({
       });
     }
 
-    const targetCode = normalizeBoothCode(booking.tableId);
-    const boothTickets = tickets.filter((t) => {
-      const statusLower = String(t.status || '').toLowerCase();
-      if (statusLower === 'canceled' || statusLower === 'cancelled' || statusLower === 'void') {
-        return false;
-      }
-      return normalizeBoothCode(t.table_id) === targetCode;
-    });
     for (const ticket of boothTickets) {
       for (const item of ticket.items) {
         const key = `live-${item.sku_id}`;
@@ -230,7 +243,7 @@ export function VipPassOverlay({
     }
 
     return Array.from(byKey.values());
-  }, [booking, tickets]);
+  }, [booking, boothTickets]);
 
   const boothApprovedComps = useMemo(() => {
     if (!booking) return [];
@@ -276,7 +289,8 @@ export function VipPassOverlay({
     0,
     Math.max(booking.minSpend, grossOrderedPhp) - approvedCompsPhp
   );
-  const remainingBalanceDue = Math.max(0, checkTotalBeforeDeposit - booking.deposit);
+  const unsettledBalanceDue = Math.max(0, checkTotalBeforeDeposit - booking.deposit);
+  const remainingBalanceDue = isTabSettled ? 0 : unsettledBalanceDue;
 
   const selectedPagerOption = PAGER_WHEEL_SLOTS[wheelIndex] ?? PAGER_WHEEL_SLOTS[0];
 
@@ -625,8 +639,14 @@ export function VipPassOverlay({
                 <span>Hosted by {boothInfo.assignedHost}</span>
               </p>
             </div>
-            <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[9px] font-extrabold uppercase tracking-wider text-emerald-200">
-              Seated
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold uppercase tracking-wider ${
+                isTabSettled
+                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                  : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+              }`}
+            >
+              {isTabSettled ? 'Tab Settled' : 'Seated'}
             </span>
           </div>
 
@@ -830,7 +850,9 @@ export function VipPassOverlay({
         {/* 3. COMPACT BOTTOM PANEL WITH VIEW SWITCHER (LIVE TAB | SHOW ENTRY QR) */}
         <section
           aria-label="Live tab and entry QR controls"
-          className="flex-1 min-h-0 rounded-2xl bg-plum/90 border border-purple-500/25 flex flex-col overflow-hidden"
+          className={`flex-1 min-h-0 rounded-2xl bg-plum/90 border flex flex-col overflow-hidden transition-colors ${
+            isTabSettled ? 'border-emerald-400/45 shadow-[0_0_24px_rgba(16,185,129,0.14)]' : 'border-purple-500/25'
+          }`}
         >
           {/* Segmented View Switcher Header */}
           <div className="shrink-0 p-2 border-b border-purple-500/15 grid grid-cols-2 gap-1.5 bg-midnight/50">
@@ -838,9 +860,18 @@ export function VipPassOverlay({
               type="button"
               aria-pressed={!showEntryQrModal}
               onClick={() => setShowEntryQrModal(false)}
-              className="py-1.5 px-2.5 rounded-xl bg-purple-600/35 border border-purple-400/50 text-white font-display font-extrabold text-[11px] shadow-sm transition-all"
+              className={`py-1.5 px-2.5 rounded-xl border font-display font-extrabold text-[11px] shadow-sm inline-flex items-center justify-center gap-1.5 transition-all ${
+                isTabSettled
+                  ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+                  : 'bg-purple-600/35 border-purple-400/50 text-white'
+              }`}
             >
-              Live Tab
+              <span>Live Tab</span>
+              {isTabSettled && (
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/30 border border-emerald-300/60 text-[8.5px] font-extrabold uppercase tracking-wider text-emerald-100">
+                  TAB SETTLED
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -932,9 +963,24 @@ export function VipPassOverlay({
                 <span>Deposit Credited</span>
                 <span>-{formatPHP(booking.deposit)}</span>
               </div>
+              {isTabSettled && (
+                <div className="flex justify-between items-center text-emerald-200 font-bold bg-emerald-500/15 border border-emerald-400/35 rounded-lg px-2 py-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                    Paid / Settled in Full
+                  </span>
+                  <span>
+                    {unsettledBalanceDue > 0 ? `-${formatPHP(unsettledBalanceDue)}` : 'Settled'}
+                  </span>
+                </div>
+              )}
               <div className="pt-1 border-t border-purple-500/20 flex justify-between items-baseline">
                 <span className="font-display font-extrabold text-xs text-white">Balance Due</span>
-                <span className="font-display font-extrabold text-base text-white">
+                <span
+                  className={`font-display font-extrabold text-base ${
+                    isTabSettled ? 'text-emerald-300' : 'text-white'
+                  }`}
+                >
                   {formatPHP(remainingBalanceDue)}
                 </span>
               </div>

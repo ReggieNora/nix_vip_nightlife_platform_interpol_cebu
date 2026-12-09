@@ -19,6 +19,8 @@ const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
   'poured',
   'completed',
   'delivered',
+  'settled',
+  'paid',
   'fulfilled_manual',
   'fulfilled_bar',
   'manual_override',

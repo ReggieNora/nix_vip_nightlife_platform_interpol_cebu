@@ -17,6 +17,7 @@ import {
   readLocalTickets,
   reopenTicket,
   resetDemoPatronsAndTickets,
+  settleBoothTickets,
   submitTicket,
   TICKETS_CHANNEL_NAME,
   TICKETS_LOCAL_EVENT,
@@ -24,6 +25,7 @@ import {
   upsertLocalTicket,
   writeDemoZeroSpendFlag,
   writeLocalTickets,
+  type SettleBoothTicketsInput,
   type SubmitTicketInput,
   type TicketBroadcastMessage,
 } from './offlineQueue';
@@ -36,6 +38,8 @@ const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
   'poured',
   'completed',
   'delivered',
+  'settled',
+  'paid',
   'fulfilled_manual',
   'fulfilled_bar',
   'manual_override',
@@ -582,6 +586,21 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     [refreshPendingCount]
   );
 
+  const settleBooth = useCallback(
+    async (input: SettleBoothTicketsInput) => {
+      const settled = await settleBoothTickets({
+        ...input,
+        venueId: input.venueId || venueId,
+      });
+      if (settled.length > 0) {
+        setTickets((prev) => mergeTicketLists(prev, settled));
+      }
+      await refreshPendingCount();
+      return settled;
+    },
+    [refreshPendingCount, venueId]
+  );
+
   const resetDemoQueue = useCallback(async () => {
     await clearOfflineQueue();
     writeLocalTickets([], true);
@@ -620,6 +639,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     markDelivered,
     fulfillBar,
     recallTicket,
+    settleBooth,
     flushQueue: syncFlush,
     resetDemoQueue,
     resetDemoSession,

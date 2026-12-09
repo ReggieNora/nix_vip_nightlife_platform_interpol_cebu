@@ -779,6 +779,101 @@ export async function markFulfilledBar(
   return updatedTicket;
 }
 
+export interface SettleBoothTicketsInput {
+  tableCode: string;
+  venueId?: string;
+  staffName?: string;
+  method?: 'gcash' | 'cash';
+  referenceNo?: string;
+  amountPaidPhp?: number;
+}
+
+/**
+ * Marks all active `drink_tickets` for a VIP booth as `status: 'settled'` across
+ * local storage, BroadcastChannel, local bridge, and live Supabase so `guest-web`
+ * immediately reflects ₱0 Balance Due and a `TAB SETTLED` state.
+ * If the booth was settled before ordering any drink tickets, inserts a 0-item
+ * settlement record so `guest-web` still receives the settlement in real time.
+ */
+export async function settleBoothTickets(
+  input: SettleBoothTicketsInput
+): Promise<DrinkTicket[]> {
+  const code = input.tableCode.trim().toUpperCase();
+  const venueId = input.venueId || 'interpol-cebu';
+  const nowIso = new Date().toISOString();
+  const settlementNote = `TAB_SETTLED|${input.method || 'cash'}|${input.referenceNo || ''}`;
+
+  const localTickets = readLocalTickets();
+  const matchingLocal = localTickets.filter(
+    (t) => t.table_id.trim().toUpperCase() === code
+  );
+
+  let settledList: DrinkTicket[] = [];
+
+  if (matchingLocal.length > 0) {
+    for (const ticket of matchingLocal) {
+      await removeOfflineTicket(ticket.idempotency_key);
+      const settledTicket: DrinkTicket = {
+        ...ticket,
+        status: 'settled',
+        updated_at: nowIso,
+      };
+      upsertLocalTicket(settledTicket, true);
+      settledList.push(settledTicket);
+    }
+  } else {
+    const markerId = generateUuid();
+    const markerTicket: DrinkTicket = {
+      id: markerId,
+      idempotency_key: markerId,
+      table_id: code,
+      items: [],
+      status: 'settled',
+      notes: settlementNote,
+      staff_name: input.staffName || 'VIP Server',
+      venue_id: venueId,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    upsertLocalTicket(markerTicket, true);
+    settledList = [markerTicket];
+  }
+
+  if (isNixDemoMode()) {
+    for (const ticket of settledList) {
+      void mirrorTicketToLocalBridge(ticket);
+    }
+    return settledList;
+  }
+
+  const supabase = createNixSupabaseClient();
+  if (supabase) {
+    if (matchingLocal.length > 0) {
+      const { error } = await supabase
+        .from('drink_tickets')
+        .update({ status: 'settled', updated_at: nowIso })
+        .eq('table_id', code)
+        .eq('venue_id', venueId);
+
+      if (error) {
+        for (const ticket of settledList) {
+          const res = await upsertTicketInSupabase(ticket, 5000);
+          if (res.missingTable) {
+            void mirrorTicketToLocalBridge(ticket);
+          }
+        }
+      }
+    } else {
+      const res = await upsertTicketInSupabase(settledList[0], 5000);
+      if (res.missingTable) {
+        void mirrorTicketToLocalBridge(settledList[0]);
+      }
+    }
+  }
+
+  return settledList;
+}
+
 /**
  * Auto-flushes all queued IndexedDB tickets when connectivity returns.
  * Respects `fulfilled_manual` tombstones so cancelled tickets are never re-sent as 'sent'.
@@ -799,7 +894,7 @@ export async function flushOfflineQueue(
   for (const ticket of queued) {
     const localMatch = localTickets.find((t) => t.idempotency_key === ticket.idempotency_key);
 
-    // Deduplication guard: never overwrite manual/bar/ready/delivered fulfillment with 'sent'
+    // Deduplication guard: never overwrite manual/bar/ready/delivered/settled fulfillment with 'sent'
     if (
       localMatch?.status === 'fulfilled_manual' ||
       localMatch?.status === 'manual_override' ||
@@ -808,8 +903,12 @@ export async function flushOfflineQueue(
       localMatch?.status === 'poured' ||
       localMatch?.status === 'completed' ||
       localMatch?.status === 'delivered' ||
+      localMatch?.status === 'settled' ||
+      localMatch?.status === 'paid' ||
       ticket.status === 'fulfilled_manual' ||
-      ticket.status === 'manual_override'
+      ticket.status === 'manual_override' ||
+      ticket.status === 'settled' ||
+      ticket.status === 'paid'
     ) {
       const targetStatus: DrinkTicketStatus =
         localMatch?.status && localMatch.status !== 'cached' && localMatch.status !== 'pending'

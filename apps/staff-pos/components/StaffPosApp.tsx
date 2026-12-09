@@ -416,6 +416,7 @@ export function StaffPosApp() {
     fulfillManually,
     markReady,
     markDelivered,
+    settleBooth,
     flushQueue,
     resetDemoSession,
   } = useLiveTickets({
@@ -1083,6 +1084,14 @@ export function StaffPosApp() {
       }
       return next;
     });
+    void settleBooth({
+      tableCode: record.tableCode,
+      venueId: INTERPOL_CEBU_BRAND.venueId,
+      staffName: staffName || 'VIP Server',
+      method: record.method,
+      referenceNo: record.referenceId,
+      amountPaidPhp: record.amountPaidPhp,
+    });
     showToast(
       `Booth ${record.tableCode} Tab Settled (${record.method === 'gcash' ? 'GCash' : 'Cash'})`,
       'success'
@@ -1228,9 +1237,11 @@ export function StaffPosApp() {
 
   const ticketsNewestFirst = useMemo(
     () =>
-      [...tickets].sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      ),
+      tickets
+        .filter((t) => !(t.items.length === 0 && (t.status === 'settled' || t.status === 'paid')))
+        .sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        ),
     [tickets]
   );
 
@@ -2193,6 +2204,7 @@ export function StaffPosApp() {
                       const isSent = ticket.status === 'sent';
                       const isReadyAtBar = isPickupReadyStatus(ticket.status);
                       const isDelivered = ticket.status === 'delivered';
+                      const isSettled = ticket.status === 'settled' || ticket.status === 'paid';
                       const isManual = isManualOverrideStatus(ticket.status);
                       const isBarLegacy = ticket.status === 'fulfilled_bar';
 
@@ -2252,6 +2264,11 @@ export function StaffPosApp() {
                             {isDelivered && (
                               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-300 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 Delivered
+                              </span>
+                            )}
+                            {isSettled && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/55 text-[10px] font-extrabold text-emerald-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                                Tab Settled
                               </span>
                             )}
                             {isManual && (

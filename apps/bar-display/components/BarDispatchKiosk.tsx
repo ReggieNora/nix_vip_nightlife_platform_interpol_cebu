@@ -79,6 +79,8 @@ function isBarCompletedStatus(status: DrinkTicket['status']): boolean {
     status === 'poured' ||
     status === 'completed' ||
     status === 'delivered' ||
+    status === 'settled' ||
+    status === 'paid' ||
     status === 'fulfilled_bar'
   );
 }
@@ -323,7 +325,7 @@ export function BarDispatchKiosk() {
   }, [dismissedManualKeys, manualFlashUntil, nowMs, tickets, unacknowledgedKeySet]);
 
   const completedBarCount = useMemo(
-    () => tickets.filter((t) => isBarCompletedStatus(t.status)).length,
+    () => tickets.filter((t) => t.items.length > 0 && isBarCompletedStatus(t.status)).length,
     [tickets]
   );
 
@@ -335,7 +337,11 @@ export function BarDispatchKiosk() {
   const allClearedTickets = useMemo(
     () =>
       tickets
-        .filter((t) => isBarCompletedStatus(t.status) || isManualOverrideStatus(t.status))
+        .filter(
+          (t) =>
+            (t.items.length > 0 && isBarCompletedStatus(t.status)) ||
+            isManualOverrideStatus(t.status)
+        )
         .sort(
           (a, b) =>
             new Date(b.delivered_at || b.ready_at || b.updated_at || b.created_at).getTime() -
