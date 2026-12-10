@@ -28,63 +28,63 @@ const STAR_RATING_LABELS: Record<number, string> = {
   1: '1.0 • Needs Attention',
 };
 
-// Deterministic effervescent champagne bubbles for the "Pouring at Bar" hero orb (28 particles)
+// Deterministic effervescent champagne bubbles clipped inside the concave liquid SVG (28 particles)
 const CHAMPAGNE_BUBBLES: ReadonlyArray<{
-  leftPct: number;
-  bottomPct: number;
-  sizeClass: string;
+  x: number;
+  startY: number;
+  r: number;
   durationSec: number;
   delaySec: number;
   driftPx: number;
 }> = [
-  { leftPct: 12, bottomPct: 2, sizeClass: 'w-1 h-1', durationSec: 2.3, delaySec: 0.1, driftPx: 4 },
-  { leftPct: 18, bottomPct: 8, sizeClass: 'w-0.5 h-0.5', durationSec: 1.9, delaySec: 0.7, driftPx: -3 },
-  { leftPct: 22, bottomPct: 4, sizeClass: 'w-1.5 h-1.5', durationSec: 2.8, delaySec: 1.4, driftPx: 5 },
-  { leftPct: 26, bottomPct: 10, sizeClass: 'w-0.5 h-0.5', durationSec: 2.1, delaySec: 0.3, driftPx: -4 },
-  { leftPct: 30, bottomPct: 1, sizeClass: 'w-1 h-1', durationSec: 2.6, delaySec: 1.9, driftPx: 3 },
-  { leftPct: 34, bottomPct: 6, sizeClass: 'w-1 h-1', durationSec: 1.85, delaySec: 0.9, driftPx: -5 },
-  { leftPct: 38, bottomPct: 12, sizeClass: 'w-1.5 h-1.5', durationSec: 3.1, delaySec: 2.2, driftPx: 4 },
-  { leftPct: 41, bottomPct: 3, sizeClass: 'w-0.5 h-0.5', durationSec: 2.0, delaySec: 0.5, driftPx: -2 },
-  { leftPct: 45, bottomPct: 9, sizeClass: 'w-1 h-1', durationSec: 2.45, delaySec: 1.6, driftPx: 5 },
-  { leftPct: 48, bottomPct: 0, sizeClass: 'w-1.5 h-1.5', durationSec: 2.95, delaySec: 0.2, driftPx: -4 },
-  { leftPct: 51, bottomPct: 7, sizeClass: 'w-0.5 h-0.5', durationSec: 1.8, delaySec: 1.1, driftPx: 3 },
-  { leftPct: 54, bottomPct: 4, sizeClass: 'w-1 h-1', durationSec: 2.35, delaySec: 2.5, driftPx: -3 },
-  { leftPct: 58, bottomPct: 11, sizeClass: 'w-1.5 h-1.5', durationSec: 3.05, delaySec: 0.8, driftPx: 6 },
-  { leftPct: 61, bottomPct: 2, sizeClass: 'w-0.5 h-0.5', durationSec: 1.95, delaySec: 1.8, driftPx: -4 },
-  { leftPct: 65, bottomPct: 6, sizeClass: 'w-1 h-1', durationSec: 2.7, delaySec: 0.4, driftPx: 4 },
-  { leftPct: 69, bottomPct: 9, sizeClass: 'w-1 h-1', durationSec: 2.15, delaySec: 2.1, driftPx: -5 },
-  { leftPct: 73, bottomPct: 3, sizeClass: 'w-1.5 h-1.5', durationSec: 3.2, delaySec: 1.2, driftPx: 3 },
-  { leftPct: 77, bottomPct: 7, sizeClass: 'w-0.5 h-0.5', durationSec: 1.9, delaySec: 2.7, driftPx: -3 },
-  { leftPct: 81, bottomPct: 1, sizeClass: 'w-1 h-1', durationSec: 2.5, delaySec: 0.6, driftPx: 4 },
-  { leftPct: 86, bottomPct: 8, sizeClass: 'w-0.5 h-0.5', durationSec: 2.2, delaySec: 1.5, driftPx: -4 },
-  { leftPct: 15, bottomPct: 14, sizeClass: 'w-1 h-1', durationSec: 2.4, delaySec: 2.4, driftPx: 3 },
-  { leftPct: 28, bottomPct: 16, sizeClass: 'w-0.5 h-0.5', durationSec: 1.85, delaySec: 1.3, driftPx: -2 },
-  { leftPct: 43, bottomPct: 15, sizeClass: 'w-1 h-1', durationSec: 2.65, delaySec: 2.8, driftPx: 5 },
-  { leftPct: 56, bottomPct: 13, sizeClass: 'w-0.5 h-0.5', durationSec: 2.05, delaySec: 0.15, driftPx: -4 },
-  { leftPct: 67, bottomPct: 15, sizeClass: 'w-1.5 h-1.5', durationSec: 2.9, delaySec: 1.7, driftPx: 3 },
-  { leftPct: 79, bottomPct: 12, sizeClass: 'w-1 h-1', durationSec: 2.25, delaySec: 2.0, driftPx: -3 },
-  { leftPct: 36, bottomPct: 5, sizeClass: 'w-0.5 h-0.5', durationSec: 1.95, delaySec: 2.6, driftPx: 4 },
-  { leftPct: 63, bottomPct: 0, sizeClass: 'w-1 h-1', durationSec: 2.55, delaySec: 1.0, driftPx: -5 },
+  { x: 24, startY: 132, r: 1.8, durationSec: 2.3, delaySec: 0.1, driftPx: 4 },
+  { x: 42, startY: 124, r: 1.2, durationSec: 1.9, delaySec: 0.7, driftPx: -3 },
+  { x: 58, startY: 130, r: 2.3, durationSec: 2.8, delaySec: 1.4, driftPx: 5 },
+  { x: 74, startY: 120, r: 1.3, durationSec: 2.1, delaySec: 0.3, driftPx: -4 },
+  { x: 92, startY: 134, r: 1.9, durationSec: 2.6, delaySec: 1.9, driftPx: 3 },
+  { x: 108, startY: 126, r: 1.7, durationSec: 1.85, delaySec: 0.9, driftPx: -5 },
+  { x: 126, startY: 118, r: 2.4, durationSec: 3.1, delaySec: 2.2, driftPx: 4 },
+  { x: 142, startY: 130, r: 1.2, durationSec: 2.0, delaySec: 0.5, driftPx: -2 },
+  { x: 160, startY: 122, r: 1.9, durationSec: 2.45, delaySec: 1.6, driftPx: 5 },
+  { x: 176, startY: 136, r: 2.2, durationSec: 2.95, delaySec: 0.2, driftPx: -4 },
+  { x: 194, startY: 125, r: 1.3, durationSec: 1.8, delaySec: 1.1, driftPx: 3 },
+  { x: 212, startY: 132, r: 1.8, durationSec: 2.35, delaySec: 2.5, driftPx: -3 },
+  { x: 228, startY: 119, r: 2.3, durationSec: 3.05, delaySec: 0.8, driftPx: 6 },
+  { x: 244, startY: 134, r: 1.2, durationSec: 1.95, delaySec: 1.8, driftPx: -4 },
+  { x: 262, startY: 126, r: 1.9, durationSec: 2.7, delaySec: 0.4, driftPx: 4 },
+  { x: 278, startY: 121, r: 1.7, durationSec: 2.15, delaySec: 2.1, driftPx: -5 },
+  { x: 296, startY: 130, r: 2.4, durationSec: 3.2, delaySec: 1.2, driftPx: 3 },
+  { x: 312, startY: 124, r: 1.3, durationSec: 1.9, delaySec: 2.7, driftPx: -3 },
+  { x: 330, startY: 135, r: 1.8, durationSec: 2.5, delaySec: 0.6, driftPx: 4 },
+  { x: 348, startY: 122, r: 1.2, durationSec: 2.2, delaySec: 1.5, driftPx: -4 },
+  { x: 366, startY: 128, r: 1.8, durationSec: 2.4, delaySec: 2.4, driftPx: 3 },
+  { x: 382, startY: 118, r: 1.3, durationSec: 1.85, delaySec: 1.3, driftPx: -2 },
+  { x: 84, startY: 116, r: 1.8, durationSec: 2.65, delaySec: 2.8, driftPx: 5 },
+  { x: 152, startY: 118, r: 1.3, durationSec: 2.05, delaySec: 0.15, driftPx: -4 },
+  { x: 236, startY: 115, r: 2.2, durationSec: 2.9, delaySec: 1.7, driftPx: 3 },
+  { x: 304, startY: 120, r: 1.7, durationSec: 2.25, delaySec: 2.0, driftPx: -3 },
+  { x: 118, startY: 129, r: 1.2, durationSec: 1.95, delaySec: 2.6, driftPx: 4 },
+  { x: 268, startY: 136, r: 1.9, durationSec: 2.55, delaySec: 1.0, driftPx: -5 },
 ];
 
-// Sparkling fizz clusters shimmering along the undulating ~62% champagne meniscus surface
+// Sparkling fizz clusters positioned directly along the curved concave meniscus (y = 22..31)
 const MENISCUS_FIZZ_CLUSTERS: ReadonlyArray<{
-  leftPct: number;
-  topPx: number;
-  sizeClass: string;
+  x: number;
+  y: number;
+  r: number;
   durationSec: number;
   delaySec: number;
 }> = [
-  { leftPct: 16, topPx: 2, sizeClass: 'w-1 h-1', durationSec: 1.4, delaySec: 0.1 },
-  { leftPct: 24, topPx: 0, sizeClass: 'w-1.5 h-1.5', durationSec: 1.7, delaySec: 0.5 },
-  { leftPct: 33, topPx: 3, sizeClass: 'w-1 h-1', durationSec: 1.2, delaySec: 0.9 },
-  { leftPct: 42, topPx: -1, sizeClass: 'w-1.5 h-1.5', durationSec: 1.6, delaySec: 0.25 },
-  { leftPct: 50, topPx: 2, sizeClass: 'w-1 h-1', durationSec: 1.35, delaySec: 0.75 },
-  { leftPct: 58, topPx: 0, sizeClass: 'w-1.5 h-1.5', durationSec: 1.85, delaySec: 1.1 },
-  { leftPct: 67, topPx: 3, sizeClass: 'w-1 h-1', durationSec: 1.25, delaySec: 0.4 },
-  { leftPct: 75, topPx: 1, sizeClass: 'w-1.5 h-1.5', durationSec: 1.65, delaySec: 0.85 },
-  { leftPct: 83, topPx: 2, sizeClass: 'w-1 h-1', durationSec: 1.5, delaySec: 0.2 },
-  { leftPct: 47, topPx: 4, sizeClass: 'w-0.5 h-0.5', durationSec: 1.15, delaySec: 1.3 },
+  { x: 28, y: 26, r: 1.6, durationSec: 1.4, delaySec: 0.1 },
+  { x: 64, y: 31, r: 2.0, durationSec: 1.7, delaySec: 0.5 },
+  { x: 100, y: 33, r: 1.7, durationSec: 1.2, delaySec: 0.9 },
+  { x: 136, y: 31, r: 2.0, durationSec: 1.6, delaySec: 0.25 },
+  { x: 174, y: 26, r: 1.6, durationSec: 1.35, delaySec: 0.75 },
+  { x: 226, y: 26, r: 2.0, durationSec: 1.85, delaySec: 1.1 },
+  { x: 264, y: 31, r: 1.6, durationSec: 1.25, delaySec: 0.4 },
+  { x: 300, y: 33, r: 2.1, durationSec: 1.65, delaySec: 0.85 },
+  { x: 338, y: 31, r: 1.6, durationSec: 1.5, delaySec: 0.2 },
+  { x: 374, y: 26, r: 1.5, durationSec: 1.15, delaySec: 1.3 },
 ];
 
 const PAGER_WHEEL_FADE_MASK = {
@@ -1368,52 +1368,102 @@ export function VipPassOverlay({
                                   }`
                     }`}
                   >
-                    {/* Stage 2 Interior: Continuous Rising Champagne-Amber Pour Loop (~4.5s) + Sloshing Liquid Waves */}
+                    {/* Stage 2 Interior: Seamless Concave Meniscus SVG Liquid Pour Loop + Clipped Champagne Bubbles */}
                     <span
                       aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-[5] transition-opacity duration-500 ${
+                      className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-[5] bg-transparent transition-opacity duration-500 ${
                         isOrderPouring ? 'opacity-100' : 'opacity-0'
                       }`}
                     >
                       <span
-                        className={`absolute inset-0 ${
+                        className={`absolute inset-0 bg-transparent ${
                           isOrderPouring ? 'liquid-pour-loop' : 'translate-y-full'
                         }`}
                       >
-                        {/* Warm Lower Liquid Base Wash */}
-                        <span className="absolute inset-x-0 top-[6%] bottom-[-45%] bg-gradient-to-t from-amber-500/45 via-amber-400/25 to-transparent" />
-                        {/* Organic Rotating Wave Layer 1 (6s linear infinite) */}
-                        <span className="liquid-wave-fast absolute left-1/2 top-0 w-[256px] h-[256px] rounded-[43%] bg-gradient-to-t from-amber-500/45 via-amber-400/30 to-amber-300/20" />
-                        {/* Organic Rotating Wave Layer 2 (9s linear infinite reverse) */}
-                        <span className="liquid-wave-slow absolute left-1/2 -top-[3%] w-[268px] h-[268px] rounded-[47%] bg-gradient-to-t from-amber-500/35 via-amber-400/25 to-amber-200/20" />
+                        {/* Secondary Translucent Back-Wave (Subtle Depth & Counter-Slosh) */}
+                        <svg
+                          className="liquid-slosh-secondary absolute left-0 -top-[20px] w-[200%] h-[200px] max-w-none bg-transparent"
+                          viewBox="0 0 400 200"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <defs>
+                            <linearGradient id="nix-champagne-back" x1="0%" y1="100%" x2="0%" y2="0%">
+                              <stop offset="0%" stopColor="rgba(245, 158, 11, 0.34)" />
+                              <stop offset="58%" stopColor="rgba(251, 191, 36, 0.22)" />
+                              <stop offset="100%" stopColor="rgba(252, 211, 77, 0.14)" />
+                            </linearGradient>
+                          </defs>
+                          <path
+                            d="M0,26 Q100,40 200,26 Q300,40 400,26 L400,200 L0,200 Z"
+                            fill="url(#nix-champagne-back)"
+                          />
+                        </svg>
 
-                        {/* Subtle Champagne Foam / Effervescence Shimmer Along the Undulating Meniscus */}
-                        <span className="absolute inset-x-0 -top-1 h-3 bg-gradient-to-b from-amber-100/35 via-amber-200/20 to-transparent blur-[2px]" />
-                        {isOrderPouring && (
-                          <>
-                            {MENISCUS_FIZZ_CLUSTERS.map((fizz, idx) => (
-                              <span
-                                key={`fizz-${idx}`}
-                                className={`champagne-fizz absolute rounded-full bg-amber-100/75 shadow-[0_0_4px_rgba(251,191,36,0.7)] ${fizz.sizeClass}`}
-                                style={{
-                                  left: `${fizz.leftPct}%`,
-                                  top: `${fizz.topPx}px`,
-                                  animationDuration: `${fizz.durationSec}s`,
-                                  animationDelay: `${fizz.delaySec}s`,
-                                }}
-                              />
-                            ))}
+                        {/* Primary Concave Meniscus Liquid Wave + Strictly Clipped Champagne Bubbles */}
+                        <svg
+                          className="liquid-slosh-primary absolute left-0 -top-[18px] w-[200%] h-[200px] max-w-none bg-transparent"
+                          viewBox="0 0 400 200"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <defs>
+                            <linearGradient id="nix-champagne-front" x1="0%" y1="100%" x2="0%" y2="0%">
+                              <stop offset="0%" stopColor="rgba(245, 158, 11, 0.48)" />
+                              <stop offset="52%" stopColor="rgba(251, 191, 36, 0.32)" />
+                              <stop offset="100%" stopColor="rgba(252, 211, 77, 0.2)" />
+                            </linearGradient>
+                            <clipPath id="nix-champagne-meniscus-clip">
+                              <path d="M0,22 Q100,38 200,22 Q300,38 400,22 L400,200 L0,200 Z" />
+                            </clipPath>
+                          </defs>
 
-                            {/* Rising Effervescent Golden Champagne Bubbles (28 particles) */}
-                            <span className="absolute inset-x-0 top-[2%] h-[112px] overflow-hidden">
+                          {/* Concave Champagne Fill */}
+                          <path
+                            d="M0,22 Q100,38 200,22 Q300,38 400,22 L400,200 L0,200 Z"
+                            fill="url(#nix-champagne-front)"
+                          />
+
+                          {/* Delicate Curved Meniscus Rim Highlight (Follows Concave Surface — Zero Straight Line) */}
+                          <path
+                            d="M0,22 Q100,38 200,22 Q300,38 400,22"
+                            fill="none"
+                            stroke="rgba(254, 243, 199, 0.42)"
+                            strokeWidth="1.6"
+                          />
+
+                          {/* Rising Champagne Bubbles & Meniscus Fizz Strictly Clipped Below Concave Surface */}
+                          {isOrderPouring && (
+                            <g clipPath="url(#nix-champagne-meniscus-clip)">
+                              {MENISCUS_FIZZ_CLUSTERS.map((fizz, idx) => (
+                                <circle
+                                  key={`fizz-${idx}`}
+                                  cx={fizz.x}
+                                  cy={fizz.y}
+                                  r={fizz.r}
+                                  fill="rgba(254, 243, 199, 0.72)"
+                                  className="champagne-fizz"
+                                  style={{
+                                    transformBox: 'fill-box',
+                                    transformOrigin: 'center',
+                                    animationDuration: `${fizz.durationSec}s`,
+                                    animationDelay: `${fizz.delaySec}s`,
+                                  }}
+                                />
+                              ))}
+
                               {CHAMPAGNE_BUBBLES.map((b, idx) => (
-                                <span
+                                <circle
                                   key={`bubble-${idx}`}
-                                  className={`champagne-bubble absolute rounded-full bg-amber-200/60 shadow-[0_0_2px_rgba(251,191,36,0.55)] ${b.sizeClass}`}
+                                  cx={b.x}
+                                  cy={b.startY}
+                                  r={b.r}
+                                  fill="rgba(253, 230, 138, 0.65)"
+                                  className="champagne-bubble"
                                   style={
                                     {
-                                      left: `${b.leftPct}%`,
-                                      bottom: `${b.bottomPct}%`,
+                                      transformBox: 'fill-box',
+                                      transformOrigin: 'center',
                                       animationDuration: `${b.durationSec}s`,
                                       animationDelay: `${b.delaySec}s`,
                                       '--bubble-drift': `${b.driftPx}px`,
@@ -1421,9 +1471,9 @@ export function VipPassOverlay({
                                   }
                                 />
                               ))}
-                            </span>
-                          </>
-                        )}
+                            </g>
+                          )}
+                        </svg>
                       </span>
                     </span>
 

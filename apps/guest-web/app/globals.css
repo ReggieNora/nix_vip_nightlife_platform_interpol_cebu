@@ -196,7 +196,7 @@ body {
   animation: nixOrderSentRipple 1.15s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
 }
 
-/* Stage 2 (Pouring at Bar): organic sloshing amber-gold liquid waves, rising pour loop & breathing halo */
+/* Stage 2 (Pouring at Bar): concave meniscus SVG slosh, rising pour loop & breathing halo */
 @keyframes liquidPourLoop {
   0% {
     transform: translateY(100%);
@@ -220,21 +220,27 @@ body {
   animation: liquidPourLoop 4.5s ease-in-out infinite;
 }
 
-@keyframes nixLiquidWaveForward {
+@keyframes nixConcaveSloshPrimary {
   0% {
-    transform: translateX(-50%) rotate(0deg);
+    transform: translate3d(0%, 0, 0) rotate(-1.8deg);
+  }
+  50% {
+    transform: translate3d(-25%, 1px, 0) rotate(1.8deg);
   }
   100% {
-    transform: translateX(-50%) rotate(360deg);
+    transform: translate3d(-50%, 0, 0) rotate(-1.5deg);
   }
 }
 
-@keyframes nixLiquidWaveReverse {
+@keyframes nixConcaveSloshSecondary {
   0% {
-    transform: translateX(-50%) rotate(360deg);
+    transform: translate3d(-48%, 1px, 0) rotate(1.6deg);
+  }
+  50% {
+    transform: translate3d(-24%, -1px, 0) rotate(-1.6deg);
   }
   100% {
-    transform: translateX(-50%) rotate(0deg);
+    transform: translate3d(0%, 1px, 0) rotate(1.4deg);
   }
 }
 
@@ -250,12 +256,16 @@ body {
   }
 }
 
-.liquid-wave-fast {
-  animation: nixLiquidWaveForward 6s linear infinite;
+.liquid-slosh-primary {
+  transform-origin: 50% 25%;
+  animation: nixConcaveSloshPrimary 3.2s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
-.liquid-wave-slow {
-  animation: nixLiquidWaveReverse 9s linear infinite;
+.liquid-slosh-secondary {
+  transform-origin: 50% 25%;
+  animation: nixConcaveSloshSecondary 4.1s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 .amber-halo-breathe {
@@ -263,7 +273,7 @@ body {
   animation: nixAmberHaloBreathe 2.4s ease-in-out infinite;
 }
 
-/* Stage 2 (Pouring at Bar): effervescent rising champagne bubbles & surface meniscus fizz */
+/* Stage 2 (Pouring at Bar): effervescent rising champagne bubbles clipped inside concave meniscus */
 @keyframes bubbleRise {
   0% {
     transform: translate3d(0, 0, 0) scale(0.65);
@@ -273,15 +283,15 @@ body {
     opacity: 0.82;
   }
   55% {
-    transform: translate3d(var(--bubble-drift, 3px), -50px, 0) scale(1);
+    transform: translate3d(var(--bubble-drift, 3px), -54px, 0) scale(1);
     opacity: 0.9;
   }
   88% {
-    transform: translate3d(calc(var(--bubble-drift, 3px) * -0.55), -90px, 0) scale(1.1);
-    opacity: 0.65;
+    transform: translate3d(calc(var(--bubble-drift, 3px) * -0.55), -98px, 0) scale(1.08);
+    opacity: 0.7;
   }
   100% {
-    transform: translate3d(0, -104px, 0) scale(0.35);
+    transform: translate3d(0, -116px, 0) scale(0.35);
     opacity: 0;
   }
 }
@@ -383,8 +393,8 @@ body {
   .emerald-shockwave-ring,
   .order-sent-ripple,
   .liquid-pour-loop,
-  .liquid-wave-fast,
-  .liquid-wave-slow,
+  .liquid-slosh-primary,
+  .liquid-slosh-secondary,
   .amber-halo-breathe,
   .champagne-bubble,
   .champagne-fizz,
