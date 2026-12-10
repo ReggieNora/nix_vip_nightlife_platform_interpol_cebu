@@ -280,6 +280,34 @@ body {
   animation: nixEmeraldSonar 1.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+/* Stage 3 (On the Way): left-to-right gliding forward chevrons with crisp center beat */
+@keyframes arrowGlideLoop {
+  0% {
+    transform: translateX(-32px);
+    opacity: 0;
+  }
+  25% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  65% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  90% {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-32px);
+    opacity: 0;
+  }
+}
+
+.arrow-glide-loop {
+  animation: arrowGlideLoop 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bell-ring-tap,
   .bell-ring-ambient,
@@ -290,7 +318,8 @@ body {
   .liquid-wave-fast,
   .liquid-wave-slow,
   .amber-halo-breathe,
-  .emerald-sonar-ring {
+  .emerald-sonar-ring,
+  .arrow-glide-loop {
     animation: none;
   }
 }

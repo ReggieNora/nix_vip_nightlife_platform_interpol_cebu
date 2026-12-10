@@ -1334,7 +1334,21 @@ export function VipPassOverlay({
                     {/* Integrated Orb Content (Above Liquid & Radial Overlays at z-20) */}
                     <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
                       {/* Morphing Icon Slot: Bell / Thumbs-Up / Stage 1-3 Icons */}
-                      <div className="relative w-9 h-9 flex items-center justify-center">
+                      <div
+                        className={`relative flex items-center justify-center ${
+                          isOrderOnTheWay ? 'w-14 h-7 overflow-hidden' : 'w-9 h-9'
+                        }`}
+                        style={
+                          isOrderOnTheWay
+                            ? {
+                                WebkitMaskImage:
+                                  'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
+                                maskImage:
+                                  'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
+                              }
+                            : undefined
+                        }
+                      >
                         {ackCelebration ? (
                           <svg
                             className="thumbs-up-pop w-9 h-9 text-white drop-shadow-sm"
@@ -1382,23 +1396,45 @@ export function VipPassOverlay({
                             <path d="M8.5 6.5h7" />
                           </svg>
                         ) : isOrderOnTheWay ? (
-                          /* Stage 3 Icon: Crisp Service Tray / Moving Forward */
-                          <svg
-                            className="w-7 h-7 text-white drop-shadow-sm"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                          >
-                            <path d="M3 17h18" />
-                            <path d="M5 17a7 7 0 0 1 14 0" />
-                            <path d="M12 10V7" />
-                            <path d="M10 7h4" />
-                            <path d="M18 6l2.5 2-2.5 2" />
-                          </svg>
+                          /* Stage 3 Icon: Left-to-Right Gliding Forward Chevrons (>>>) with Center Beat */
+                          <div className="arrow-glide-loop flex items-center justify-center -space-x-2.5 text-white drop-shadow-sm">
+                            <svg
+                              className="w-5 h-5 opacity-55"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2.5}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                            >
+                              <path d="m9 6 6 6-6 6" />
+                            </svg>
+                            <svg
+                              className="w-5 h-5 opacity-80"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2.5}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                            >
+                              <path d="m9 6 6 6-6 6" />
+                            </svg>
+                            <svg
+                              className="w-5 h-5 opacity-100"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2.5}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                            >
+                              <path d="m9 6 6 6-6 6" />
+                            </svg>
+                          </div>
                         ) : (
                           <svg
                             className={`w-9 h-9 text-white drop-shadow-sm ${
