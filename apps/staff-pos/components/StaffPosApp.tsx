@@ -1109,15 +1109,17 @@ export function StaffPosApp() {
     };
   }, [selectedDetailTicket, tablesWithLiveSpend]);
 
-  // Active swipeable VIP booths (prioritizing DJ2 & V4 first, plus any booth with live tickets/pages)
+  // Active swipeable VIP booths (prioritizing DJ2 & V4 first, plus selected booth & any booth with live tickets/pages)
   const activeBooths = useMemo(() => {
     const ticketCodes = new Set(tickets.map((t) => t.table_id.trim().toUpperCase()));
     const pageCodes = new Set(
       visiblePendingTablePages.map((p) => p.table_code.trim().toUpperCase())
     );
+    const selectedNorm = selectedTableId.trim().toUpperCase();
     const filtered = tablesWithLiveSpend.filter(
       (t) =>
         t.status !== 'available' ||
+        t.code.toUpperCase() === selectedNorm ||
         ticketCodes.has(t.code.toUpperCase()) ||
         pageCodes.has(t.code.toUpperCase())
     );
@@ -1130,7 +1132,7 @@ export function StaffPosApp() {
       if (bIdx !== -1) return 1;
       return a.code.localeCompare(b.code);
     });
-  }, [tablesWithLiveSpend, tickets, visiblePendingTablePages]);
+  }, [selectedTableId, tablesWithLiveSpend, tickets, visiblePendingTablePages]);
 
   const activeTable =
     activeBooths.find((t) => t.code === selectedTableId) ||
@@ -1813,6 +1815,7 @@ export function StaffPosApp() {
             {activeTab === 'order' && (
               <StaffFloorStage
                 booths={activeBooths}
+                allBooths={tablesWithLiveSpend}
                 focusedBoothCode={activeTable.code}
                 onSelectBooth={setSelectedTableId}
                 tickets={tickets}

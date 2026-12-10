@@ -25,6 +25,7 @@ export type FloorDrawerSubView = 'menu' | 'tab';
 
 interface StaffFloorStageProps {
   booths: StaffBoothViewModel[];
+  allBooths?: StaffBoothViewModel[];
   focusedBoothCode: string;
   onSelectBooth: (code: string) => void;
   tickets: DrinkTicket[];
@@ -152,6 +153,91 @@ function generateQuickSettlementRef(prefix: 'GC' | 'CS', tableCode: string): str
   return `${prefix}-CEB-${tableCode}-${rand}`;
 }
 
+interface BoothStatusBadge {
+  label: string;
+  className: string;
+  dotClass: string;
+  tileClass: string;
+  isUrgent: boolean;
+}
+
+function getBoothStatusBadge(
+  booth: StaffBoothViewModel,
+  state: {
+    pendingPage: TablePageRequest | null;
+    readyTicket: DrinkTicket | null;
+    pickedUpTicket: DrinkTicket | null;
+    pouringTicket: DrinkTicket | null;
+    isSettled: boolean;
+  }
+): BoothStatusBadge {
+  if (state.pendingPage) {
+    return {
+      label: 'PAGE',
+      className:
+        'bg-fuchsia-500/25 border-fuchsia-400/65 text-fuchsia-100 shadow-[0_0_12px_rgba(232,121,249,0.3)]',
+      dotClass: 'bg-fuchsia-300 animate-ping',
+      tileClass:
+        'bg-fuchsia-950/55 border-fuchsia-400/75 shadow-[0_0_20px_rgba(232,121,249,0.28)]',
+      isUrgent: true,
+    };
+  }
+  if (state.readyTicket) {
+    return {
+      label: 'PICKUP',
+      className:
+        'bg-emerald-500/25 border-emerald-400/65 text-emerald-100 shadow-[0_0_12px_rgba(52,211,153,0.3)]',
+      dotClass: 'bg-emerald-300 animate-ping',
+      tileClass:
+        'bg-emerald-950/60 border-emerald-400/75 shadow-[0_0_20px_rgba(52,211,153,0.28)]',
+      isUrgent: true,
+    };
+  }
+  if (state.pickedUpTicket) {
+    return {
+      label: 'ON WAY',
+      className: 'bg-cyan-500/20 border-cyan-400/55 text-cyan-100',
+      dotClass: 'bg-cyan-300 animate-pulse',
+      tileClass: 'bg-cyan-950/45 border-cyan-400/65 shadow-[0_0_16px_rgba(34,211,238,0.22)]',
+      isUrgent: true,
+    };
+  }
+  if (state.pouringTicket) {
+    return {
+      label: 'POURING',
+      className: 'bg-amber-500/20 border-amber-400/55 text-amber-100',
+      dotClass: 'bg-amber-300 animate-pulse',
+      tileClass: 'bg-amber-950/35 border-amber-400/50',
+      isUrgent: false,
+    };
+  }
+  if (state.isSettled) {
+    return {
+      label: 'TAB SETTLED',
+      className: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200',
+      dotClass: 'bg-emerald-400',
+      tileClass: 'bg-emerald-950/30 border-emerald-500/35',
+      isUrgent: false,
+    };
+  }
+  if (booth.status === 'available') {
+    return {
+      label: 'OPEN',
+      className: 'bg-white/[0.06] border-white/15 text-purple-200/70',
+      dotClass: 'bg-purple-300/45',
+      tileClass: 'bg-midnight/60 border-purple-500/15 opacity-80',
+      isUrgent: false,
+    };
+  }
+  return {
+    label: 'CHECKED IN',
+    className: 'bg-purple-500/20 border-purple-400/40 text-purple-200',
+    dotClass: 'bg-emerald-400',
+    tileClass: 'bg-plum/85 border-purple-500/25',
+    isUrgent: false,
+  };
+}
+
 type HeroOrbAction =
   | {
       priority: 1;
@@ -185,6 +271,7 @@ type HeroOrbAction =
 
 export function StaffFloorStage({
   booths,
+  allBooths,
   focusedBoothCode,
   onSelectBooth,
   tickets,
@@ -213,7 +300,7 @@ export function StaffFloorStage({
   onInspectTicket,
 }: StaffFloorStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
+  const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded' | 'overview'>('peek');
   const [drawerSubView, setDrawerSubView] = useState<FloorDrawerSubView>('tab');
   const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
   const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
@@ -232,6 +319,23 @@ export function StaffFloorStage({
   } | null>(null);
   const suppressNextClickUntilRef = useRef<number>(0);
   const wheelCooldownUntilRef = useRef<number>(0);
+  const lastHeaderTapAtRef = useRef<number>(0);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const overviewBooths = useMemo(
+    () => (allBooths && allBooths.length > 0 ? allBooths : booths),
+    [allBooths, booths]
+  );
+
+  // Clean up any pending single-tap timer on unmount
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const focusedIndex = useMemo(() => {
     const idx = booths.findIndex(
@@ -254,7 +358,7 @@ export function StaffFloorStage({
     [booths, focusedIndex, onSelectBooth]
   );
 
-  // Per-booth ticket & page indexing for instant priority resolution and status pills
+  // Per-booth ticket, page & spend indexing across ALL venue booths (carousel + All VIP Tables grid)
   const boothStateByCode = useMemo(() => {
     const map = new Map<
       string,
@@ -266,10 +370,26 @@ export function StaffFloorStage({
         unsettledTickets: DrinkTicket[];
         settledTickets: DrinkTicket[];
         isSettled: boolean;
+        netOrderedPhp: number;
+        minSpendRemainingPhp: number;
+        minSpendPct: number;
+        remainingBalanceDue: number;
+        pendingCompsCount: number;
+        badge: BoothStatusBadge;
       }
     >();
 
-    for (const booth of booths) {
+    const seen = new Set<string>();
+    const combined: StaffBoothViewModel[] = [];
+    for (const b of [...booths, ...overviewBooths]) {
+      const code = normalizeBoothCode(b.code);
+      if (!seen.has(code)) {
+        seen.add(code);
+        combined.push(b);
+      }
+    }
+
+    for (const booth of combined) {
       const code = normalizeBoothCode(booth.code);
       const pendingPage =
         visiblePendingTablePages.find((p) => normalizeBoothCode(p.table_code) === code) || null;
@@ -293,6 +413,46 @@ export function StaffFloorStage({
         unsettledTickets.length === 0 &&
         (hasLocalSettled || (settledTickets.length > 0 && boothTickets.length > 0));
 
+      const hasPriorSettlement = settledTickets.length > 0;
+      const ticketsSpend = unsettledTickets.reduce(
+        (sum, t) => sum + t.items.reduce((s, i) => s + i.qty * i.unit_price_php, 0),
+        0
+      );
+      const baseSpend = hasPriorSettlement ? 0 : booth.baseSpendPhp;
+      const grossOrderedPhp = baseSpend + ticketsSpend;
+
+      const boothComps = compRequests.filter(
+        (r) => normalizeBoothCode(r.tableCode) === code
+      );
+      const approvedCompPhp = boothComps
+        .filter((r) => r.status === 'approved')
+        .reduce((sum, r) => sum + Math.max(0, r.discountAmountPhp), 0);
+      const pendingCompsCount = boothComps.filter((r) => r.status === 'pending').length;
+
+      const netOrderedPhp = Math.max(0, grossOrderedPhp - approvedCompPhp);
+      const minSpendPhp = booth.minSpendPhp;
+      const depositPhp = hasPriorSettlement ? 0 : booth.depositPhp;
+
+      const minSpendRemainingPhp = isSettled ? 0 : Math.max(0, minSpendPhp - netOrderedPhp);
+      const minSpendPct = isSettled
+        ? 100
+        : minSpendPhp <= 0
+          ? 100
+          : Math.min(100, Math.round((netOrderedPhp / minSpendPhp) * 100));
+      const remainingBalanceDue = isSettled
+        ? 0
+        : hasPriorSettlement
+          ? Math.max(0, ticketsSpend - approvedCompPhp)
+          : Math.max(0, Math.max(minSpendPhp, grossOrderedPhp) - approvedCompPhp - depositPhp);
+
+      const badge = getBoothStatusBadge(booth, {
+        pendingPage,
+        readyTicket,
+        pickedUpTicket,
+        pouringTicket,
+        isSettled,
+      });
+
       map.set(code, {
         pendingPage,
         readyTicket,
@@ -301,11 +461,17 @@ export function StaffFloorStage({
         unsettledTickets,
         settledTickets,
         isSettled,
+        netOrderedPhp,
+        minSpendRemainingPhp,
+        minSpendPct,
+        remainingBalanceDue,
+        pendingCompsCount,
+        badge,
       });
     }
 
     return map;
-  }, [booths, settledTabs, tickets, visiblePendingTablePages]);
+  }, [booths, compRequests, overviewBooths, settledTabs, tickets, visiblePendingTablePages]);
 
   const focusedCodeNorm = normalizeBoothCode(focusedBooth?.code);
   const focusedState = boothStateByCode.get(focusedCodeNorm) ?? {
@@ -316,6 +482,18 @@ export function StaffFloorStage({
     unsettledTickets: [],
     settledTickets: [],
     isSettled: false,
+    netOrderedPhp: 0,
+    minSpendRemainingPhp: focusedBooth?.minSpendPhp ?? 0,
+    minSpendPct: 0,
+    remainingBalanceDue: 0,
+    pendingCompsCount: 0,
+    badge: getBoothStatusBadge(focusedBooth, {
+      pendingPage: null,
+      readyTicket: null,
+      pickedUpTicket: null,
+      pouringTicket: null,
+      isSettled: false,
+    }),
   };
 
   // Resolve Hero Orb Priority (1 -> 2 -> 3 -> 4 -> Idle Default)
@@ -531,7 +709,11 @@ export function StaffFloorStage({
 
     if (drag.axis === 'undecided') {
       if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) return;
-      if (Math.abs(dx) > Math.abs(dy) && booths.length > 1) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      if (Math.abs(dx) > Math.abs(dy) && booths.length > 1 && drawerSnap !== 'overview') {
         drag.axis = 'horizontal';
       } else {
         drag.axis = 'vertical';
@@ -540,7 +722,7 @@ export function StaffFloorStage({
     }
 
     if (drag.axis === 'horizontal') {
-      const clampedX = Math.max(-96, Math.min(96, dx));
+      const clampedX = Math.max(-160, Math.min(160, dx));
       setHorizontalSwipeX(clampedX);
     } else if (drag.axis === 'vertical') {
       const nextY = Math.max(0, Math.min(drag.maxTranslateY, drag.baseTranslateY + dy));
@@ -570,6 +752,7 @@ export function StaffFloorStage({
     if (moved) {
       // Suppress any trailing desktop mouse click event after a drag release
       suppressNextClickUntilRef.current = Date.now() + 260;
+      lastHeaderTapAtRef.current = 0;
     }
 
     if (isCancel) {
@@ -577,7 +760,7 @@ export function StaffFloorStage({
     }
 
     if (!moved) {
-      // Pure tap/click handled via onClick so horizontal drags never accidentally expand
+      // Pure tap/click handled via onClick/onDoubleClick so horizontal drags never accidentally expand
       return;
     }
 
@@ -591,8 +774,8 @@ export function StaffFloorStage({
     }
 
     const threshold = Math.min(64, maxTranslateY * 0.18);
-    if (drawerSnap === 'expanded') {
-      setDrawerSnap(dy > threshold ? 'peek' : 'expanded');
+    if (drawerSnap === 'expanded' || drawerSnap === 'overview') {
+      setDrawerSnap(dy > threshold ? 'peek' : drawerSnap);
     } else {
       if (dy < -threshold) {
         setDrawerSubView('tab');
@@ -603,6 +786,15 @@ export function StaffFloorStage({
     }
   };
 
+  const openOverviewGrid = useCallback(() => {
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    lastHeaderTapAtRef.current = 0;
+    setDrawerSnap('overview');
+  }, []);
+
   const handleDrawerHeaderClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement)?.closest('button[data-no-drawer-drag="true"]')) {
       return;
@@ -612,18 +804,56 @@ export function StaffFloorStage({
       e.stopPropagation();
       return;
     }
-    setDrawerSnap((prev) => {
-      if (prev === 'peek') {
-        setDrawerSubView('tab');
-        return 'expanded';
+
+    if (drawerSnap !== 'peek') {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
       }
-      return 'peek';
-    });
+      lastHeaderTapAtRef.current = 0;
+      setDrawerSnap('peek');
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastHeaderTapAtRef.current <= 300) {
+      // Double-tap / double-click detected on peeked booth drawer -> open All VIP Tables overview grid
+      openOverviewGrid();
+      return;
+    }
+
+    lastHeaderTapAtRef.current = now;
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+    }
+    singleTapTimerRef.current = setTimeout(() => {
+      singleTapTimerRef.current = null;
+      lastHeaderTapAtRef.current = 0;
+      setDrawerSubView('tab');
+      setDrawerSnap('expanded');
+    }, 260);
+  };
+
+  const handleDrawerHeaderDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest('button[data-no-drawer-drag="true"]')) {
+      return;
+    }
+    if (Date.now() < suppressNextClickUntilRef.current) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    openOverviewGrid();
+  };
+
+  const handleSelectOverviewBooth = (code: string) => {
+    onSelectBooth(code);
+    setDrawerSnap('peek');
   };
 
   // macOS two-finger trackpad horizontal swipe support with 350ms cooldown
   const handleDrawerWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (booths.length <= 1) return;
+    if (drawerSnap === 'overview' || booths.length <= 1) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     if (Math.abs(e.deltaX) <= 25) return;
 
@@ -688,53 +918,9 @@ export function StaffFloorStage({
     onSettleBooth(record);
   };
 
-  // Status badge for the focused booth in the bottom drawer header
-  const boothStatusBadge = useMemo(() => {
-    if (focusedState.pendingPage) {
-      return {
-        label: 'PAGE',
-        className:
-          'bg-fuchsia-500/25 border-fuchsia-400/65 text-fuchsia-100 shadow-[0_0_12px_rgba(232,121,249,0.3)]',
-        dotClass: 'bg-fuchsia-300 animate-ping',
-      };
-    }
-    if (focusedState.readyTicket) {
-      return {
-        label: 'PICKUP',
-        className:
-          'bg-emerald-500/25 border-emerald-400/65 text-emerald-100 shadow-[0_0_12px_rgba(52,211,153,0.3)]',
-        dotClass: 'bg-emerald-300 animate-ping',
-      };
-    }
-    if (focusedState.pickedUpTicket) {
-      return {
-        label: 'ON WAY',
-        className: 'bg-cyan-500/20 border-cyan-400/55 text-cyan-100',
-        dotClass: 'bg-cyan-300 animate-pulse',
-      };
-    }
-    if (focusedState.pouringTicket) {
-      return {
-        label: 'POURING',
-        className: 'bg-amber-500/20 border-amber-400/55 text-amber-100',
-        dotClass: 'bg-amber-300 animate-pulse',
-      };
-    }
-    if (focusedState.isSettled) {
-      return {
-        label: 'TAB SETTLED',
-        className: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200',
-        dotClass: 'bg-emerald-400',
-      };
-    }
-    return {
-      label: 'CHECKED IN',
-      className: 'bg-purple-500/20 border-purple-400/40 text-purple-200',
-      dotClass: 'bg-emerald-400',
-    };
-  }, [focusedState]);
-
   const isDraggingVertical = drawerDragY !== null;
+  const isDraggingHorizontal = horizontalSwipeX !== 0;
+  const isOverviewOpen = drawerSnap === 'overview';
   const drawerTransform = isDraggingVertical
     ? `translate3d(0, ${drawerDragY.toFixed(1)}px, 0)`
     : drawerSnap === 'peek'
@@ -804,7 +990,7 @@ export function StaffFloorStage({
       {/* LAYER 1: SEAMLESS MIDNIGHT-PURPLE STAGE + SINGLE HERO ACTION ORB    */}
       {/* =================================================================== */}
       <div
-        aria-hidden={drawerSnap === 'expanded' && !isDraggingVertical}
+        aria-hidden={drawerSnap !== 'peek' && !isDraggingVertical}
         className="absolute inset-0 z-10 flex flex-col items-center justify-center px-5 pb-[148px] text-center bg-transparent"
       >
         <div className="relative flex items-center justify-center">
@@ -1196,7 +1382,7 @@ export function StaffFloorStage({
       </div>
 
       {/* =================================================================== */}
-      {/* LAYER 2: GRAB-STYLE SWIPEABLE BOOTH DRAWER (PEEK <-> EXPANDED)      */}
+      {/* LAYER 2: GRAB-STYLE SWIPEABLE BOOTH DRAWER (PEEK <-> EXPANDED/GRID) */}
       {/* =================================================================== */}
       <div
         style={{ transform: drawerTransform }}
@@ -1207,177 +1393,346 @@ export function StaffFloorStage({
             : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
         }`}
       >
-        {/* ALWAYS-VISIBLE GRAB HANDLE + HORIZONTALLY SWIPEABLE BOOTH HEADER */}
+        {/* ALWAYS-VISIBLE GRAB HANDLE + PHYSICAL SLIDING CAROUSEL / OVERVIEW HEADER */}
         <div
           role="region"
-          aria-label={`Focused booth ${focusedBooth.code} drawer handle`}
+          aria-label={
+            isOverviewOpen
+              ? 'All VIP Tables overview header'
+              : `Focused booth ${focusedBooth.code} drawer handle`
+          }
           onPointerDown={handleDrawerPointerDown}
           onPointerMove={handleDrawerPointerMove}
           onPointerUp={handleDrawerPointerEnd}
           onPointerCancel={handleDrawerPointerEnd}
           onClick={handleDrawerHeaderClick}
+          onDoubleClick={handleDrawerHeaderDoubleClick}
           onWheel={handleDrawerWheel}
           onDragStart={(e) => e.preventDefault()}
           style={{ touchAction: 'none', userSelect: 'none' }}
-          className="shrink-0 px-4 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none overscroll-x-contain"
+          className="shrink-0 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none overscroll-x-contain"
         >
           {/* Sleek Centered Pill Grab Handle */}
           <div className="flex justify-center pb-2.5">
             <span className="w-10 h-1 rounded-full bg-purple-400/40" aria-hidden="true" />
           </div>
 
-          {/* Swipeable Booth Identity + Status Pill + Minimum Progress Bar */}
-          <div
-            style={{
-              transform:
-                horizontalSwipeX !== 0
-                  ? `translate3d(${horizontalSwipeX.toFixed(1)}px, 0, 0)`
-                  : 'translate3d(0, 0, 0)',
-            }}
-            className={
-              horizontalSwipeX !== 0
-                ? 'transition-none'
-                : 'transition-transform duration-200 ease-out'
-            }
-          >
-            <div className="flex items-start justify-between gap-2">
+          {isOverviewOpen ? (
+            /* OVERVIEW HEADER BAR (SMOOTHLY REVEALED ON DOUBLE-CLICK / DOUBLE-TAP) */
+            <div className="px-4 flex items-center justify-between gap-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h2 className="font-display font-extrabold text-[15px] text-white leading-tight truncate">
-                    {focusedBooth.code} • {getZoneDisplayLabel(focusedBooth.zone)}
-                  </h2>
-                </div>
-                <p className="text-[11px] text-purple-200/80 font-medium truncate mt-0.5">
-                  {focusedBooth.guestName}
-                  {focusedTabMetrics.pendingComps.length > 0 && !focusedState.isSettled && (
-                    <span className="ml-1.5 text-[10px] font-bold text-amber-300">
-                      • Pending Comp
-                    </span>
-                  )}
+                <h2 className="font-display font-extrabold text-[15px] text-white leading-tight">
+                  All VIP Tables
+                </h2>
+                <p className="text-[11px] text-purple-200/75 font-medium mt-0.5">
+                  Tap any booth to focus • {overviewBooths.length} VIP spaces
                 </p>
               </div>
-
-              <span
-                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${boothStatusBadge.className}`}
+              <button
+                type="button"
+                data-no-drawer-drag="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDrawerSnap('peek');
+                }}
+                className="shrink-0 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-purple-400/30 text-[11px] font-bold text-purple-100 transition-colors"
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${boothStatusBadge.dotClass}`} />
-                {boothStatusBadge.label}
-              </span>
+                Done
+              </button>
             </div>
-
-            {/* Minimum Spend Progress Bar */}
-            <div className="mt-2.5 space-y-1">
-              <div className="flex items-center justify-between text-[11px] tabular-nums">
-                <span className="font-semibold text-purple-200/90">
-                  {focusedState.isSettled
-                    ? 'Tab Settled • ₱0 Due'
-                    : focusedTabMetrics.minSpendRemainingPhp === 0
-                      ? 'Minimum Spend Met'
-                      : `${formatPhpCurrency(focusedTabMetrics.minSpendRemainingPhp)} Minimum Remaining`}
-                </span>
-                <span className="text-purple-300/75 font-semibold">
-                  {formatPhpCurrency(focusedTabMetrics.netOrderedPhp)} /{' '}
-                  {formatPhpCurrency(focusedTabMetrics.minSpendPhp)}
-                </span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border border-purple-500/15">
+          ) : (
+            <>
+              {/* PHYSICAL HORIZONTAL SLIDING CARD CAROUSEL VIEWPORT */}
+              <div className="w-full overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    focusedState.isSettled || focusedTabMetrics.minSpendPct >= 100
-                      ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                      : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
+                  style={{
+                    transform: `translate3d(calc(-${focusedIndex * 100}% + ${horizontalSwipeX.toFixed(1)}px), 0, 0)`,
+                  }}
+                  className={`flex w-full will-change-transform ${
+                    isDraggingHorizontal
+                      ? 'transition-none'
+                      : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
                   }`}
-                  style={{ width: `${focusedTabMetrics.minSpendPct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Horizontal Booth Swipe Pagination Dots + Subtle Tap Arrows */}
-          {booths.length > 1 && (
-            <div className="mt-2.5 flex items-center justify-center gap-2">
-              <button
-                type="button"
-                data-no-drawer-drag="true"
-                aria-label="Previous booth"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  cycleBooth(-1);
-                }}
-                className="w-5 h-5 rounded-full flex items-center justify-center text-purple-300/55 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <svg
-                  className="w-3 h-3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
+                  {booths.map((booth) => {
+                    const bCode = normalizeBoothCode(booth.code);
+                    const bState = boothStateByCode.get(bCode);
+                    const badge =
+                      bState?.badge ??
+                      getBoothStatusBadge(booth, {
+                        pendingPage: null,
+                        readyTicket: null,
+                        pickedUpTicket: null,
+                        pouringTicket: null,
+                        isSettled: false,
+                      });
+                    const isSettled = bState?.isSettled ?? false;
+                    const minRemaining = bState?.minSpendRemainingPhp ?? booth.minSpendPhp;
+                    const netOrdered = bState?.netOrderedPhp ?? 0;
+                    const minPct = bState?.minSpendPct ?? booth.pct;
+                    const pendingCompsCount = bState?.pendingCompsCount ?? 0;
 
-              <div className="flex items-center gap-1.5" role="tablist" aria-label="Active VIP booths">
-                {booths.map((b, idx) => {
-                  const isActive = idx === focusedIndex;
-                  const bState = boothStateByCode.get(normalizeBoothCode(b.code));
-                  const hasUrgent = Boolean(bState?.pendingPage || bState?.readyTicket);
-                  return (
-                    <button
-                      key={b.code}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      aria-label={`Focus booth ${b.code}`}
-                      data-no-drawer-drag="true"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectBooth(b.code);
-                      }}
-                      className={`h-1.5 rounded-full transition-all duration-200 ${
-                        isActive
-                          ? hasUrgent
-                            ? 'w-4 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
-                            : 'w-4 bg-purple-300 shadow-[0_0_8px_rgba(216,180,254,0.6)]'
-                          : hasUrgent
-                            ? 'w-1.5 bg-fuchsia-400 animate-pulse'
-                            : 'w-1.5 bg-white/20 hover:bg-white/40'
-                      }`}
-                    />
-                  );
-                })}
+                    return (
+                      <div key={booth.code} className="w-full shrink-0 px-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <h2 className="font-display font-extrabold text-[15px] text-white leading-tight truncate">
+                                {booth.code} • {getZoneDisplayLabel(booth.zone)}
+                              </h2>
+                            </div>
+                            <p className="text-[11px] text-purple-200/80 font-medium truncate mt-0.5">
+                              {booth.guestName}
+                              {pendingCompsCount > 0 && !isSettled && (
+                                <span className="ml-1.5 text-[10px] font-bold text-amber-300">
+                                  • Pending Comp
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          <span
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${badge.className}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
+                            {badge.label}
+                          </span>
+                        </div>
+
+                        {/* Minimum Spend Progress Bar */}
+                        <div className="mt-2.5 space-y-1">
+                          <div className="flex items-center justify-between text-[11px] tabular-nums">
+                            <span className="font-semibold text-purple-200/90">
+                              {isSettled
+                                ? 'Tab Settled • ₱0 Due'
+                                : minRemaining === 0
+                                  ? 'Minimum Spend Met'
+                                  : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
+                            </span>
+                            <span className="text-purple-300/75 font-semibold">
+                              {formatPhpCurrency(netOrdered)} /{' '}
+                              {formatPhpCurrency(booth.minSpendPhp)}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border border-purple-500/15">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isSettled || minPct >= 100
+                                  ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                                  : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
+                              }`}
+                              style={{ width: `${minPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              <button
-                type="button"
-                data-no-drawer-drag="true"
-                aria-label="Next booth"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  cycleBooth(1);
-                }}
-                className="w-5 h-5 rounded-full flex items-center justify-center text-purple-300/55 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <svg
-                  className="w-3 h-3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
+              {/* STATIONARY HORIZONTAL PAGINATION CONTROLS (< • • • >) */}
+              {booths.length > 1 && (
+                <div className="mt-2.5 px-4 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    data-no-drawer-drag="true"
+                    aria-label="Previous booth"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cycleBooth(-1);
+                    }}
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-purple-300/60 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <svg
+                      className="w-3 h-3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+
+                  <div
+                    className="flex items-center gap-1.5"
+                    role="tablist"
+                    aria-label="Active VIP booths"
+                  >
+                    {booths.map((b, idx) => {
+                      const isActive = idx === focusedIndex;
+                      const bState = boothStateByCode.get(normalizeBoothCode(b.code));
+                      const hasUrgent = Boolean(bState?.pendingPage || bState?.readyTicket);
+                      return (
+                        <button
+                          key={b.code}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          aria-label={`Focus booth ${b.code}`}
+                          data-no-drawer-drag="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectBooth(b.code);
+                          }}
+                          className={`h-1.5 rounded-full transition-all duration-200 ${
+                            isActive
+                              ? hasUrgent
+                                ? 'w-4 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+                                : 'w-4 bg-purple-300 shadow-[0_0_8px_rgba(216,180,254,0.6)]'
+                              : hasUrgent
+                                ? 'w-1.5 bg-fuchsia-400 animate-pulse'
+                                : 'w-1.5 bg-white/20 hover:bg-white/40'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-no-drawer-drag="true"
+                    aria-label="Next booth"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cycleBooth(1);
+                    }}
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-purple-300/60 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <svg
+                      className="w-3 h-3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 
         {/* ================================================================= */}
-        {/* EXPANDED DRAWER BODY: COMPACT SEGMENTED TOGGLE (Menu | Live Tab)  */}
+        {/* EXPANDED BODY: ALL VIP TABLES OVERVIEW GRID OR MENU / LIVE TAB    */}
         {/* ================================================================= */}
-        <div className="flex-1 min-h-0 flex flex-col border-t border-purple-500/15 bg-midnight/45 overflow-hidden">
+        <div className="relative flex-1 min-h-0 flex flex-col border-t border-purple-500/15 bg-midnight/45 overflow-hidden">
+          {/* ANIMATED ALL VIP TABLES OVERVIEW GRID (DOUBLE-CLICK / DOUBLE-TAP) */}
+          <div
+            aria-hidden={!isOverviewOpen}
+            className={`absolute inset-0 z-20 flex flex-col bg-gradient-to-b from-[#150c29] via-plum/95 to-midnight transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isOverviewOpen
+                ? 'opacity-100 scale-100 pointer-events-auto'
+                : 'opacity-0 scale-[0.96] pointer-events-none'
+            }`}
+          >
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 pb-5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {overviewBooths.map((booth) => {
+                  const bCode = normalizeBoothCode(booth.code);
+                  const isFocused = bCode === focusedCodeNorm;
+                  const bState = boothStateByCode.get(bCode);
+                  const badge =
+                    bState?.badge ??
+                    getBoothStatusBadge(booth, {
+                      pendingPage: null,
+                      readyTicket: null,
+                      pickedUpTicket: null,
+                      pouringTicket: null,
+                      isSettled: false,
+                    });
+                  const isSettled = bState?.isSettled ?? false;
+                  const minRemaining = bState?.minSpendRemainingPhp ?? booth.minSpendPhp;
+                  const minPct = bState?.minSpendPct ?? booth.pct;
+                  const balanceDue = bState?.remainingBalanceDue ?? 0;
+
+                  return (
+                    <button
+                      key={booth.code}
+                      type="button"
+                      onClick={() => handleSelectOverviewBooth(booth.code)}
+                      className={`group rounded-2xl p-3 border text-left transition-all duration-200 active:scale-[0.97] flex flex-col justify-between gap-2 ${
+                        badge.tileClass
+                      } ${
+                        isFocused
+                          ? 'ring-2 ring-purple-300/80 shadow-[0_0_24px_rgba(168,85,247,0.35)]'
+                          : 'hover:border-purple-400/55 hover:brightness-110'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <span className="font-display font-extrabold text-sm text-white block leading-none">
+                            {booth.code}
+                          </span>
+                          <span className="text-[10px] text-purple-300/75 font-medium block mt-0.5 truncate">
+                            {getZoneDisplayLabel(booth.zone)}
+                          </span>
+                        </div>
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[8.5px] font-extrabold uppercase tracking-wider ${badge.className}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
+                          {badge.label === 'TAB SETTLED'
+                            ? 'SETTLED'
+                            : badge.label === 'CHECKED IN'
+                              ? 'VIP'
+                              : badge.label}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold text-purple-100/90 truncate">
+                          {booth.guestName}
+                        </p>
+
+                        <div className="space-y-1 tabular-nums">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="font-bold text-purple-200/85 truncate">
+                              {isSettled
+                                ? '₱0 Due'
+                                : minRemaining > 0
+                                  ? `${formatPhpCurrency(minRemaining)} left`
+                                  : `Bal ${formatPhpCurrency(balanceDue)}`}
+                            </span>
+                            <span className="text-[9.5px] text-purple-300/65 shrink-0">
+                              {minPct}%
+                            </span>
+                          </div>
+                          <div className="w-full h-1 rounded-full bg-midnight/90 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isSettled || minPct >= 100
+                                  ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                                  : badge.isUrgent
+                                    ? 'bg-gradient-to-r from-fuchsia-400 to-purple-400'
+                                    : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
+                              }`}
+                              style={{ width: `${minPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* SINGLE-BOOTH EXPANDED VIEW (Menu | Live Tab) */}
+          <div
+            aria-hidden={isOverviewOpen}
+            className={`flex-1 min-h-0 flex flex-col overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isOverviewOpen
+                ? 'opacity-0 scale-[0.97] pointer-events-none'
+                : 'opacity-100 scale-100'
+            }`}
+          >
           {/* Compact Top Sub-View Toggle */}
           <div className="shrink-0 px-4 pt-2.5 pb-2 flex items-center justify-between gap-2">
             <div className="flex-1 grid grid-cols-2 p-1 rounded-2xl bg-midnight/90 border border-purple-500/20">
@@ -1909,6 +2264,7 @@ export function StaffFloorStage({
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>
