@@ -601,15 +601,16 @@ export function VipPassOverlay({
     if (deliveredFadeTimerRef.current) clearTimeout(deliveredFadeTimerRef.current);
     if (deliveredClearTimerRef.current) clearTimeout(deliveredClearTimerRef.current);
 
+    // Hold floating Delivered toast cleanly for 3s, then glide downward into the bottom Delivered strip
     deliveredFadeTimerRef.current = setTimeout(() => {
       setDeliveredConfirmation((prev) => (prev ? { ...prev, fading: true } : null));
       deliveredFadeTimerRef.current = null;
-    }, 1150);
+    }, 3000);
 
     deliveredClearTimerRef.current = setTimeout(() => {
       setDeliveredConfirmation(null);
       deliveredClearTimerRef.current = null;
-    }, 1550);
+    }, 3500);
   }, [open, booking, isCheckedIn, activeOrderTracker, unsettledTickets]);
 
   // Aggregate active unpaid items (pre-ordered bottles only before first settlement + unsettled POS tickets)
@@ -1180,290 +1181,288 @@ export function VipPassOverlay({
     <div className="absolute inset-0 z-40 bg-transparent flex flex-col overflow-hidden">
       {/* Zero-Scroll Two-Layer Interactive Stage */}
       <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-transparent">
-        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + LIVE ORDER TRACKER + DELIVERED STRIP */}
+        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — UNIFIED HERO ORB + FLOATING DELIVERED TOAST + DELIVERED STRIP */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
           className="absolute inset-0 z-10 flex flex-col items-center justify-between px-5 pt-2 pb-[132px] text-center bg-transparent"
         >
-          {/* Main Centered Hero Orb + Active Order Tracker Stack */}
-          <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-5">
-            {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
-            <div className="relative flex items-center justify-center">
-            {ackCelebration ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-emerald-400/70 shadow-[0_0_32px_rgba(52,211,153,0.45)] emerald-shockwave-ring"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/35 shadow-[0_0_44px_rgba(52,211,153,0.3)]"
-                />
-              </>
-            ) : (!isPagerLocked || heroReadyPulse) ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute w-52 h-52 rounded-full animate-ping ${
-                    heroReadyPulse ? 'bg-purple-400/35' : 'bg-purple-500/15'
-                  }`}
-                  style={{ animationDuration: heroReadyPulse ? '0.85s' : '2.8s' }}
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.35)]"
-                />
-              </>
-            ) : null}
+          {/* Main Centered Hero Orb + Floating Delivered Toast */}
+          {(() => {
+            const heroOrder =
+              !ackCelebration && !isPagerLocked && activeOrderTracker ? activeOrderTracker : null;
+            const isOrderSent = heroOrder?.stageIndex === 0;
+            const isOrderPouring = heroOrder?.stageIndex === 1;
+            const isOrderOnTheWay = heroOrder?.stageIndex === 2;
+            const serverUpper = boothInfo.assignedServer.name.toUpperCase();
 
-            <button
-              type="button"
-              disabled={isPagerLocked || ackCelebration}
-              onClick={() => void handleSendTablePage('need_server')}
-              aria-label={
-                ackCelebration
-                  ? `${latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name} is on the way`
-                  : isPagerLocked
-                    ? `Calling ${boothInfo.assignedServer.name}, ready in ${cooldownRemainingSec} seconds`
-                    : `Call ${boothInfo.assignedServer.name} for immediate table service`
-              }
-              className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
-                ackCelebration
-                  ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
-                  : isPagerLocked
-                    ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
-                    : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
-                        heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
-                      }`
-              }`}
-            >
-              {/* Radial Clock-Sweep ("Unshading Pie") Cooldown Overlay (Cleared Immediately on Ack) */}
-              {isPagerLocked && !ackCelebration && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full z-10"
-                  style={{
-                    background: sendingKind
-                      ? 'rgba(15, 10, 30, 0.72)'
-                      : `conic-gradient(transparent 0deg, transparent ${cooldownUnshadedDeg.toFixed(1)}deg, rgba(15, 10, 30, 0.72) ${cooldownUnshadedDeg.toFixed(1)}deg, rgba(15, 10, 30, 0.72) 360deg)`,
-                  }}
-                />
-              )}
+            return (
+              <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-6">
+                {/* Unified Circular Hero Orb (Always Tappable Unless in Manual Page Cooldown / Ack) */}
+                <div className="relative flex items-center justify-center">
+                  {ackCelebration ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-emerald-400/70 shadow-[0_0_32px_rgba(52,211,153,0.45)] emerald-shockwave-ring"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/35 shadow-[0_0_44px_rgba(52,211,153,0.3)]"
+                      />
+                    </>
+                  ) : isOrderOnTheWay ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full bg-emerald-400/20 animate-ping"
+                        style={{ animationDuration: '2.4s' }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/45 shadow-[0_0_46px_rgba(52,211,153,0.34)]"
+                      />
+                    </>
+                  ) : isOrderPouring ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full bg-fuchsia-400/20 animate-ping"
+                        style={{ animationDuration: '2.2s' }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-fuchsia-300/40 shadow-[0_0_48px_rgba(217,70,239,0.34)] animate-pulse"
+                      />
+                    </>
+                  ) : (!isPagerLocked || heroReadyPulse) ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute w-52 h-52 rounded-full animate-ping ${
+                          heroReadyPulse ? 'bg-purple-400/35' : 'bg-purple-500/15'
+                        }`}
+                        style={{ animationDuration: heroReadyPulse ? '0.85s' : '2.8s' }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.35)]"
+                      />
+                    </>
+                  ) : null}
 
-              {/* Integrated Orb Content (Above Radial Overlay) */}
-              <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
-                {/* Morphing Icon Slot: Ringing Bell <-> Crisp White Thumbs-Up */}
-                <div className="relative w-9 h-9 flex items-center justify-center">
-                  {/* Concierge Service Bell Icon */}
-                  <svg
-                    className={`w-9 h-9 transition-all duration-300 ${
+                  <button
+                    type="button"
+                    disabled={isPagerLocked || ackCelebration}
+                    onClick={() => void handleSendTablePage('need_server')}
+                    aria-label={
                       ackCelebration
-                        ? 'opacity-0 scale-50 pointer-events-none'
-                        : `opacity-100 scale-100 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)] ${
-                            bellTapRinging
-                              ? 'bell-ring-tap'
-                              : isPagerLocked
-                                ? 'bell-ring-ambient'
-                                : ''
-                          }`
+                        ? `${latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name} is on the way`
+                        : isPagerLocked
+                          ? `Calling ${boothInfo.assignedServer.name}, ready in ${cooldownRemainingSec} seconds`
+                          : heroOrder
+                            ? `${heroOrder.stageLabel} — tap to call ${boothInfo.assignedServer.name}`
+                            : `Call ${boothInfo.assignedServer.name} for immediate table service`
+                    }
+                    className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
+                      ackCelebration
+                        ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
+                        : isPagerLocked
+                          ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
+                          : isOrderOnTheWay
+                            ? 'border border-emerald-400/70 shadow-[0_0_52px_rgba(52,211,153,0.42),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                            : isOrderPouring
+                              ? 'border border-fuchsia-300/60 shadow-[0_0_54px_rgba(192,132,252,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                              : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
+                                  heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
+                                }`
                     }`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                    />
-                  </svg>
+                    {/* Radial Clock-Sweep ("Unshading Pie") Cooldown Overlay (Manual Page Cooldown Only) */}
+                    {isPagerLocked && !ackCelebration && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full z-10"
+                        style={{
+                          background: sendingKind
+                            ? 'rgba(15, 10, 30, 0.72)'
+                            : `conic-gradient(transparent 0deg, transparent ${cooldownUnshadedDeg.toFixed(1)}deg, rgba(15, 10, 30, 0.72) ${cooldownUnshadedDeg.toFixed(1)}deg, rgba(15, 10, 30, 0.72) 360deg)`,
+                        }}
+                      />
+                    )}
 
-                  {/* Crisp White Thumbs-Up Confirmation Icon */}
-                  {ackCelebration && (
-                    <svg
-                      className="thumbs-up-pop absolute inset-0 w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path d="M7 10v12" />
-                      <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
-                    </svg>
-                  )}
+                    {/* Integrated Orb Content (Above Radial Overlay) */}
+                    <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
+                      {/* Morphing Icon Slot: Bell / Thumbs-Up / Live Order Stage Icon */}
+                      <div className="relative w-9 h-9 flex items-center justify-center">
+                        {ackCelebration ? (
+                          <svg
+                            className="thumbs-up-pop w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M7 10v12" />
+                            <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+                          </svg>
+                        ) : isOrderSent ? (
+                          <svg
+                            className="w-8 h-8 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M22 2 11 13" />
+                            <path d="M22 2 15 22l-4-9-9-4Z" />
+                          </svg>
+                        ) : isOrderPouring ? (
+                          <svg
+                            className="w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)] animate-pulse"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M8 22h8" />
+                            <path d="M12 11v11" />
+                            <path d="m19 3-7 8-7-8Z" />
+                          </svg>
+                        ) : isOrderOnTheWay ? (
+                          <svg
+                            className="w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M3 17h18" />
+                            <path d="M5 17a7 7 0 0 1 14 0" />
+                            <path d="M12 7V5" />
+                            <path d="M10 5h4" />
+                          </svg>
+                        ) : (
+                          <svg
+                            className={`w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)] ${
+                              bellTapRinging
+                                ? 'bell-ring-tap'
+                                : isPagerLocked
+                                  ? 'bell-ring-ambient'
+                                  : ''
+                            }`}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                            />
+                          </svg>
+                        )}
+                      </div>
+
+                      {/* Main Bold Orb Headline */}
+                      <span
+                        className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)] ${
+                          ackCelebration
+                            ? 'text-[16px]'
+                            : isPagerLocked
+                              ? 'text-[15.5px]'
+                              : isOrderPouring
+                                ? 'text-[14px]'
+                                : heroOrder
+                                  ? 'text-[16px]'
+                                  : 'text-[17px]'
+                        }`}
+                      >
+                        {ackCelebration
+                          ? 'ON THE WAY'
+                          : isPagerLocked
+                            ? `CALLING ${serverUpper}`
+                            : isOrderSent
+                              ? 'ORDER SENT'
+                              : isOrderPouring
+                                ? 'POURING AT BAR'
+                                : isOrderOnTheWay
+                                  ? 'ON THE WAY'
+                                  : `CALL ${serverUpper}`}
+                      </span>
+
+                      {/* Sub-Label */}
+                      {ackCelebration ? (
+                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                          {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
+                        </span>
+                      ) : isPagerLocked ? null : isOrderSent ? (
+                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                          SENT TO BAR
+                        </span>
+                      ) : isOrderPouring ? (
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                          PREPARING ORDER
+                        </span>
+                      ) : isOrderOnTheWay ? (
+                        <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-white/95 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                          {serverUpper} IS BRINGING IT
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                          CALL SERVER
+                        </span>
+                      )}
+                    </div>
+                  </button>
                 </div>
 
-                {/* Main Bold Orb Headline */}
-                <span
-                  className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)] ${
-                    ackCelebration
-                      ? 'text-[16px]'
-                      : isPagerLocked
-                        ? 'text-[15.5px]'
-                        : 'text-[17px]'
-                  }`}
-                >
-                  {ackCelebration
-                    ? 'ON THE WAY'
-                    : isPagerLocked
-                      ? `CALLING ${boothInfo.assignedServer.name.toUpperCase()}`
-                      : `CALL ${boothInfo.assignedServer.name.toUpperCase()}`}
-                </span>
-
-                {/* Sub-Label: Hidden During Active Cooldown, Crisp White When Idle or Ack */}
-                {ackCelebration ? (
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
-                    {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
-                  </span>
-                ) : !isPagerLocked ? (
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
-                    CALL SERVER
-                  </span>
-                ) : null}
-              </div>
-            </button>
-          </div>
-
-          {/* Conditional Live 3-Stage Order Progress Tracker + Brief 1.5s "Delivered ✓" Flash */}
-          {(activeOrderTracker || deliveredConfirmation) && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`w-full max-w-[330px] rounded-2xl bg-[#160e2a]/85 backdrop-blur-md px-3.5 py-3 space-y-2.5 text-left transition-all duration-400 ${
-                deliveredConfirmation && !activeOrderTracker
-                  ? `border border-emerald-400/45 shadow-[0_12px_36px_rgba(0,0,0,0.55),0_0_24px_rgba(16,185,129,0.22)] ${
-                      deliveredConfirmation.fading
-                        ? 'opacity-0 scale-[0.97] translate-y-2'
-                        : 'opacity-100 scale-100 translate-y-0'
-                    }`
-                  : 'border border-purple-400/25 shadow-[0_12px_36px_rgba(0,0,0,0.55),0_0_24px_rgba(168,85,247,0.14)] opacity-100 translate-y-0'
-              }`}
-            >
-              {/* Top Row: Clean Order Summary (No Redundant Active Status Pill; Brief Delivered ✓ on Flash) */}
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11.5px] font-display font-bold text-white truncate">
-                  {activeOrderTracker
-                    ? activeOrderTracker.summaryLabel
-                    : deliveredConfirmation?.summaryLabel}
-                </p>
+                {/* Floating Delivered Summary Toast (3s Display -> Smooth Downward Descent into Bottom Strip) */}
                 {deliveredConfirmation && !activeOrderTracker && (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border bg-emerald-500/20 border-emerald-400/55 text-[9.5px] font-extrabold tracking-wide text-emerald-200">
-                    Delivered ✓
-                  </span>
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className={`w-full max-w-[330px] rounded-2xl bg-[#160e2a]/90 backdrop-blur-md border border-emerald-400/40 px-4 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.55),0_0_24px_rgba(16,185,129,0.2)] flex items-center justify-center gap-2 transition-all duration-500 ease-in ${
+                      deliveredConfirmation.fading
+                        ? 'opacity-0 translate-y-12 scale-95'
+                        : 'opacity-100 translate-y-0 scale-100'
+                    }`}
+                  >
+                    <span className="shrink-0 w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300">
+                      <svg
+                        className="w-3 h-3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.8"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                    </span>
+                    <p className="text-[11.5px] font-display font-bold text-white truncate">
+                      <span className="text-emerald-200">Delivered ✓</span>
+                      <span className="text-purple-300/60 mx-1.5">•</span>
+                      <span>{deliveredConfirmation.summaryLabel.replace(/\s*•\s*\+/, ' +')}</span>
+                    </p>
+                  </div>
                 )}
               </div>
-
-              {/* Horizontal 3-Node Step Track with Glowing Animated Connector */}
-              <div className="relative pt-1">
-                {/* Connector Track Background */}
-                <div
-                  aria-hidden="true"
-                  className="absolute left-[16%] right-[16%] top-[10px] h-[3px] rounded-full bg-purple-950/90 overflow-hidden"
-                >
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ease-out ${
-                      !activeOrderTracker || activeOrderTracker.stageIndex === 2
-                        ? 'bg-gradient-to-r from-violet-500 via-fuchsia-400 to-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.65)]'
-                        : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400 shadow-[0_0_12px_rgba(192,132,252,0.65)]'
-                    }`}
-                    style={{
-                      width:
-                        !activeOrderTracker || activeOrderTracker.stageIndex === 2
-                          ? '100%'
-                          : activeOrderTracker.stageIndex === 1
-                            ? '50%'
-                            : '8%',
-                    }}
-                  />
-                </div>
-
-                {/* 3 Step Nodes */}
-                <div className="relative z-10 grid grid-cols-3 gap-1 text-center">
-                  {(['Order Sent', 'Pouring at Bar', 'On the Way'] as const).map((label, idx) => {
-                    const isDeliveredDone = !activeOrderTracker && Boolean(deliveredConfirmation);
-                    const currentStage = activeOrderTracker?.stageIndex ?? 2;
-                    const isCompleted = isDeliveredDone || idx < currentStage;
-                    const isCurrent = !isDeliveredDone && idx === currentStage;
-                    const isFinalReady = !isDeliveredDone && idx === 2 && isCurrent;
-
-                    return (
-                      <div key={label} className="flex flex-col items-center gap-1.5">
-                        <div className="relative flex items-center justify-center w-4 h-4">
-                          {isCurrent && (
-                            <span
-                              aria-hidden="true"
-                              className={`absolute inset-0 rounded-full animate-ping ${
-                                isFinalReady ? 'bg-emerald-400/50' : 'bg-purple-400/50'
-                              }`}
-                            />
-                          )}
-                          <span
-                            className={`relative w-3.5 h-3.5 rounded-full border flex items-center justify-center transition-all duration-300 ${
-                              isDeliveredDone || isFinalReady
-                                ? 'bg-emerald-400 border-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.85)]'
-                                : isCurrent
-                                  ? 'bg-purple-400 border-purple-100 shadow-[0_0_12px_rgba(192,132,252,0.85)]'
-                                  : isCompleted
-                                    ? 'bg-violet-500 border-purple-300'
-                                    : 'bg-midnight border-purple-500/35'
-                            }`}
-                          >
-                            {isCompleted && (
-                              <svg
-                                className="w-2 h-2 text-white"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="3.2"
-                                viewBox="0 0 24 24"
-                                aria-hidden="true"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M5 13l4 4L19 7"
-                                />
-                              </svg>
-                            )}
-                          </span>
-                        </div>
-                        <span
-                          className={`text-[9.5px] font-bold leading-tight ${
-                            isDeliveredDone || isFinalReady
-                              ? 'text-emerald-200'
-                              : isCurrent
-                                ? 'text-white'
-                                : isCompleted
-                                  ? 'text-purple-200/85'
-                                  : 'text-purple-300/45'
-                          }`}
-                        >
-                          {label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Dynamic Sub-Label for On the Way ('picked_up') or Delivered Confirmation */}
-              {activeOrderTracker?.stageIndex === 2 && (
-                <p className="text-[10.5px] font-semibold text-emerald-200/90 text-center pt-0.5">
-                  {boothInfo.assignedServer.name} is bringing your order
-                </p>
-              )}
-              {!activeOrderTracker && deliveredConfirmation && (
-                <p className="text-[10.5px] font-semibold text-emerald-200 text-center pt-0.5">
-                  Delivered to {boothInfo.spaceLabel}
-                </p>
-              )}
-            </div>
-          )}
-          </div>
+            );
+          })()}
 
           {/* Decayed Completed Orders Strip (Muted & Horizontally Swipeable Above Peeked Drawer) */}
           {visibleDeliveredHistory.length > 0 && (
