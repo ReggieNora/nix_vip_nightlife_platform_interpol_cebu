@@ -2,17 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  formatPhpCurrency,
   INTERPOL_VIP_TABLES,
   useLiveTickets,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
-import { IncomingBatchModal } from './IncomingBatchModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
-import { TicketBottleBackdrop } from './TicketBottleBackdrop';
-import { TicketDetailModal } from './TicketDetailModal';
 
 const DEMO_SEED_TICKETS: DrinkTicket[] = [
   {
@@ -20,7 +16,7 @@ const DEMO_SEED_TICKETS: DrinkTicket[] = [
     idempotency_key: 'seed-idem-dj1-001',
     table_id: 'DJ1',
     staff_name: 'Marco (VIP Lead)',
-    status: 'sent',
+    status: 'preparing',
     notes: 'With Sparklers, Extra Ice',
     created_at: new Date(Date.now() - 95 * 1000).toISOString(),
     venue_id: INTERPOL_CEBU_BRAND.venueId,
@@ -35,7 +31,7 @@ const DEMO_SEED_TICKETS: DrinkTicket[] = [
     idempotency_key: 'seed-idem-v4-002',
     table_id: 'V4',
     staff_name: 'Bea (Runner)',
-    status: 'sent',
+    status: 'preparing',
     notes: 'Chilled Glasses',
     created_at: new Date(Date.now() - 32 * 1000).toISOString(),
     venue_id: INTERPOL_CEBU_BRAND.venueId,
@@ -47,30 +43,140 @@ const DEMO_SEED_TICKETS: DrinkTicket[] = [
   },
 ];
 
-const DEMO_TABLES = ['V1', 'V3', 'V4', 'V5', 'DJ1', 'DJ2', 'H1'];
-const DEMO_SERVERS = ['Marco (VIP Lead)', 'Bea (Runner)', 'Ken (Floor)'];
+const DEMO_TABLES = ['DJ1', 'DJ2', 'V1', 'V3', 'V4', 'V5', 'V6'];
+const DEMO_SERVERS = ['Marco (VIP Lead)', 'Bea (Runner)', 'Ken (Floor)', 'Elena (VIP Host)'];
+
+// Rising champagne bubbles inside the concave meniscus of the w-64 Hero Bump Orb
+const CHAMPAGNE_BUBBLES: ReadonlyArray<{
+  x: number;
+  startY: number;
+  r: number;
+  durationSec: number;
+  delaySec: number;
+  driftPx: number;
+}> = [
+  { x: 24, startY: 146, r: 1.9, durationSec: 2.3, delaySec: 0.1, driftPx: 4 },
+  { x: 42, startY: 138, r: 1.3, durationSec: 1.9, delaySec: 0.7, driftPx: -3 },
+  { x: 58, startY: 144, r: 2.4, durationSec: 2.8, delaySec: 1.4, driftPx: 5 },
+  { x: 74, startY: 134, r: 1.4, durationSec: 2.1, delaySec: 0.3, driftPx: -4 },
+  { x: 92, startY: 148, r: 2.0, durationSec: 2.6, delaySec: 1.9, driftPx: 3 },
+  { x: 108, startY: 140, r: 1.8, durationSec: 1.85, delaySec: 0.9, driftPx: -5 },
+  { x: 126, startY: 132, r: 2.5, durationSec: 3.1, delaySec: 2.2, driftPx: 4 },
+  { x: 142, startY: 144, r: 1.3, durationSec: 2.0, delaySec: 0.5, driftPx: -2 },
+  { x: 160, startY: 136, r: 2.0, durationSec: 2.45, delaySec: 1.6, driftPx: 5 },
+  { x: 176, startY: 150, r: 2.3, durationSec: 2.95, delaySec: 0.2, driftPx: -4 },
+  { x: 194, startY: 139, r: 1.4, durationSec: 1.8, delaySec: 1.1, driftPx: 3 },
+  { x: 212, startY: 146, r: 1.9, durationSec: 2.35, delaySec: 2.5, driftPx: -3 },
+  { x: 228, startY: 133, r: 2.4, durationSec: 3.05, delaySec: 0.8, driftPx: 6 },
+  { x: 244, startY: 148, r: 1.3, durationSec: 1.95, delaySec: 1.8, driftPx: -4 },
+  { x: 262, startY: 140, r: 2.0, durationSec: 2.7, delaySec: 0.4, driftPx: 4 },
+  { x: 278, startY: 135, r: 1.8, durationSec: 2.15, delaySec: 2.1, driftPx: -5 },
+  { x: 296, startY: 144, r: 2.5, durationSec: 3.2, delaySec: 1.2, driftPx: 3 },
+  { x: 312, startY: 138, r: 1.4, durationSec: 1.9, delaySec: 2.7, driftPx: -3 },
+  { x: 330, startY: 149, r: 1.9, durationSec: 2.5, delaySec: 0.6, driftPx: 4 },
+  { x: 348, startY: 136, r: 1.3, durationSec: 2.2, delaySec: 1.5, driftPx: -4 },
+  { x: 366, startY: 142, r: 1.9, durationSec: 2.4, delaySec: 2.4, driftPx: 3 },
+  { x: 382, startY: 132, r: 1.4, durationSec: 1.85, delaySec: 1.3, driftPx: -2 },
+  { x: 84, startY: 130, r: 1.9, durationSec: 2.65, delaySec: 2.8, driftPx: 5 },
+  { x: 152, startY: 132, r: 1.4, durationSec: 2.05, delaySec: 0.15, driftPx: -4 },
+  { x: 236, startY: 129, r: 2.3, durationSec: 2.9, delaySec: 1.7, driftPx: 3 },
+  { x: 304, startY: 134, r: 1.8, durationSec: 2.25, delaySec: 2.0, driftPx: -3 },
+];
+
+const MENISCUS_FIZZ_CLUSTERS: ReadonlyArray<{
+  x: number;
+  y: number;
+  r: number;
+  durationSec: number;
+  delaySec: number;
+}> = [
+  { x: 28, y: 26, r: 1.7, durationSec: 1.4, delaySec: 0.1 },
+  { x: 64, y: 31, r: 2.1, durationSec: 1.7, delaySec: 0.5 },
+  { x: 100, y: 33, r: 1.8, durationSec: 1.2, delaySec: 0.9 },
+  { x: 136, y: 31, r: 2.1, durationSec: 1.6, delaySec: 0.25 },
+  { x: 174, y: 26, r: 1.7, durationSec: 1.35, delaySec: 0.75 },
+  { x: 226, y: 26, r: 2.1, durationSec: 1.85, delaySec: 1.1 },
+  { x: 264, y: 31, r: 1.7, durationSec: 1.25, delaySec: 0.4 },
+  { x: 300, y: 33, r: 2.2, durationSec: 1.65, delaySec: 0.85 },
+  { x: 338, y: 31, r: 1.7, durationSec: 1.5, delaySec: 0.2 },
+  { x: 374, y: 26, r: 1.6, durationSec: 1.15, delaySec: 1.3 },
+];
 
 function formatElapsed(seconds: number): string {
-  const safe = Math.max(0, seconds);
+  const safe = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function formatAckTime(iso?: string): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleTimeString('en-PH', {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
+function formatRelativeAgo(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return 'just now';
+  const diffSec = Math.max(0, Math.floor((nowMs - new Date(iso).getTime()) / 1000));
+  if (diffSec < 45) return 'just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h ago`;
 }
 
-function isManualOverrideStatus(status: DrinkTicket['status']): boolean {
-  return status === 'fulfilled_manual' || status === 'manual_override';
+function formatServerShortName(staffName?: string): string {
+  if (!staffName) return 'Server';
+  const cleaned = staffName.replace(/\s*\([^)]*\)\s*/g, '').trim();
+  return cleaned || staffName;
+}
+
+function resolveBoothDisplay(tableId: string): { code: string; zoneLabel: string } {
+  const meta = INTERPOL_VIP_TABLES.find(
+    (t) => t.code.toUpperCase() === tableId.trim().toUpperCase()
+  );
+  if (!meta) {
+    return { code: tableId, zoneLabel: 'VIP Section' };
+  }
+  const zoneMap: Record<string, string> = {
+    dj_booth: 'DJ Booth',
+    vip_couch: 'VIP Couch',
+    high_table: 'High Table',
+  };
+  return {
+    code: meta.code,
+    zoneLabel: zoneMap[meta.zone] || 'VIP Section',
+  };
+}
+
+function shortenDrinkName(name: string): string {
+  return name
+    .replace(/\s*\((750ml|700ml|1L|4-Pack|6-Pack)\)/gi, '')
+    .replace(/\s+Vodka$/i, '')
+    .replace(/\s+Añejo$/i, '')
+    .replace(/\s+Energy$/i, '')
+    .replace(/\s+Impérial$/i, '')
+    .replace(/\s+&\s+Chandon.*$/i, '')
+    .replace(/\s+Juice\s+Pitcher$/i, '')
+    .replace(/Extra Ice Bucket \+ 4 Sparklers/i, 'Ice + Sparklers')
+    .replace(/Calamansi, Lime & Salt Tray/i, 'Citrus Tray')
+    .trim();
+}
+
+function formatCompactTicketSummary(ticket: DrinkTicket): string {
+  if (!ticket.items.length) return 'VIP BAR ORDER';
+  const first = ticket.items[0];
+  const restQty = ticket.items.slice(1).reduce((sum, item) => sum + item.qty, 0);
+  const firstShort = shortenDrinkName(first.name).toUpperCase();
+  return restQty > 0 ? `${first.qty}× ${firstShort} +${restQty} MORE` : `${first.qty}× ${firstShort}`;
+}
+
+function isActiveBarTicket(status: DrinkTicket['status']): boolean {
+  return status === 'pending' || status === 'sent' || status === 'preparing' || status === 'making';
+}
+
+function isRecallableBumpedStatus(status: DrinkTicket['status']): boolean {
+  return (
+    status === 'ready' ||
+    status === 'picked_up' ||
+    status === 'poured' ||
+    status === 'completed' ||
+    status === 'fulfilled_bar'
+  );
 }
 
 function isBarCompletedStatus(status: DrinkTicket['status']): boolean {
@@ -87,9 +193,10 @@ function isBarCompletedStatus(status: DrinkTicket['status']): boolean {
   );
 }
 
-/**
- * Unlocks & plays a crisp Web Audio API two-tone alert chime for incoming VIP bar orders.
- */
+function isManualOverrideStatus(status: DrinkTicket['status']): boolean {
+  return status === 'fulfilled_manual' || status === 'manual_override';
+}
+
 function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
   if (typeof window === 'undefined') return;
   const AudioCtx =
@@ -108,8 +215,8 @@ function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | nu
 
     const now = ctx.currentTime;
     const tones = [
-      { freq: 880, start: 0, duration: 0.24 }, // A5
-      { freq: 1174.66, start: 0.14, duration: 0.34 }, // D6
+      { freq: 880, start: 0, duration: 0.22 },
+      { freq: 1174.66, start: 0.13, duration: 0.3 },
     ];
 
     for (const tone of tones) {
@@ -132,17 +239,50 @@ function playDispatchChime(audioCtxRef: React.MutableRefObject<AudioContext | nu
   }
 }
 
+function playBumpConfirmTone(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(659.25, now);
+    osc.frequency.exponentialRampToValueAtTime(987.77, now + 0.14);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
 export function BarDispatchKiosk() {
   const {
     tickets,
-    demoMode,
     supabaseSyncStatus,
-    demoZeroBaseSpend,
     hydrated,
     submit,
     markPreparing,
     markReady,
-    fulfillManually,
     recallTicket,
     resetDemoSession,
   } = useLiveTickets({
@@ -152,26 +292,76 @@ export function BarDispatchKiosk() {
   });
 
   const [soundEnabled, setSoundEnabled] = useState(true);
-  // Queue of unacknowledged incoming `sent` idempotency_keys held in the center modal until "On It"
-  const [unacknowledgedIds, setUnacknowledgedIds] = useState<string[]>([]);
-  // Timestamp when each ticket was acknowledged into "In Prep"
-  const [acknowledgedAtMap, setAcknowledgedAtMap] = useState<Record<string, string>>({});
-  const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [bumpFlash, setBumpFlash] = useState<{
+    tableId: string;
+    serverName: string;
+    key: number;
+  } | null>(null);
+  const [incomingFlashUntil, setIncomingFlashUntil] = useState<number>(0);
+  const [newlyArrivedKeys, setNewlyArrivedKeys] = useState<Record<string, number>>({});
   const [clearedDrawerOpen, setClearedDrawerOpen] = useState(false);
-  const [resetToast, setResetToast] = useState('');
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  // Tracks tickets in manual override alert state: idempotency_key -> dismiss timestamp (ms)
-  const [manualFlashUntil, setManualFlashUntil] = useState<Record<string, number>>({});
-  const [dismissedManualKeys, setDismissedManualKeys] = useState<Record<string, true>>({});
-
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const seenSentKeysRef = useRef<Set<string>>(new Set());
-  const seenManualKeysRef = useRef<Set<string>>(new Set());
+  const seenActiveKeysRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+  const bumpFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastCardTapRef = useRef<{ key: string; at: number } | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
-  // Close bar header utility menu on outside click or Escape
+  const showToast = useCallback((message: string) => {
+    setToastMsg(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(''), 2400);
+  }, []);
+
+  // Screen Wake Lock (mount, visibility resume, and first user gesture) with silent fallback
+  const requestScreenWakeLock = useCallback(async () => {
+    if (typeof navigator === 'undefined') return;
+    if (!('wakeLock' in navigator) || typeof navigator.wakeLock?.request !== 'function') return;
+    if (wakeLockRef.current && !wakeLockRef.current.released) return;
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      wakeLockRef.current = sentinel;
+      setWakeLockActive(true);
+    } catch {
+      // Silently ignore unsupported / permission / background failures
+    }
+  }, []);
+
+  useEffect(() => {
+    void requestScreenWakeLock();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void requestScreenWakeLock();
+      }
+    };
+
+    const handleFirstGesture = () => {
+      void requestScreenWakeLock();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true, once: true });
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      if (wakeLockRef.current) {
+        void wakeLockRef.current.release().catch(() => undefined);
+        wakeLockRef.current = null;
+      }
+    };
+  }, [requestScreenWakeLock]);
+
+  // Close top-right utility menu on outside click or Escape
   useEffect(() => {
     if (!headerMenuOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
@@ -190,29 +380,20 @@ export function BarDispatchKiosk() {
     };
   }, [headerMenuOpen]);
 
-  // 500ms ticker for crisp elapsed timers and 5-second manual-override auto-dismiss
+  // 500ms clock tick for crisp MM:SS timers & relative timestamps
   useEffect(() => {
     const id = setInterval(() => {
       const now = Date.now();
       setNowMs(now);
-      setManualFlashUntil((prev) => {
+      setNewlyArrivedKeys((prev) => {
         let changed = false;
         const next: Record<string, number> = {};
-        const newlyDismissed: string[] = [];
-        for (const [key, expiresAt] of Object.entries(prev)) {
-          if (expiresAt <= now) {
-            changed = true;
-            newlyDismissed.push(key);
+        for (const [k, exp] of Object.entries(prev)) {
+          if (exp > now) {
+            next[k] = exp;
           } else {
-            next[key] = expiresAt;
+            changed = true;
           }
-        }
-        if (newlyDismissed.length > 0) {
-          setDismissedManualKeys((old) => {
-            const copy = { ...old };
-            for (const k of newlyDismissed) copy[k] = true;
-            return copy;
-          });
         }
         return changed ? next : prev;
       });
@@ -220,188 +401,212 @@ export function BarDispatchKiosk() {
     return () => clearInterval(id);
   }, []);
 
-  // Detect newly arrived `sent` tickets (enqueue into unacknowledged batch modal + chime) & manual overrides
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (bumpFlashTimerRef.current) clearTimeout(bumpFlashTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Active tickets sorted oldest-first (highest urgency top-left)
+  const activeTickets = useMemo(() => {
+    return tickets
+      .filter((t) => isActiveBarTicket(t.status))
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  }, [tickets]);
+
+  // Detect newly arrived active tickets -> play chime + subtle 4s peripheral glow + highlight card
   useEffect(() => {
     if (!hydrated) return;
 
     if (!initializedRef.current) {
       initializedRef.current = true;
-      const initialAck: Record<string, string> = {};
-      for (const t of tickets) {
-        if (t.status === 'sent' || t.status === 'preparing' || t.status === 'making') {
-          seenSentKeysRef.current.add(t.idempotency_key);
-          initialAck[t.idempotency_key] = t.updated_at || t.created_at;
-        }
-        if (isManualOverrideStatus(t.status)) {
-          seenManualKeysRef.current.add(t.idempotency_key);
-          setDismissedManualKeys((prev) => ({ ...prev, [t.idempotency_key]: true }));
-        }
-      }
-      if (Object.keys(initialAck).length > 0) {
-        setAcknowledgedAtMap((prev) => ({ ...initialAck, ...prev }));
+      for (const t of activeTickets) {
+        seenActiveKeysRef.current.add(t.idempotency_key);
       }
       return;
     }
 
-    const newlyInsertedSentKeys: string[] = [];
-    const newManualKeys: string[] = [];
-
-    for (const t of tickets) {
-      if (t.status === 'sent' && !seenSentKeysRef.current.has(t.idempotency_key)) {
-        seenSentKeysRef.current.add(t.idempotency_key);
-        newlyInsertedSentKeys.push(t.idempotency_key);
-      }
-
-      if (isManualOverrideStatus(t.status) && !seenManualKeysRef.current.has(t.idempotency_key)) {
-        seenManualKeysRef.current.add(t.idempotency_key);
-        newManualKeys.push(t.idempotency_key);
+    const freshKeys: string[] = [];
+    for (const t of activeTickets) {
+      if (!seenActiveKeysRef.current.has(t.idempotency_key)) {
+        seenActiveKeysRef.current.add(t.idempotency_key);
+        freshKeys.push(t.idempotency_key);
       }
     }
 
-    if (newlyInsertedSentKeys.length > 0) {
-      setUnacknowledgedIds((prev) => [
-        ...prev,
-        ...newlyInsertedSentKeys.filter((k) => !prev.includes(k)),
-      ]);
+    if (freshKeys.length > 0) {
+      const exp = Date.now() + 4500;
+      setIncomingFlashUntil(exp);
+      setNewlyArrivedKeys((prev) => {
+        const next = { ...prev };
+        for (const k of freshKeys) next[k] = exp;
+        return next;
+      });
       if (soundEnabled) {
         playDispatchChime(audioCtxRef);
       }
     }
+  }, [activeTickets, hydrated, soundEnabled]);
 
-    // Prune any ticket from unacknowledgedIds if it already moved out of `sent` (e.g. manual override)
-    setUnacknowledgedIds((prev) => {
-      const stillSent = prev.filter((key) => {
-        const match = tickets.find((t) => t.idempotency_key === key);
-        return Boolean(match && match.status === 'sent');
-      });
-      return stillSent.length === prev.length ? prev : stillSent;
-    });
-
-    if (newManualKeys.length > 0) {
-      const expiresAt = Date.now() + 5000;
-      setManualFlashUntil((prev) => {
-        const next = { ...prev };
-        for (const key of newManualKeys) {
-          next[key] = expiresAt;
-        }
-        return next;
-      });
-    }
-  }, [hydrated, soundEnabled, tickets]);
-
-  // Live array of unacknowledged incoming `sent` tickets held for the batched "On It" modal
-  const unacknowledgedTickets = useMemo(() => {
-    const idSet = new Set(unacknowledgedIds);
-    return tickets
-      .filter((t) => t.status === 'sent' && idSet.has(t.idempotency_key))
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  }, [tickets, unacknowledgedIds]);
-
-  const unacknowledgedKeySet = useMemo(
-    () => new Set(unacknowledgedTickets.map((t) => t.idempotency_key)),
-    [unacknowledgedTickets]
-  );
-
-  // Repeat the Web Audio alert chime continuously while unacknowledgedTickets.length > 0
+  // Maintain valid focused ticket (auto-advance to oldest active ticket when current disappears)
   useEffect(() => {
-    if (unacknowledgedTickets.length === 0 || !soundEnabled) return;
-    const repeatChimeId = setInterval(() => {
-      playDispatchChime(audioCtxRef);
-    }, 3500);
-    return () => clearInterval(repeatChimeId);
-  }, [soundEnabled, unacknowledgedTickets.length]);
+    if (activeTickets.length === 0) {
+      if (focusedKey !== null) setFocusedKey(null);
+      return;
+    }
+    const stillActive = focusedKey
+      ? activeTickets.some((t) => t.idempotency_key === focusedKey)
+      : false;
+    if (!stillActive) {
+      setFocusedKey(activeTickets[0].idempotency_key);
+    }
+  }, [activeTickets, focusedKey]);
 
-  // Active Dispatch grid: acknowledged `sent` / `preparing` tickets + 5-second manual-override alerts
-  const visibleQueue = useMemo(() => {
+  const focusedTicket = useMemo(() => {
+    if (!activeTickets.length) return null;
+    return activeTickets.find((t) => t.idempotency_key === focusedKey) || activeTickets[0];
+  }, [activeTickets, focusedKey]);
+
+  // Live Pour Batch Summary aggregated across all active tickets
+  const batchPourSummary = useMemo(() => {
+    const counts = new Map<string, { label: string; qty: number; unitPrice: number }>();
+    for (const ticket of activeTickets) {
+      for (const item of ticket.items) {
+        const shortLabel = shortenDrinkName(item.name);
+        const key = (item.sku_id || shortLabel).toLowerCase();
+        const existing = counts.get(key);
+        if (existing) {
+          existing.qty += item.qty;
+        } else {
+          counts.set(key, {
+            label: shortLabel,
+            qty: item.qty,
+            unitPrice: item.unit_price_php || 0,
+          });
+        }
+      }
+    }
+    return Array.from(counts.values())
+      .sort((a, b) => b.unitPrice - a.unitPrice || b.qty - a.qty)
+      .slice(0, 6);
+  }, [activeTickets]);
+
+  // Bottom iPad Dock: last 5 bumped (ready / picked_up) tickets for one-tap Recall
+  const recentlyBumpedTickets = useMemo(() => {
     return tickets
-      .filter((t) => {
-        if (t.status === 'preparing' || t.status === 'making') {
-          return true;
-        }
-        if (t.status === 'sent') {
-          return !unacknowledgedKeySet.has(t.idempotency_key);
-        }
-        if (isManualOverrideStatus(t.status)) {
-          const expiresAt = manualFlashUntil[t.idempotency_key];
-          return Boolean(expiresAt && expiresAt > nowMs && !dismissedManualKeys[t.idempotency_key]);
-        }
-        return false;
-      })
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  }, [dismissedManualKeys, manualFlashUntil, nowMs, tickets, unacknowledgedKeySet]);
+      .filter((t) => t.items.length > 0 && isRecallableBumpedStatus(t.status))
+      .sort(
+        (a, b) =>
+          new Date(b.ready_at || b.updated_at || b.created_at).getTime() -
+          new Date(a.ready_at || a.updated_at || a.created_at).getTime()
+      )
+      .slice(0, 5);
+  }, [tickets]);
+
+  // All cleared tickets for full history slide-over drawer
+  const allClearedTickets = useMemo(() => {
+    return tickets
+      .filter(
+        (t) =>
+          (t.items.length > 0 && isBarCompletedStatus(t.status)) ||
+          isManualOverrideStatus(t.status)
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.delivered_at || b.ready_at || b.updated_at || b.created_at).getTime() -
+          new Date(a.delivered_at || a.ready_at || a.updated_at || a.created_at).getTime()
+      );
+  }, [tickets]);
 
   const completedBarCount = useMemo(
     () => tickets.filter((t) => t.items.length > 0 && isBarCompletedStatus(t.status)).length,
     [tickets]
   );
 
-  const manualOverrideCount = useMemo(
-    () => tickets.filter((t) => isManualOverrideStatus(t.status)).length,
-    [tickets]
-  );
+  // Bump ticket -> status = 'ready' in Supabase + emerald confirmation flash + auto-advance
+  const handleBumpTicket = useCallback(
+    async (ticket: DrinkTicket) => {
+      const serverShort = formatServerShortName(ticket.staff_name);
+      const remaining = activeTickets.filter((t) => t.idempotency_key !== ticket.idempotency_key);
+      setFocusedKey(remaining[0]?.idempotency_key ?? null);
 
-  const allClearedTickets = useMemo(
-    () =>
-      tickets
-        .filter(
-          (t) =>
-            (t.items.length > 0 && isBarCompletedStatus(t.status)) ||
-            isManualOverrideStatus(t.status)
-        )
-        .sort(
-          (a, b) =>
-            new Date(b.delivered_at || b.ready_at || b.updated_at || b.created_at).getTime() -
-            new Date(a.delivered_at || a.ready_at || a.updated_at || a.created_at).getTime()
-        ),
-    [tickets]
-  );
+      setBumpFlash({
+        tableId: ticket.table_id,
+        serverName: serverShort,
+        key: Date.now(),
+      });
+      if (bumpFlashTimerRef.current) clearTimeout(bumpFlashTimerRef.current);
+      bumpFlashTimerRef.current = setTimeout(() => {
+        setBumpFlash(null);
+      }, 1500);
 
-  // "On It" batch acknowledgment: stops strobe & chime, closes modal, advances status -> 'preparing' in Supabase
-  const handleAcknowledgeBatch = useCallback(() => {
-    const nowIso = new Date().toISOString();
-    const toPrepare = [...unacknowledgedTickets];
-    setAcknowledgedAtMap((prev) => {
-      const next = { ...prev };
-      for (const ticket of toPrepare) {
-        next[ticket.idempotency_key] = nowIso;
+      if (soundEnabled) {
+        playBumpConfirmTone(audioCtxRef);
       }
-      return next;
-    });
-    setUnacknowledgedIds([]);
-    for (const ticket of toPrepare) {
-      void markPreparing(ticket.idempotency_key);
-    }
-  }, [markPreparing, unacknowledgedTickets]);
 
-  const handleMarkReady = useCallback(
-    async (idempotencyKey: string) => {
-      await markReady(idempotencyKey);
+      await markReady(ticket.idempotency_key);
     },
-    [markReady]
+    [activeTickets, markReady, soundEnabled]
   );
 
+  // Select ticket card (loads into Hero Bump Orb & marks 'preparing' if still 'pending'/'sent'); double-tap bumps immediately
+  const handleTicketCardTap = useCallback(
+    (ticket: DrinkTicket) => {
+      const now = Date.now();
+      const prevTap = lastCardTapRef.current;
+      if (prevTap && prevTap.key === ticket.idempotency_key && now - prevTap.at < 320) {
+        lastCardTapRef.current = null;
+        void handleBumpTicket(ticket);
+        return;
+      }
+      lastCardTapRef.current = { key: ticket.idempotency_key, at: now };
+
+      setBumpFlash(null);
+      setFocusedKey(ticket.idempotency_key);
+      if (ticket.status === 'sent' || ticket.status === 'pending') {
+        void markPreparing(ticket.idempotency_key);
+      }
+    },
+    [handleBumpTicket, markPreparing]
+  );
+
+  // Recall bumped ticket back to 'preparing' in Supabase & focus it in the Hero Orb
   const handleRecallTicket = useCallback(
     async (ticket: DrinkTicket) => {
-      seenManualKeysRef.current.delete(ticket.idempotency_key);
-      // Mark as seen so recalled ticket drops straight back into In Prep active queue
-      seenSentKeysRef.current.add(ticket.idempotency_key);
-      setDismissedManualKeys((prev) => {
-        if (!prev[ticket.idempotency_key]) return prev;
-        const copy = { ...prev };
-        delete copy[ticket.idempotency_key];
-        return copy;
-      });
-      setAcknowledgedAtMap((prev) => ({
-        ...prev,
-        [ticket.idempotency_key]: new Date().toISOString(),
-      }));
+      seenActiveKeysRef.current.add(ticket.idempotency_key);
+      setBumpFlash(null);
       await recallTicket(ticket.idempotency_key);
+      setFocusedKey(ticket.idempotency_key);
       setClearedDrawerOpen(false);
-      setResetToast(`Booth ${ticket.table_id} recalled to active queue`);
-      setTimeout(() => setResetToast(''), 2600);
+      showToast(`Recalled Booth ${ticket.table_id} back to well`);
     },
-    [recallTicket]
+    [recallTicket, showToast]
   );
+
+  // Keyboard Space shortcut -> bumps currently focused ticket
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (clearedDrawerOpen || headerMenuOpen) return;
+      if (!focusedTicket) return;
+      e.preventDefault();
+      void handleBumpTicket(focusedTicket);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [clearedDrawerOpen, focusedTicket, handleBumpTicket, headerMenuOpen]);
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -411,24 +616,7 @@ export function BarDispatchKiosk() {
     }
   };
 
-  // Creates a real mock incoming `sent` ticket that flows into the exact batched "On It" modal
   const handleSimulateIncoming = useCallback(async () => {
-    setSoundEnabled(true);
-    // Unlock Safari Web Audio on user gesture; the arrival effect plays the chime once
-    if (typeof window !== 'undefined') {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        try {
-          if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
-          if (audioCtxRef.current.state === 'suspended') void audioCtxRef.current.resume();
-        } catch {
-          // Ignore
-        }
-      }
-    }
-
     const table = DEMO_TABLES[Math.floor(Math.random() * DEMO_TABLES.length)];
     const staff = DEMO_SERVERS[Math.floor(Math.random() * DEMO_SERVERS.length)];
     const bottle = VIP_DRINK_CATALOG[Math.floor(Math.random() * 6)];
@@ -455,702 +643,746 @@ export function BarDispatchKiosk() {
     });
   }, [submit]);
 
-  const handleSimulateManualOverride = useCallback(async () => {
-    const firstActiveSent = visibleQueue.find((t) => t.status === 'sent');
-    if (!firstActiveSent) return;
-    await fulfillManually(firstActiveSent.idempotency_key);
-  }, [fulfillManually, visibleQueue]);
-
   const handleResetDemo = useCallback(async () => {
     await resetDemoSession();
-    setUnacknowledgedIds([]);
-    setAcknowledgedAtMap({});
-    setManualFlashUntil({});
-    setDismissedManualKeys({});
-    setSelectedTicketKey(null);
+    setFocusedKey(null);
+    setBumpFlash(null);
+    setIncomingFlashUntil(0);
+    setNewlyArrivedKeys({});
     setClearedDrawerOpen(false);
-    seenSentKeysRef.current.clear();
-    seenManualKeysRef.current.clear();
-    setResetToast('Demo VIP Patrons Reset');
-    setTimeout(() => setResetToast(''), 2600);
-  }, [resetDemoSession]);
+    seenActiveKeysRef.current.clear();
+    showToast('Bar queue reset');
+  }, [resetDemoSession, showToast]);
 
-  const selectedDetailTicket = useMemo(
-    () =>
-      selectedTicketKey
-        ? tickets.find((t) => t.idempotency_key === selectedTicketKey) || null
-        : null,
-    [selectedTicketKey, tickets]
-  );
-
-  const selectedDetailTableStats = useMemo(() => {
-    if (!selectedDetailTicket) return { spent: 0, minSpend: 15000 };
-    const tableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === selectedDetailTicket.table_id);
-    const ticketSpend = tickets
-      .filter((t) => t.table_id === selectedDetailTicket.table_id)
-      .reduce(
-        (sum, t) => sum + t.items.reduce((s, i) => s + i.qty * i.unit_price_php, 0),
-        0
-      );
-    const baseSpend = demoZeroBaseSpend ? 0 : (tableMeta?.baseSpendPhp ?? 0);
-    return {
-      spent: baseSpend + ticketSpend,
-      minSpend: tableMeta?.minSpendPhp ?? 15000,
-    };
-  }, [demoZeroBaseSpend, selectedDetailTicket, tickets]);
+  const focusedElapsedSec = focusedTicket
+    ? Math.max(0, Math.floor((nowMs - new Date(focusedTicket.created_at).getTime()) / 1000))
+    : 0;
+  const focusedServerShort = focusedTicket ? formatServerShortName(focusedTicket.staff_name) : '';
+  const isIncomingStrobeActive = incomingFlashUntil > nowMs;
+  const isShowingBumpFlash = bumpFlash !== null;
+  const isLiquidActive = Boolean(focusedTicket) && !isShowingBumpFlash;
 
   return (
-    <main className="relative h-[100dvh] w-full bg-midnight text-purple-50 flex flex-col overflow-hidden select-none">
-      {/* Subtle Toast */}
-      {resetToast && (
+    <main className="relative h-[100dvh] w-full overflow-hidden overscroll-none select-none touch-manipulation text-purple-50 flex flex-col bg-[#090512] bg-[radial-gradient(ellipse_88%_42%_at_50%_0%,rgba(126,34,206,0.32)_0%,rgba(76,29,149,0.14)_48%,transparent_80%),radial-gradient(circle_at_76%_54%,rgba(245,158,11,0.12)_0%,transparent_48%)]">
+      {/* Subtle Peripheral Ambient Pulse When New Order Arrives */}
+      {isIncomingStrobeActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 peripheral-strobe-overlay"
+        />
+      )}
+
+      {/* Subtle Floating Toast */}
+      {toastMsg && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-4 inset-x-0 z-50 flex justify-center pointer-events-none"
+          className="fixed top-5 inset-x-0 z-50 flex justify-center pointer-events-none"
         >
-          <span className="px-4 py-2 rounded-full bg-emerald-950/95 border border-emerald-400/50 text-emerald-200 text-xs font-bold shadow-xl">
-            {resetToast}
+          <span className="px-4 py-2 rounded-full bg-emerald-950/95 border border-emerald-400/50 text-emerald-200 text-xs font-bold shadow-xl backdrop-blur-md">
+            {toastMsg}
           </span>
         </div>
       )}
 
-      <div className="absolute top-0 inset-x-0 h-56 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
-      <div className="absolute bottom-0 inset-x-0 h-32 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
-
-      {/* Centered Editorial INTERPOL / DISPATCH Header with Watermarked Nix Cat */}
-      <header className="relative z-30 shrink-0 px-4 pt-3 pb-2.5 border-b border-purple-500/20 bg-plum/90 backdrop-blur-md">
-        {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / DISPATCH) */}
-        <div
-          className="absolute inset-x-0 top-0 h-[66px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
-          aria-hidden="true"
-        >
-          <svg
-            className="w-24 sm:w-28 h-24 sm:h-28 text-purple-400 opacity-[0.26] drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]"
-            viewBox={NIX_CAT_EMBLEM.viewBox}
-            fill="none"
-          >
-            <path
-              d={NIX_CAT_EMBLEM.silhouettePath}
-              fill="currentColor"
-              stroke={NIX_CAT_EMBLEM.strokeColor}
-              strokeWidth="1.1"
-              strokeLinejoin="round"
-            />
-            <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-            <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-          </svg>
-        </div>
-
-        {/* Symmetrical Centered Editorial INTERPOL / DISPATCH Lockup + Subtle Live Metrics Line */}
-        <div className="relative flex flex-col items-center justify-center text-center select-none px-12">
-          <h1 className="font-display font-extrabold text-[18px] sm:text-[20px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
-            INTERPOL
-          </h1>
-          <span className="text-[9px] sm:text-[10px] font-bold tracking-[0.36em] text-purple-200 uppercase mt-0.5 pl-[0.36em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
-            DISPATCH
-          </span>
-          <p className="text-[10px] text-purple-300/80 font-semibold mt-1 tabular-nums drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]">
-            In Prep: <span className="text-white">{visibleQueue.length}</span> • Ready:{' '}
-            <span className="text-emerald-300">{completedBarCount}</span>
-            {manualOverrideCount > 0 && (
-              <>
-                {' '}
-                • Manual: <span className="text-amber-300">{manualOverrideCount}</span>
-              </>
-            )}
-          </p>
-        </div>
-
-        {/* Floating Top-Right Clean Hamburger Utility Menu */}
-        <div ref={headerMenuRef} className="absolute top-4 right-4 z-40">
-          <button
-            type="button"
-            aria-label="Open bar kiosk menu"
-            aria-expanded={headerMenuOpen}
-            aria-haspopup="menu"
-            onClick={() => setHeaderMenuOpen((prev) => !prev)}
-            className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
-              headerMenuOpen
-                ? 'bg-purple-600/30 border-purple-400/50 text-white'
-                : 'bg-white/5 hover:bg-white/10 border-purple-500/20 text-purple-200 hover:text-white'
-            }`}
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              {headerMenuOpen ? (
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              ) : (
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
-              )}
-            </svg>
-            {/* Subtle Live Sync Status Dot */}
-            <span
-              aria-hidden="true"
-              className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-plum ${
-                supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
-                  ? 'bg-emerald-400'
-                  : supabaseSyncStatus === 'table_missing'
-                    ? 'bg-rose-400 animate-pulse'
-                    : 'bg-amber-400 animate-pulse'
-              }`}
-            />
-          </button>
-
-          {/* Midnight-Purple Bar Utility Dropdown Menu */}
-          {headerMenuOpen && (
-            <div
-              role="menu"
-              aria-label="Bar kiosk utilities"
-              className="absolute right-0 top-[calc(100%+8px)] z-50 w-[280px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
-            >
-              {/* Connection Status & Shift Counts */}
-              <div className="px-4 py-3 bg-midnight/45 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`w-2 h-2 shrink-0 rounded-full ${
-                        supabaseSyncStatus === 'live_supabase' ||
-                        supabaseSyncStatus === 'local_demo'
-                          ? 'bg-emerald-400 animate-pulse'
-                          : supabaseSyncStatus === 'table_missing'
-                            ? 'bg-rose-400 animate-pulse'
-                            : 'bg-amber-400'
-                      }`}
-                    />
-                    <span className="text-xs font-extrabold text-white truncate">
-                      {supabaseSyncStatus === 'live_supabase'
-                        ? 'LIVE • Supabase'
-                        : supabaseSyncStatus === 'table_missing'
-                          ? 'Local Only • Table Missing'
-                          : supabaseSyncStatus === 'local_demo'
-                            ? 'LOCAL BRIDGE • Synced'
-                            : 'Offline'}
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-semibold text-purple-300/75 shrink-0">
-                    {INTERPOL_CEBU_BRAND.city}
-                  </span>
-                </div>
-
-                {supabaseSyncStatus === 'table_missing' && (
-                  <p className="text-[10px] leading-snug text-rose-200/85 bg-rose-500/10 border border-rose-500/25 rounded-lg px-2 py-1.5">
-                    Supabase <span className="font-mono font-semibold">drink_tickets</span> table
-                    returned 404. Run{' '}
-                    <span className="font-mono font-semibold">20261209_realtime_dispatch.sql</span>.
-                  </p>
-                )}
-
-                <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
-                  <div className="rounded-lg bg-plum/85 border border-purple-500/20 py-1.5 px-1">
-                    <span className="block text-[9px] uppercase text-purple-300/70 font-bold">
-                      In Prep
-                    </span>
-                    <span className="block text-xs font-extrabold text-white">
-                      {visibleQueue.length}
-                    </span>
-                  </div>
-                  <div className="rounded-lg bg-plum/85 border border-emerald-500/20 py-1.5 px-1">
-                    <span className="block text-[9px] uppercase text-emerald-300/75 font-bold">
-                      Ready/Poured
-                    </span>
-                    <span className="block text-xs font-extrabold text-emerald-300">
-                      {completedBarCount}
-                    </span>
-                  </div>
-                  <div className="rounded-lg bg-plum/85 border border-amber-500/20 py-1.5 px-1">
-                    <span className="block text-[9px] uppercase text-amber-300/75 font-bold">
-                      Manual
-                    </span>
-                    <span className="block text-xs font-extrabold text-amber-300">
-                      {manualOverrideCount}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Recently Cleared (N) */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setHeaderMenuOpen(false);
-                  setClearedDrawerOpen(true);
-                }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-              >
-                <div>
-                  <span className="block text-xs font-bold text-white">Recently Cleared</span>
-                  <span className="block text-[10px] text-purple-300/75">
-                    Inspect history or recall orders
-                  </span>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-purple-500/35 border border-purple-400/40 text-[10px] font-extrabold text-white tabular-nums">
-                  {allClearedTickets.length}
-                </span>
-              </button>
-
-              {/* Chime Audio Toggle (Chime: ON / OFF) */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  handleToggleSound();
-                }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-              >
-                <div>
-                  <span className="block text-xs font-bold text-white">
-                    Chime: {soundEnabled ? 'ON' : 'OFF'}
-                  </span>
-                  <span className="block text-[10px] text-purple-300/75">
-                    Unlock &amp; toggle bar alert chime
-                  </span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
-                    soundEnabled
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : 'bg-white/5 border-purple-500/25 text-purple-300/70'
-                  }`}
-                >
-                  {soundEnabled ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              {/* Test Strobe & Chime */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setHeaderMenuOpen(false);
-                  if (unacknowledgedTickets.length > 0) {
-                    handleAcknowledgeBatch();
-                  } else {
-                    void handleSimulateIncoming();
-                  }
-                }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-cyan-500/10 transition-colors"
-              >
-                <div>
-                  <span className="block text-xs font-bold text-cyan-200">
-                    {unacknowledgedTickets.length > 0
-                      ? 'Stop Test Strobe & Alert'
-                      : 'Test Strobe & Chime'}
-                  </span>
-                  <span className="block text-[10px] text-purple-300/75">
-                    {unacknowledgedTickets.length > 0
-                      ? 'Silence active strobe & acknowledge batch'
-                      : 'Trigger peripheral flash & On It modal'}
-                  </span>
-                </div>
-              </button>
-
-              {/* Demo Manual Override */}
-              {demoMode && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!visibleQueue.some((t) => t.status === 'sent')}
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    void handleSimulateManualOverride();
-                  }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 disabled:opacity-40 transition-colors"
-                >
-                  <div>
-                    <span className="block text-xs font-bold text-amber-200">
-                      Test Manual Override
-                    </span>
-                    <span className="block text-[10px] text-purple-300/75">
-                      Flash DO NOT POUR deduplication alert
-                    </span>
-                  </div>
-                </button>
-              )}
-
-              {/* Reset Demo */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setHeaderMenuOpen(false);
-                  void handleResetDemo();
-                }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 transition-colors"
-              >
-                <div>
-                  <span className="block text-xs font-bold text-rose-200">Reset Demo</span>
-                  <span className="block text-[10px] text-purple-300/70">
-                    Clear active queue &amp; test tickets
-                  </span>
-                </div>
-              </button>
+      {/* =================================================================== */}
+      {/* BORDERLESS INTERPOL BAR HEADER (iPadOS SAFE-AREA AWARE)             */}
+      {/* =================================================================== */}
+      <header className="relative z-30 shrink-0 bg-transparent overflow-visible px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+        <div className="relative flex items-center justify-between min-h-[78px]">
+          {/* Left Compact Live Queue + Sync Status Pill */}
+          <div className="relative z-10 flex items-center gap-2.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.045] backdrop-blur-md">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : supabaseSyncStatus === 'table_missing'
+                      ? 'bg-rose-400 animate-pulse'
+                      : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              <span className="text-[11px] font-extrabold tracking-wide text-purple-100 tabular-nums">
+                {activeTickets.length} Active
+                <span className="text-purple-400/60 mx-1.5">•</span>
+                <span className="text-emerald-300">{completedBarCount} Ready</span>
+              </span>
             </div>
-          )}
+          </div>
+
+          {/* Centered Unclipped Interpol Black-Cat Emblem + INTERPOL BAR Lockup */}
+          <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute w-40 h-40 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_44%,transparent_70%)]"
+            />
+            <svg
+              className="relative w-[82px] h-[82px] overflow-visible text-purple-400 opacity-[0.28] drop-shadow-[0_0_16px_rgba(168,85,247,0.48)]"
+              viewBox={NIX_CAT_EMBLEM.viewBox}
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d={NIX_CAT_EMBLEM.silhouettePath}
+                fill="currentColor"
+                stroke={NIX_CAT_EMBLEM.strokeColor}
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+              <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+              <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <h1 className="font-display font-extrabold text-[19px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(9,5,18,0.95)]">
+                INTERPOL
+              </h1>
+              <span className="text-[10px] font-bold tracking-[0.38em] text-purple-200/90 uppercase mt-1 pl-[0.38em] drop-shadow-[0_1px_6px_rgba(9,5,18,0.95)]">
+                BAR
+              </span>
+            </div>
+          </div>
+
+          {/* Right Utility Controls: Quick Chime Toggle + Hamburger Menu */}
+          <div className="relative z-20 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={soundEnabled ? 'Mute bar chime' : 'Enable bar chime'}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
+                soundEnabled
+                  ? 'bg-white/[0.05] text-purple-100 hover:bg-white/[0.09]'
+                  : 'bg-white/[0.03] text-purple-400/60 hover:bg-white/[0.07]'
+              }`}
+            >
+              {soundEnabled ? (
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
+                  />
+                </svg>
+              ) : (
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"
+                  />
+                </svg>
+              )}
+            </button>
+
+            <div ref={headerMenuRef} className="relative">
+              <button
+                type="button"
+                aria-label="Open bar terminal menu"
+                aria-expanded={headerMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setHeaderMenuOpen((prev) => !prev)}
+                className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
+                  headerMenuOpen
+                    ? 'bg-purple-500/30 text-white'
+                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-purple-100'
+                }`}
+              >
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  {headerMenuOpen ? (
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  ) : (
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
+                  )}
+                </svg>
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
+                    supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
+                      ? 'bg-emerald-400'
+                      : supabaseSyncStatus === 'table_missing'
+                        ? 'bg-rose-400 animate-pulse'
+                        : 'bg-amber-400 animate-pulse'
+                  }`}
+                />
+              </button>
+
+              {headerMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Bar terminal utilities"
+                  className="absolute right-0 top-[calc(100%+8px)] z-50 w-[280px] rounded-2xl bg-[#150b29]/95 backdrop-blur-xl border border-purple-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.9),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
+                >
+                  <div className="px-4 py-3 bg-black/25 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-2 h-2 shrink-0 rounded-full ${
+                            supabaseSyncStatus === 'live_supabase' ||
+                            supabaseSyncStatus === 'local_demo'
+                              ? 'bg-emerald-400 animate-pulse'
+                              : supabaseSyncStatus === 'table_missing'
+                                ? 'bg-rose-400 animate-pulse'
+                                : 'bg-amber-400'
+                          }`}
+                        />
+                        <span className="text-xs font-extrabold text-white truncate">
+                          {supabaseSyncStatus === 'live_supabase'
+                            ? 'LIVE • Supabase'
+                            : supabaseSyncStatus === 'table_missing'
+                              ? 'Local Only • Table Missing'
+                              : supabaseSyncStatus === 'local_demo'
+                                ? 'LOCAL BRIDGE • Synced'
+                                : 'Offline'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-purple-300/75">
+                        {wakeLockActive ? 'Screen Awake' : INTERPOL_CEBU_BRAND.city}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setClearedDrawerOpen(true);
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-white">Full History &amp; Recall</span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        View all bumped &amp; delivered tickets
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-purple-500/30 text-[10px] font-extrabold text-white tabular-nums">
+                      {allClearedTickets.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      void handleSimulateIncoming();
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-amber-200">
+                        Simulate VIP Drink Order
+                      </span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        Send test ticket into active rail
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-extrabold text-amber-300">+ Order</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      void handleResetDemo();
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-rose-200">Reset Demo</span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        Clear active &amp; bumped bar queue
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </header>
 
-      {/* Main Active Dispatch Grid (Dedicated exclusively to acknowledged In-Prep tickets) */}
-      <section
-        aria-label="Active bar dispatch queue"
-        className="relative z-10 flex-1 min-h-0 overflow-y-auto thin-scroll p-5"
-      >
-        {visibleQueue.length === 0 ? (
-          <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center px-6 py-10">
-            {/* Borderless Ambient Glow + Custom Tilted Bottle & Empty Rocks Glass SVG */}
-            <div className="relative flex items-center justify-center mb-4">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute w-44 h-28 rounded-full blur-2xl opacity-45"
-                style={{
-                  background:
-                    'radial-gradient(circle, rgba(168, 85, 247, 0.55) 0%, rgba(192, 132, 252, 0.16) 55%, transparent 100%)',
-                }}
-              />
-              <svg
-                className="relative w-[130px] h-[90px] drop-shadow-[0_0_16px_rgba(168,85,247,0.35)]"
-                viewBox="0 0 140 96"
-                fill="none"
-                aria-hidden="true"
-              >
-                {/* Subtle resting bar surface line */}
-                <line
-                  x1="14"
-                  y1="83"
-                  x2="128"
-                  y2="83"
-                  stroke="#A855F7"
-                  strokeOpacity="0.28"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-
-                {/* Tilted Luxury Spirit Bottle resting on its side */}
-                <g
-                  transform="translate(50 56) rotate(68)"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  {/* Bottle Silhouette */}
-                  <path
-                    d="M -4 -39 H 4 V -23 C 4 -17 13.5 -14 13.5 -6 V 27 C 13.5 30 11 32 8 32 H -8 C -11 32 -13.5 30 -13.5 27 V -6 C -13.5 -14 -4 -17 -4 -23 Z"
-                    stroke="#C084FC"
-                    strokeWidth="1.75"
-                    fill="#A855F7"
-                    fillOpacity="0.07"
-                  />
-                  {/* Neck Lip & Collar */}
-                  <line x1="-5.2" y1="-39" x2="5.2" y2="-39" stroke="#C084FC" strokeWidth="1.75" />
-                  <line
-                    x1="-4"
-                    y1="-33.5"
-                    x2="4"
-                    y2="-33.5"
-                    stroke="#A855F7"
-                    strokeWidth="1.5"
-                    strokeOpacity="0.75"
-                  />
-                  {/* Minimalist Label Frame */}
-                  <rect
-                    x="-9"
-                    y="-1"
-                    width="18"
-                    height="18"
-                    rx="2.5"
-                    stroke="#A855F7"
-                    strokeWidth="1.5"
-                    strokeOpacity="0.8"
-                  />
-                  <line
-                    x1="-5"
-                    y1="6"
-                    x2="5"
-                    y2="6"
-                    stroke="#C084FC"
-                    strokeWidth="1.4"
-                    strokeOpacity="0.65"
-                  />
-                  <line
-                    x1="-3.5"
-                    y1="10.5"
-                    x2="3.5"
-                    y2="10.5"
-                    stroke="#A855F7"
-                    strokeWidth="1.4"
-                    strokeOpacity="0.5"
-                  />
-                  {/* Glass Specular Highlight */}
-                  <path
-                    d="M -9.2 -8 C -9.2 -12 -6 -15 -4.2 -18"
-                    stroke="#E9D5FF"
-                    strokeWidth="1.4"
-                    strokeOpacity="0.5"
-                  />
-                </g>
-
-                {/* Empty Rocks / Lowball Glass */}
-                <g strokeLinecap="round" strokeLinejoin="round">
-                  {/* Rim Ellipse */}
-                  <ellipse
-                    cx="111"
-                    cy="50"
-                    rx="13.5"
-                    ry="3"
-                    stroke="#C084FC"
-                    strokeWidth="1.75"
-                  />
-                  {/* Tapered Crystal Walls & Base */}
-                  <path
-                    d="M 97.5 50 L 99.8 78.5 C 100.1 80.7 104.8 82.2 111 82.2 C 117.2 82.2 121.9 80.7 122.2 78.5 L 124.5 50"
-                    stroke="#C084FC"
-                    strokeWidth="1.75"
-                    fill="#A855F7"
-                    fillOpacity="0.06"
-                  />
-                  {/* Thick Heavy Crystal Base Line */}
-                  <path
-                    d="M 99.6 74 C 103 76 119 76 122.4 74"
-                    stroke="#A855F7"
-                    strokeWidth="1.5"
-                    strokeOpacity="0.7"
-                  />
-                  {/* Subtle Vertical Glass Glint */}
-                  <line
-                    x1="103"
-                    y1="57"
-                    x2="104"
-                    y2="69"
-                    stroke="#E9D5FF"
-                    strokeWidth="1.4"
-                    strokeOpacity="0.45"
-                  />
-                </g>
-
-                {/* Delicate Ambient Glints */}
-                <path
-                  d="M 90 22 V 28 M 87 25 H 93"
-                  stroke="#C084FC"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeOpacity="0.65"
-                />
-                <circle cx="101" cy="34" r="1.3" fill="#A855F7" fillOpacity="0.6" />
-              </svg>
-            </div>
-
-            <h2 className="font-display font-extrabold text-2xl text-white tracking-tight">
-              No Orders Yet
-            </h2>
-            <p className="text-xs sm:text-sm text-purple-200/70 mt-1.5 max-w-md">
-              Waiting for VIP floor tickets • Open <strong className="text-white">☰</strong> and tap{' '}
-              <strong className="text-purple-100">Test Strobe &amp; Chime</strong> to preview
-            </p>
+      {/* =================================================================== */}
+      {/* LANDSCAPE iPadOS THUMB-ZONE SPLIT STAGE (12-COL ZERO-SCROLL GRID)   */}
+      {/* =================================================================== */}
+      <section className="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-5 px-5 pt-1 pb-2 overflow-hidden">
+        {/* LEFT STAGE (7-8 COLS): LIVE POUR BATCH PILL + 2-COL ACTIVE TICKET RAIL */}
+        <div className="col-span-12 md:col-span-7 lg:col-span-8 flex flex-col min-h-0 overflow-hidden">
+          {/* Compact Borderless Live Pour Batch Summary Pill */}
+          <div className="shrink-0 mb-3.5 rounded-2xl bg-white/[0.04] backdrop-blur-md px-4 py-2.5 flex items-center gap-3 overflow-x-auto no-scrollbar">
+            <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90">
+              Batch Pour
+            </span>
+            <span className="h-3.5 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
+            {batchPourSummary.length === 0 ? (
+              <span className="text-xs font-medium text-purple-200/60 whitespace-nowrap">
+                All orders cleared • Service well ready
+              </span>
+            ) : (
+              <div className="flex items-center gap-2.5 text-xs font-semibold text-white whitespace-nowrap tabular-nums">
+                {batchPourSummary.map((entry, idx) => (
+                  <span key={entry.label} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && (
+                      <span className="text-purple-400/45 mr-1" aria-hidden="true">
+                        •
+                      </span>
+                    )}
+                    <span className="text-amber-300 font-extrabold">{entry.qty}×</span>
+                    <span className="text-purple-50">{entry.label}</span>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {visibleQueue.map((ticket) => {
-              const elapsedSec = Math.max(
-                0,
-                Math.floor((nowMs - new Date(ticket.created_at).getTime()) / 1000)
-              );
-              const isManualAlert = isManualOverrideStatus(ticket.status);
-              const ackTime = formatAckTime(
-                acknowledgedAtMap[ticket.idempotency_key] || ticket.created_at
-              );
-              const remainingAlertMs = Math.max(
-                0,
-                (manualFlashUntil[ticket.idempotency_key] ?? 0) - nowMs
-              );
-              const remainingAlertSec = Math.ceil(remainingAlertMs / 1000);
-              const alertProgressPct = Math.min(100, (remainingAlertMs / 5000) * 100);
 
-              const isUrgent = !isManualAlert && elapsedSec >= 300;
-              const isWarning = !isManualAlert && elapsedSec >= 180 && elapsedSec < 300;
-              const totalPhp = ticket.items.reduce(
-                (sum, i) => sum + i.qty * i.unit_price_php,
-                0
-              );
+          {/* 2-Column iPad Active Ticket Grid */}
+          {activeTickets.length === 0 ? (
+            <div className="flex-1 min-h-0 rounded-3xl bg-white/[0.025] flex flex-col items-center justify-center text-center px-6">
+              <div className="w-12 h-12 rounded-2xl bg-purple-500/15 flex items-center justify-center mb-3">
+                <svg
+                  className="w-6 h-6 text-purple-300/80"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
+              <p className="font-display font-bold text-base text-purple-100">
+                No Active Tickets in Well
+              </p>
+              <p className="text-xs text-purple-300/65 mt-1 max-w-xs">
+                Incoming VIP bottle &amp; mixer orders from Staff POS will appear here instantly.
+              </p>
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-1 pb-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
+                {activeTickets.map((ticket) => {
+                  const isFocused = focusedTicket?.idempotency_key === ticket.idempotency_key;
+                  const isNewlyArrived = Boolean(newlyArrivedKeys[ticket.idempotency_key]);
+                  const elapsedSec = Math.max(
+                    0,
+                    Math.floor((nowMs - new Date(ticket.created_at).getTime()) / 1000)
+                  );
+                  const elapsedStyle =
+                    elapsedSec >= 240
+                      ? 'bg-rose-500/20 border-rose-400/45 text-rose-200 animate-pulse'
+                      : elapsedSec >= 120
+                        ? 'bg-amber-500/18 border-amber-400/40 text-amber-200'
+                        : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200';
+                  const boothInfo = resolveBoothDisplay(ticket.table_id);
+                  const serverName = formatServerShortName(ticket.staff_name);
 
-              return (
-                <article
-                  key={ticket.idempotency_key}
-                  onClick={() => setSelectedTicketKey(ticket.idempotency_key)}
-                  className={`relative overflow-hidden rounded-3xl p-5 flex flex-col cursor-pointer transition-all hover:brightness-105 active:scale-[0.995] ${
-                    isManualAlert
-                      ? 'bg-zinc-900/90 manual-override-flash'
-                      : isUrgent
-                        ? 'bg-plum/95 shadow-[0_0_32px_rgba(244,63,94,0.24),inset_0_0_24px_rgba(244,63,94,0.14)]'
-                        : isWarning
-                          ? 'bg-plum/95 shadow-[0_0_26px_rgba(245,158,11,0.2),inset_0_0_20px_rgba(245,158,11,0.1)]'
-                          : 'bg-plum/95 border border-purple-500/20 shadow-[0_12px_32px_rgba(139,92,246,0.16)]'
+                  return (
+                    <button
+                      key={ticket.idempotency_key}
+                      type="button"
+                      onClick={() => handleTicketCardTap(ticket)}
+                      className={`group relative text-left rounded-3xl p-4 transition-all duration-200 active:scale-[0.985] focus:outline-none ${
+                        isFocused
+                          ? 'bg-white/[0.085] ring-2 ring-amber-400/80 shadow-[0_0_28px_rgba(245,158,11,0.20),0_0_24px_rgba(168,85,247,0.28)]'
+                          : 'bg-white/[0.04] hover:bg-white/[0.065] ring-1 ring-white/[0.08]'
+                      } ${isNewlyArrived ? 'incoming-card-glow' : ''}`}
+                    >
+                      {/* Top Row: Booth ID + Zone & Color-Coded MM:SS Elapsed Badge */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-display font-extrabold text-xl tracking-tight text-white leading-none">
+                              {boothInfo.code}
+                            </span>
+                            <span className="text-xs font-semibold text-purple-200/70 truncate">
+                              • {boothInfo.zoneLabel}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-200/85">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isFocused ? 'bg-amber-300' : 'bg-purple-400'
+                                }`}
+                              />
+                              {serverName}
+                            </span>
+                            {isNewlyArrived && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-[9px] font-extrabold uppercase tracking-wider text-amber-200">
+                                NEW
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <span
+                          className={`shrink-0 px-2.5 py-1 rounded-full border text-xs font-extrabold tabular-nums ${elapsedStyle}`}
+                        >
+                          {formatElapsed(elapsedSec)}
+                        </span>
+                      </div>
+
+                      {/* High-Contrast Itemized Drinks List */}
+                      <ul className="mt-3.5 space-y-2">
+                        {ticket.items.map((item, itemIdx) => (
+                          <li
+                            key={`${ticket.idempotency_key}-${item.sku_id}-${itemIdx}`}
+                            className="flex items-baseline gap-2.5 text-lg font-semibold leading-snug text-white"
+                          >
+                            <span className="shrink-0 font-display font-extrabold text-amber-300 tabular-nums">
+                              {item.qty}×
+                            </span>
+                            <span className="truncate">{shortenDrinkName(item.name)}</span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {/* Notes + Subtle Focus / Double-Tap Footer */}
+                      <div className="mt-3.5 pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                        {ticket.notes ? (
+                          <span className="text-[11px] font-semibold text-amber-200/90 truncate">
+                            ★ {ticket.notes}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-purple-300/50">
+                            {isFocused ? 'Loaded in Bump Orb' : 'Tap to focus'}
+                          </span>
+                        )}
+                        <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-purple-300/60">
+                          2× Tap to Bump
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT DOCK (4-5 COLS): DOMINANT-THUMB HERO BUMP ORB */}
+        <div className="col-span-12 md:col-span-5 lg:col-span-4 flex flex-col items-center justify-center relative min-h-0">
+          <div className="relative flex items-center justify-center">
+            {/* Ambient / Status Halo Rings Behind the w-64 Hero Bump Orb */}
+            {isShowingBumpFlash ? (
+              <>
+                <span
+                  key={`bump-sonar-1-${bumpFlash.key}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-64 h-64 rounded-full border-2 border-emerald-400/80 shadow-[0_0_46px_rgba(52,211,153,0.48)] emerald-sonar-ring"
+                />
+                <span
+                  key={`bump-sonar-2-${bumpFlash.key}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-64 h-64 rounded-full border border-emerald-300/65 emerald-sonar-ring"
+                  style={{ animationDelay: '0.45s' }}
+                />
+              </>
+            ) : focusedTicket ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[274px] h-[274px] rounded-full border border-amber-300/45 shadow-[0_0_54px_rgba(251,191,36,0.34)] amber-halo-breathe"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[296px] h-[296px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.18)_0%,rgba(168,85,247,0.08)_55%,transparent_74%)] blur-md amber-halo-breathe"
+                />
+              </>
+            ) : (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[272px] h-[272px] rounded-full border border-purple-400/20 shadow-[0_0_42px_rgba(168,85,247,0.16)]"
+              />
+            )}
+
+            {/* Signature Circular Hero Bump Orb (w-64 h-64) */}
+            <button
+              type="button"
+              disabled={!focusedTicket && !isShowingBumpFlash}
+              onClick={() => {
+                if (isShowingBumpFlash) {
+                  setBumpFlash(null);
+                  return;
+                }
+                if (focusedTicket) {
+                  void handleBumpTicket(focusedTicket);
+                }
+              }}
+              aria-label={
+                isShowingBumpFlash
+                  ? `Ready for ${bumpFlash.serverName}`
+                  : focusedTicket
+                    ? `Bump Booth ${focusedTicket.table_id} for ${focusedServerShort}`
+                    : 'Bar caught up, no active tickets'
+              }
+              className={`relative z-10 w-64 h-64 rounded-full overflow-hidden flex flex-col items-center justify-center px-6 text-center transition-all duration-300 active:scale-95 ${
+                isShowingBumpFlash
+                  ? 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)] cursor-pointer'
+                  : focusedTicket
+                    ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110 cursor-pointer'
+                    : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.26),rgba(17,10,34,0.94))] border border-purple-400/25 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_42px_rgba(168,85,247,0.16)] cursor-default'
+              }`}
+            >
+              {/* Champagne-Amber Rising Concave Liquid & Sparkling Bubbles Layer (z-0) */}
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-0 bg-transparent transition-opacity duration-500 ${
+                  isLiquidActive ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
+                <span
+                  className={`absolute inset-0 bg-transparent ${
+                    isLiquidActive ? 'liquid-pour-loop' : 'translate-y-full'
                   }`}
                 >
-                  <TicketBottleBackdrop items={ticket.items} />
-
-                  <div className="relative z-10 flex flex-1 flex-col justify-between gap-4">
-                  {/* Manual Override Flash Banner (Auto-Dismisses after 5s) */}
-                  {isManualAlert && (
-                    <div
-                      role="alert"
-                      className="rounded-2xl bg-amber-500/20 px-3.5 py-2.5 space-y-1.5 shadow-[inset_0_0_18px_rgba(245,158,11,0.25)]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-extrabold text-xs tracking-wider uppercase text-amber-200">
-                          RUN MANUALLY BY SERVER — DO NOT POUR
-                        </span>
-                        <span className="font-mono text-xs font-bold text-amber-100 tabular-nums">
-                          {remainingAlertSec}s
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-black/50 overflow-hidden">
-                        <div
-                          className="h-full bg-amber-400 transition-all duration-300"
-                          style={{ width: `${alertProgressPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Ticket Header: VIP Table Number + In Prep Acknowledged Badge + Elapsed Timer */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`min-w-[68px] h-16 px-3 rounded-2xl flex flex-col items-center justify-center ${
-                          isManualAlert
-                            ? 'bg-zinc-800 text-amber-200'
-                            : 'bg-gradient-to-br from-violet-600/40 to-purple-800/45 text-white'
-                        }`}
-                      >
-                        <span className="text-[9px] uppercase tracking-widest opacity-80 font-bold">
-                          VIP
-                        </span>
-                        <span className="font-display font-extrabold text-2xl leading-none">
-                          {ticket.table_id}
-                        </span>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center flex-wrap gap-1.5">
-                          <span className="text-[11px] uppercase tracking-wider text-purple-300/75 font-bold">
-                            Server
-                          </span>
-                          {!isManualAlert && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/15 text-[10px] font-bold text-cyan-200 tabular-nums">
-                              In Prep {ackTime ? `• ${ackTime}` : ''}
-                            </span>
-                          )}
-                        </div>
-                        <h2 className="font-display font-extrabold text-base text-white mt-0.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-                          {ticket.staff_name || 'VIP Runner'}
-                        </h2>
-                        <span className="text-xs font-semibold text-purple-200 tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-                          {formatPhpCurrency(totalPhp)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Elapsed Timer Badge */}
-                    <div
-                      className={`px-3 py-1.5 rounded-xl font-mono font-extrabold text-sm tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
-                        isManualAlert
-                          ? 'bg-zinc-800 text-zinc-300 line-through'
-                          : isUrgent
-                            ? 'bg-rose-500/25 text-rose-200 animate-pulse'
-                            : isWarning
-                              ? 'bg-amber-500/20 text-amber-200'
-                              : 'bg-midnight/90 text-purple-100'
-                      }`}
-                    >
-                      {formatElapsed(elapsedSec)}
-                    </div>
-                  </div>
-
-                  {/* Large Legible Itemized Bottles & Mixers */}
-                  <ul
-                    className={`space-y-2.5 border-y border-purple-500/15 py-3.5 ${
-                      isManualAlert ? 'opacity-55 line-through' : ''
-                    }`}
+                  {/* Secondary Counter-Sloshing Champagne Back-Wave */}
+                  <svg
+                    className="liquid-slosh-secondary absolute left-0 -top-[22px] w-[200%] h-[240px] max-w-none bg-transparent"
+                    viewBox="0 0 400 200"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
                   >
-                    {ticket.items.map((item) => (
-                      <li
-                        key={item.sku_id}
-                        className="flex items-center justify-between gap-3 text-base"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="shrink-0 min-w-[36px] h-9 px-2 rounded-xl bg-purple-500/25 text-white font-display font-extrabold text-base flex items-center justify-center tabular-nums">
-                            {item.qty}×
-                          </span>
-                          <span className="font-bold text-white leading-snug drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-                            {item.name}
-                          </span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                    <defs>
+                      <linearGradient id="bar-champagne-back" x1="0%" y1="100%" x2="0%" y2="0%">
+                        <stop offset="0%" stopColor="rgba(245, 158, 11, 0.38)" />
+                        <stop offset="58%" stopColor="rgba(251, 191, 36, 0.25)" />
+                        <stop offset="100%" stopColor="rgba(252, 211, 77, 0.16)" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M0,26 Q100,40 200,26 Q300,40 400,26 L400,200 L0,200 Z"
+                      fill="url(#bar-champagne-back)"
+                    />
+                  </svg>
 
-                  {ticket.notes && (
-                    <div className="rounded-xl bg-midnight/90 px-3.5 py-2 text-xs font-semibold text-purple-200">
-                      Prep Note: <span className="text-white">{ticket.notes}</span>
-                    </div>
-                  )}
+                  {/* Primary Concave Meniscus Wave + Strictly Clipped Rising Bubbles */}
+                  <svg
+                    className="liquid-slosh-primary absolute left-0 -top-[20px] w-[200%] h-[240px] max-w-none bg-transparent"
+                    viewBox="0 0 400 200"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <linearGradient id="bar-champagne-front" x1="0%" y1="100%" x2="0%" y2="0%">
+                        <stop offset="0%" stopColor="rgba(245, 158, 11, 0.54)" />
+                        <stop offset="52%" stopColor="rgba(251, 191, 36, 0.36)" />
+                        <stop offset="100%" stopColor="rgba(252, 211, 77, 0.22)" />
+                      </linearGradient>
+                      <clipPath id="bar-champagne-meniscus-clip">
+                        <path d="M0,22 Q100,38 200,22 Q300,38 400,22 L400,200 L0,200 Z" />
+                      </clipPath>
+                    </defs>
 
-                  {/* Primary Action CTA: Mark Ready / Poured */}
-                  {isManualAlert ? (
-                    <div className="w-full min-h-[56px] rounded-2xl bg-zinc-800/90 text-amber-200 font-display font-extrabold text-sm flex items-center justify-center text-center px-4">
-                      DO NOT POUR — CLEARING IN {remainingAlertSec}s
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleMarkReady(ticket.idempotency_key);
-                      }}
-                      className="w-full min-h-[56px] rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition-all"
-                    >
-                      Mark Ready / Poured
-                    </button>
-                  )}
-                  </div>
-                </article>
-              );
-            })}
+                    <path
+                      d="M0,22 Q100,38 200,22 Q300,38 400,22 L400,200 L0,200 Z"
+                      fill="url(#bar-champagne-front)"
+                    />
+
+                    <path
+                      d="M0,22 Q100,38 200,22 Q300,38 400,22"
+                      fill="none"
+                      stroke="rgba(254, 243, 199, 0.45)"
+                      strokeWidth="1.6"
+                    />
+
+                    {isLiquidActive && (
+                      <g clipPath="url(#bar-champagne-meniscus-clip)">
+                        {MENISCUS_FIZZ_CLUSTERS.map((fizz, idx) => (
+                          <circle
+                            key={`bar-fizz-${idx}`}
+                            cx={fizz.x}
+                            cy={fizz.y}
+                            r={fizz.r}
+                            fill="rgba(254, 243, 199, 0.75)"
+                            className="champagne-fizz"
+                            style={{
+                              transformBox: 'fill-box',
+                              transformOrigin: 'center',
+                              animationDuration: `${fizz.durationSec}s`,
+                              animationDelay: `${fizz.delaySec}s`,
+                            }}
+                          />
+                        ))}
+
+                        {CHAMPAGNE_BUBBLES.map((b, idx) => (
+                          <circle
+                            key={`bar-bubble-${idx}`}
+                            cx={b.x}
+                            cy={b.startY}
+                            r={b.r}
+                            fill="rgba(253, 230, 138, 0.7)"
+                            className="champagne-bubble"
+                            style={
+                              {
+                                transformBox: 'fill-box',
+                                transformOrigin: 'center',
+                                animationDuration: `${b.durationSec}s`,
+                                animationDelay: `${b.delaySec}s`,
+                                '--bubble-drift': `${b.driftPx}px`,
+                              } as React.CSSProperties
+                            }
+                          />
+                        ))}
+                      </g>
+                    )}
+                  </svg>
+                </span>
+              </span>
+
+              {/* Crisp White Foreground Content (z-10) */}
+              {isShowingBumpFlash ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <svg
+                    className="w-10 h-10 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.6"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span className="font-display font-extrabold text-xl tracking-wide text-white uppercase drop-shadow-sm">
+                    READY FOR {bumpFlash.serverName.toUpperCase()} ✓
+                  </span>
+                  <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
+                    BOOTH {bumpFlash.tableId} • DISPATCHED
+                  </span>
+                </div>
+              ) : focusedTicket ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-200/95 drop-shadow-sm">
+                    FOR {focusedServerShort.toUpperCase()}
+                  </span>
+                  <span className="font-display font-extrabold text-[28px] leading-none tracking-tight text-white drop-shadow-sm mt-0.5">
+                    BUMP • {focusedTicket.table_id}
+                  </span>
+                  <span className="max-w-[200px] text-xs font-extrabold uppercase tracking-[0.12em] text-white/95 truncate drop-shadow-sm mt-1">
+                    {formatCompactTicketSummary(focusedTicket)}
+                  </span>
+                  <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-purple-100/90 tabular-nums drop-shadow-sm">
+                    {formatElapsed(focusedElapsedSec)} ELAPSED
+                  </span>
+                </div>
+              ) : (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <svg
+                    className="w-8 h-8 text-purple-200/80"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span className="font-display font-extrabold text-lg tracking-[0.14em] text-white uppercase">
+                    BAR CAUGHT UP
+                  </span>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-purple-200/65">
+                    0 ACTIVE TICKETS
+                  </span>
+                </div>
+              )}
+            </button>
           </div>
-        )}
+
+          {/* Subtle Hint Beneath Orb */}
+          <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/55 text-center">
+            {focusedTicket
+              ? 'Tap orb or press Space to mark ready'
+              : 'Waiting for next VIP table order'}
+          </p>
+        </div>
       </section>
 
-      {/* Batched Incoming Order Alert Modal ("On It" Acknowledgment Flow) */}
-      <IncomingBatchModal
-        tickets={unacknowledgedTickets}
-        demoMode={demoMode}
-        onAcknowledgeAll={handleAcknowledgeBatch}
-        onSimulateAnother={() => void handleSimulateIncoming()}
-      />
+      {/* =================================================================== */}
+      {/* BOTTOM iPad DOCK: RECENTLY BUMPED STRIP WITH ONE-TAP RECALL         */}
+      {/* =================================================================== */}
+      <footer className="relative z-20 shrink-0 px-5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md px-3.5 py-2 flex items-center gap-3 overflow-x-auto no-scrollbar">
+          <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-300/70">
+            Recently Bumped
+          </span>
+          <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
 
-      {/* On-Demand Recently Cleared Slide-Over Drawer */}
+          {recentlyBumpedTickets.length === 0 ? (
+            <span className="text-xs text-purple-300/50 whitespace-nowrap py-1">
+              Bumped tickets will appear here for one-tap recall
+            </span>
+          ) : (
+            <div className="flex items-center gap-2.5">
+              {recentlyBumpedTickets.map((ticket) => {
+                const serverShort = formatServerShortName(ticket.staff_name);
+                const ago = formatRelativeAgo(
+                  ticket.ready_at || ticket.updated_at || ticket.created_at,
+                  nowMs
+                );
+                const isPickedUp = ticket.status === 'picked_up';
+
+                return (
+                  <div
+                    key={ticket.idempotency_key}
+                    className="shrink-0 inline-flex items-center gap-2.5 pl-3 pr-1.5 py-1 rounded-xl bg-white/[0.045] border border-white/[0.08]"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isPickedUp ? 'bg-cyan-400' : 'bg-emerald-400'
+                      }`}
+                    />
+                    <span className="text-xs font-bold text-white whitespace-nowrap tabular-nums">
+                      {ticket.table_id}
+                      <span className="text-purple-300/55 mx-1.5">•</span>
+                      <span className="text-purple-100/90 font-semibold">{serverShort}</span>
+                      <span className="text-purple-300/55 mx-1.5">•</span>
+                      <span className="text-purple-300/75 font-medium">{ago}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleRecallTicket(ticket)}
+                      className="min-h-[34px] px-3.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 border border-amber-400/35 text-xs font-extrabold text-amber-200 transition-all"
+                    >
+                      Recall
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </footer>
+
+      {/* Slide-Over Full History & Recall Drawer (Accessible From Top-Right Menu) */}
       <RecentlyClearedDrawer
         open={clearedDrawerOpen}
         clearedTickets={allClearedTickets}
         onClose={() => setClearedDrawerOpen(false)}
-        onRecallTicket={(ticket) => void handleRecallTicket(ticket)}
-      />
-
-      {/* Expanded Ticket Detail Modal */}
-      <TicketDetailModal
-        ticket={selectedDetailTicket}
-        tableSpentPhp={selectedDetailTableStats.spent}
-        tableMinSpendPhp={selectedDetailTableStats.minSpend}
-        isUnacknowledged={false}
-        nowMs={nowMs}
-        onClose={() => setSelectedTicketKey(null)}
-        onAcknowledge={() => {}}
-        onMarkReady={(key) => void handleMarkReady(key)}
+        onRecallTicket={(ticket) => {
+          void handleRecallTicket(ticket);
+        }}
       />
     </main>
   );

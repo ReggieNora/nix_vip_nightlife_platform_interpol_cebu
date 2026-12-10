@@ -121,7 +121,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, ticket: existing });
     }
 
-    const isReopened = incoming.status === 'sent';
+    const isReopened = incoming.status === 'sent' || incoming.status === 'preparing';
     const merged: DrinkTicket = existing
       ? {
           ...existing,

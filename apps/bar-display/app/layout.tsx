@@ -2,14 +2,22 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Nix Bar Dispatch • Interpol Cebu',
-  description: 'Kiosk bar fulfillment & bottle presentation queue for Interpol Cebu.',
+  title: 'Interpol Bar • Nix Service Well',
+  description: 'iPadOS service-well bar fulfillment terminal for Interpol Cebu.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Interpol Bar',
+  },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#07040F',
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: 'cover',
+  themeColor: '#090512',
 };
 
 export default function RootLayout({
@@ -18,8 +26,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark overscroll-none">
       <head>
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="mobile-web-app-capable" content="yes" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -27,7 +38,9 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-[100dvh] w-full bg-midnight font-sans antialiased">{children}</body>
+      <body className="h-[100dvh] w-full overflow-hidden overscroll-none touch-manipulation select-none bg-[#090512] font-sans antialiased">
+        {children}
+      </body>
     </html>
   );
 }

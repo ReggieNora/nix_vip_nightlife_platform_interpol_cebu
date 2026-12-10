@@ -818,7 +818,7 @@ export async function reopenTicket(
   const nowIso = new Date().toISOString();
   const updatedTicket: DrinkTicket = {
     ...existing,
-    status: 'sent',
+    status: 'preparing',
     ready_at: null,
     picked_up_at: null,
     delivered_at: null,
@@ -835,7 +835,7 @@ export async function reopenTicket(
       const { error } = await supabase
         .from('drink_tickets')
         .update({
-          status: 'sent',
+          status: 'preparing',
           updated_at: nowIso,
         })
         .eq('idempotency_key', idempotencyKey);

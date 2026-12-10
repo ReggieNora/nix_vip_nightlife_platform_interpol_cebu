@@ -14,7 +14,11 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #07040f;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  background-color: #090512;
   color: #f5f3ff;
 }
 
@@ -22,8 +26,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .thin-scroll::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 .thin-scroll::-webkit-scrollbar-track {
@@ -31,117 +45,194 @@ body {
 }
 
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.35);
+  background: rgba(139, 92, 246, 0.32);
   border-radius: 9999px;
 }
 
-/* Soft borderless pulse for manual-override alert cards */
-@keyframes manualOverrideAmbient {
-  0%,
-  100% {
-    box-shadow:
-      0 0 28px rgba(245, 158, 11, 0.24),
-      inset 0 0 36px rgba(245, 158, 11, 0.16);
+/* Hero Bump Orb: concave meniscus SVG slosh, rising champagne pour loop & breathing halo */
+@keyframes liquidPourLoop {
+  0% {
+    transform: translateY(100%);
+    opacity: 0.9;
+  }
+  65% {
+    transform: translateY(38%);
     opacity: 1;
   }
-  50% {
-    box-shadow:
-      0 0 38px rgba(244, 63, 94, 0.28),
-      inset 0 0 46px rgba(244, 63, 94, 0.2);
-    opacity: 0.88;
+  85% {
+    transform: translateY(38%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(38%);
+    opacity: 0;
   }
 }
 
-.manual-override-flash {
-  border: none;
-  outline: none;
-  animation: manualOverrideAmbient 1.2s ease-in-out infinite;
+.liquid-pour-loop {
+  animation: liquidPourLoop 4.5s ease-in-out infinite;
 }
 
-/* Soft borderless pulse for unacknowledged incoming ticket cards */
+@keyframes nixConcaveSloshPrimary {
+  0% {
+    transform: translate3d(0%, 0, 0) rotate(-1.8deg);
+  }
+  50% {
+    transform: translate3d(-25%, 1px, 0) rotate(1.8deg);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0) rotate(-1.5deg);
+  }
+}
+
+@keyframes nixConcaveSloshSecondary {
+  0% {
+    transform: translate3d(-48%, 1px, 0) rotate(1.6deg);
+  }
+  50% {
+    transform: translate3d(-24%, -1px, 0) rotate(-1.6deg);
+  }
+  100% {
+    transform: translate3d(0%, 1px, 0) rotate(1.4deg);
+  }
+}
+
+@keyframes nixAmberHaloBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.liquid-slosh-primary {
+  transform-origin: 50% 25%;
+  animation: nixConcaveSloshPrimary 3.2s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.liquid-slosh-secondary {
+  transform-origin: 50% 25%;
+  animation: nixConcaveSloshSecondary 4.1s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.amber-halo-breathe {
+  transform-origin: center;
+  animation: nixAmberHaloBreathe 2.4s ease-in-out infinite;
+}
+
+/* Rising effervescent champagne bubbles clipped strictly below concave meniscus */
+@keyframes bubbleRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.65);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  55% {
+    transform: translate3d(var(--bubble-drift, 3px), -64px, 0) scale(1);
+    opacity: 0.92;
+  }
+  88% {
+    transform: translate3d(calc(var(--bubble-drift, 3px) * -0.55), -116px, 0) scale(1.08);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(0, -138px, 0) scale(0.35);
+    opacity: 0;
+  }
+}
+
+@keyframes champagneFizzPop {
+  0%,
+  100% {
+    transform: scale(0.55);
+    opacity: 0.22;
+  }
+  45% {
+    transform: scale(1.25);
+    opacity: 0.92;
+  }
+  75% {
+    transform: scale(0.85);
+    opacity: 0.48;
+  }
+}
+
+.champagne-bubble {
+  animation-name: bubbleRise;
+  animation-timing-function: ease-in;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.champagne-fizz {
+  animation-name: champagneFizzPop;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Emerald outward sonar pulse on ticket bump confirmation */
+@keyframes nixEmeraldSonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.88;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.emerald-sonar-ring {
+  transform-origin: center;
+  animation: nixEmeraldSonar 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* Soft borderless pulse for newly arrived ticket cards */
 @keyframes incomingCardAmbient {
   0%,
   100% {
     box-shadow:
-      0 12px 36px rgba(139, 92, 246, 0.26),
-      inset 0 0 28px rgba(34, 211, 238, 0.16);
+      0 10px 30px rgba(168, 85, 247, 0.22),
+      inset 0 0 24px rgba(251, 191, 36, 0.1);
   }
   50% {
     box-shadow:
-      0 14px 42px rgba(34, 211, 238, 0.26),
-      inset 0 0 38px rgba(168, 85, 247, 0.22);
+      0 14px 38px rgba(251, 191, 36, 0.24),
+      inset 0 0 32px rgba(168, 85, 247, 0.2);
   }
 }
 
 .incoming-card-glow {
-  border: none;
-  outline: none;
   animation: incomingCardAmbient 1.8s ease-in-out infinite;
 }
 
-/* Seamless, borderless continuous peripheral edge vignette & radial wash */
+/* Seamless peripheral ambient flash for newly arriving bar orders */
 @keyframes peripheralAmbientWash {
   0%,
   100% {
     box-shadow:
-      inset 0 0 90px 24px rgba(168, 85, 247, 0.62),
-      inset 0 0 150px 44px rgba(34, 211, 238, 0.32);
-    background: radial-gradient(
-      ellipse at center,
-      rgba(7, 4, 15, 0) 46%,
-      rgba(168, 85, 247, 0.18) 80%,
-      rgba(34, 211, 238, 0.34) 100%
-    );
-    opacity: 0.92;
+      inset 0 0 80px 20px rgba(168, 85, 247, 0.45),
+      inset 0 0 130px 36px rgba(251, 191, 36, 0.22);
+    opacity: 0.85;
   }
   50% {
     box-shadow:
-      inset 0 0 115px 32px rgba(34, 211, 238, 0.64),
-      inset 0 0 170px 52px rgba(168, 85, 247, 0.38);
-    background: radial-gradient(
-      ellipse at center,
-      rgba(7, 4, 15, 0) 42%,
-      rgba(34, 211, 238, 0.16) 78%,
-      rgba(168, 85, 247, 0.38) 100%
-    );
+      inset 0 0 105px 28px rgba(251, 191, 36, 0.42),
+      inset 0 0 150px 44px rgba(168, 85, 247, 0.3);
     opacity: 1;
   }
 }
 
 .peripheral-strobe-overlay {
-  border: none;
-  outline: none;
-  animation: peripheralAmbientWash 1.4s ease-in-out infinite;
-}
-
-/* Native <dialog> detail modal rules (never set display unconditionally) */
-dialog.nix-detail-dialog {
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  width: min(560px, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2.5rem);
-  margin: auto;
-  overflow: visible;
-}
-
-dialog.nix-detail-dialog[open] {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-dialog.nix-detail-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog.nix-detail-dialog::backdrop {
-  background: rgba(4, 2, 10, 0.82);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  overflow: hidden;
-  overscroll-behavior: contain;
+  animation: peripheralAmbientWash 1.5s ease-in-out infinite;
 }
 
 /* Native <dialog> right-aligned slide-over drawer for Recently Cleared */
@@ -171,38 +262,6 @@ dialog.nix-drawer-dialog::backdrop {
   background: rgba(4, 2, 10, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-
-/* Native <dialog> full-viewport wrapper for Batched Incoming Order Alert Modal */
-dialog.nix-batch-dialog {
-  padding: 1rem;
-  border: none;
-  background: transparent;
-  color: inherit;
-  width: 100vw;
-  max-width: 100vw;
-  height: 100dvh;
-  max-height: 100dvh;
-  margin: 0;
-  overflow: hidden;
-}
-
-dialog.nix-batch-dialog[open] {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-dialog.nix-batch-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog.nix-batch-dialog::backdrop {
-  background: rgba(4, 2, 10, 0.72);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
