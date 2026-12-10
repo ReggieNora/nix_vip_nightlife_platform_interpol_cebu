@@ -308,6 +308,22 @@ body {
   animation: arrowGlideLoop 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+/* Cohesive handoff from hero DELIVERED state down into muted Delivered history strip */
+@keyframes deliveredStripSettle {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.delivered-strip-settle {
+  animation: deliveredStripSettle 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bell-ring-tap,
   .bell-ring-ambient,
@@ -319,7 +335,8 @@ body {
   .liquid-wave-slow,
   .amber-halo-breathe,
   .emerald-sonar-ring,
-  .arrow-glide-loop {
+  .arrow-glide-loop,
+  .delivered-strip-settle {
     animation: none;
   }
 }

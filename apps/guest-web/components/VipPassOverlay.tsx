@@ -601,16 +601,16 @@ export function VipPassOverlay({
     if (deliveredFadeTimerRef.current) clearTimeout(deliveredFadeTimerRef.current);
     if (deliveredClearTimerRef.current) clearTimeout(deliveredClearTimerRef.current);
 
-    // Hold floating Delivered toast cleanly for 3s, then glide downward into the bottom Delivered strip
+    // Show DELIVERED inside the hero orb for 2.5s, then smoothly hand off to the muted bottom strip
     deliveredFadeTimerRef.current = setTimeout(() => {
       setDeliveredConfirmation((prev) => (prev ? { ...prev, fading: true } : null));
       deliveredFadeTimerRef.current = null;
-    }, 3000);
+    }, 2150);
 
     deliveredClearTimerRef.current = setTimeout(() => {
       setDeliveredConfirmation(null);
       deliveredClearTimerRef.current = null;
-    }, 3500);
+    }, 2500);
   }, [open, booking, isCheckedIn, activeOrderTracker, unsettledTickets]);
 
   // Aggregate active unpaid items (pre-ordered bottles only before first settlement + unsettled POS tickets)
@@ -1181,25 +1181,33 @@ export function VipPassOverlay({
     <div className="absolute inset-0 z-40 bg-transparent flex flex-col overflow-hidden">
       {/* Zero-Scroll Two-Layer Interactive Stage */}
       <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-transparent">
-        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — UNIFIED HERO ORB + FLOATING DELIVERED TOAST + DELIVERED STRIP */}
+        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — UNIFIED HERO ORB + BOTTOM DELIVERED STRIP */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
           className="absolute inset-0 z-10 flex flex-col items-center justify-between px-5 pt-2 pb-[132px] text-center bg-transparent"
         >
-          {/* Main Centered Hero Orb + Floating Delivered Toast */}
+          {/* Main Centered Hero Orb */}
           {(() => {
             const heroOrder =
               !ackCelebration && !isPagerLocked && activeOrderTracker ? activeOrderTracker : null;
             const isOrderSent = heroOrder?.stageIndex === 0;
             const isOrderPouring = heroOrder?.stageIndex === 1;
             const isOrderOnTheWay = heroOrder?.stageIndex === 2;
+            const isOrderDeliveredHero =
+              !ackCelebration &&
+              !isPagerLocked &&
+              !activeOrderTracker &&
+              Boolean(deliveredConfirmation);
+            const deliveredHeroSummary = deliveredConfirmation
+              ? deliveredConfirmation.summaryLabel.replace(/\s*•\s*\+/, ' +').toUpperCase()
+              : '';
             const serverUpper = boothInfo.assignedServer.name.toUpperCase();
 
             return (
-              <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-6">
+              <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center">
                 {/* Unified Circular Hero Orb (Always Tappable Unless in Manual Page Cooldown / Ack) */}
                 <div className="relative flex items-center justify-center">
-                  {ackCelebration ? (
+                  {ackCelebration || isOrderDeliveredHero ? (
                     <>
                       <span
                         aria-hidden="true"
@@ -1277,16 +1285,20 @@ export function VipPassOverlay({
                         ? `${latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name} is on the way`
                         : isPagerLocked
                           ? `Calling ${boothInfo.assignedServer.name}, ready in ${cooldownRemainingSec} seconds`
-                          : heroOrder
-                            ? `${heroOrder.stageLabel} — tap to call ${boothInfo.assignedServer.name}`
-                            : `Call ${boothInfo.assignedServer.name} for immediate table service`
+                          : isOrderDeliveredHero
+                            ? `Order delivered: ${deliveredHeroSummary} — tap to call ${boothInfo.assignedServer.name}`
+                            : heroOrder
+                              ? `${heroOrder.stageLabel} — tap to call ${boothInfo.assignedServer.name}`
+                              : `Call ${boothInfo.assignedServer.name} for immediate table service`
                     }
                     className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-500 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
                       ackCelebration
                         ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
                         : isPagerLocked
                           ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
-                          : isOrderOnTheWay
+                          : isOrderDeliveredHero
+                            ? 'border-2 border-emerald-400/75 shadow-[0_0_44px_rgba(52,211,153,0.4),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                            : isOrderOnTheWay
                             ? 'border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
                             : isOrderPouring
                               ? 'border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
@@ -1332,8 +1344,14 @@ export function VipPassOverlay({
                     )}
 
                     {/* Integrated Orb Content (Above Liquid & Radial Overlays at z-20) */}
-                    <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
-                      {/* Morphing Icon Slot: Bell / Thumbs-Up / Stage 1-3 Icons */}
+                    <div
+                      className={`relative z-20 flex flex-col items-center justify-center gap-1.5 transition-opacity duration-300 ${
+                        isOrderDeliveredHero && deliveredConfirmation?.fading
+                          ? 'opacity-0'
+                          : 'opacity-100'
+                      }`}
+                    >
+                      {/* Morphing Icon Slot: Bell / Thumbs-Up / Delivered Check / Stage 1-3 Icons */}
                       <div
                         className={`relative flex items-center justify-center ${
                           isOrderOnTheWay ? 'w-14 h-7 overflow-hidden' : 'w-9 h-9'
@@ -1362,6 +1380,20 @@ export function VipPassOverlay({
                           >
                             <path d="M7 10v12" />
                             <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+                          </svg>
+                        ) : isOrderDeliveredHero ? (
+                          /* Delivered Stage Icon: Crisp White Checkmark */
+                          <svg
+                            className="thumbs-up-pop w-8 h-8 text-white drop-shadow-sm"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2.8}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M20 6 9 17l-5-5" />
                           </svg>
                         ) : isOrderSent ? (
                           /* Stage 1 Icon: Crisp Checkmark-Circle */
@@ -1462,7 +1494,7 @@ export function VipPassOverlay({
                       {/* Main Bold Orb Headline */}
                       <span
                         className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-sm ${
-                          ackCelebration
+                          ackCelebration || isOrderDeliveredHero
                             ? 'text-[16px]'
                             : isPagerLocked
                               ? 'text-[15.5px]'
@@ -1477,13 +1509,15 @@ export function VipPassOverlay({
                           ? 'ON THE WAY'
                           : isPagerLocked
                             ? `CALLING ${serverUpper}`
-                            : isOrderSent
-                              ? 'ORDER SENT'
-                              : isOrderPouring
-                                ? 'POURING AT BAR'
-                                : isOrderOnTheWay
-                                  ? 'ON THE WAY'
-                                  : `CALL ${serverUpper}`}
+                            : isOrderDeliveredHero
+                              ? 'DELIVERED'
+                              : isOrderSent
+                                ? 'ORDER SENT'
+                                : isOrderPouring
+                                  ? 'POURING AT BAR'
+                                  : isOrderOnTheWay
+                                    ? 'ON THE WAY'
+                                    : `CALL ${serverUpper}`}
                       </span>
 
                       {/* Sub-Label */}
@@ -1491,7 +1525,11 @@ export function VipPassOverlay({
                         <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-sm">
                           {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
                         </span>
-                      ) : isPagerLocked ? null : isOrderSent ? (
+                      ) : isPagerLocked ? null : isOrderDeliveredHero ? (
+                        <span className="max-w-[134px] text-[8.5px] font-extrabold uppercase tracking-[0.09em] leading-snug text-white/90 line-clamp-2 drop-shadow-sm">
+                          {deliveredHeroSummary}
+                        </span>
+                      ) : isOrderSent ? (
                         <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-100/95 drop-shadow-sm">
                           SENT TO BAR
                         </span>
@@ -1511,44 +1549,16 @@ export function VipPassOverlay({
                     </div>
                   </button>
                 </div>
-
-                {/* Floating Delivered Summary Toast (3s Display -> Smooth Downward Descent into Bottom Strip) */}
-                {deliveredConfirmation && !activeOrderTracker && (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className={`w-full max-w-[330px] rounded-2xl bg-[#160e2a]/90 backdrop-blur-md border border-emerald-400/40 px-4 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.55),0_0_24px_rgba(16,185,129,0.2)] flex items-center justify-center gap-2 transition-all duration-500 ease-in ${
-                      deliveredConfirmation.fading
-                        ? 'opacity-0 translate-y-12 scale-95'
-                        : 'opacity-100 translate-y-0 scale-100'
-                    }`}
-                  >
-                    <span className="shrink-0 w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300">
-                      <svg
-                        className="w-3 h-3"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.8"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                    </span>
-                    <p className="text-[11.5px] font-display font-bold text-white truncate">
-                      <span className="text-emerald-200">Delivered ✓</span>
-                      <span className="text-purple-300/60 mx-1.5">•</span>
-                      <span>{deliveredConfirmation.summaryLabel.replace(/\s*•\s*\+/, ' +')}</span>
-                    </p>
-                  </div>
-                )}
               </div>
             );
           })()}
 
           {/* Decayed Completed Orders Strip (Muted & Horizontally Swipeable Above Peeked Drawer) */}
           {visibleDeliveredHistory.length > 0 && (
-            <div className="shrink-0 w-full max-w-[330px] pt-1 space-y-1.5">
+            <div
+              key={`delivered-strip-${latestDeliveredId}`}
+              className="delivered-strip-settle shrink-0 w-full max-w-[330px] pt-1 space-y-1.5"
+            >
               <div
                 ref={deliveredStripRef}
                 role="region"
