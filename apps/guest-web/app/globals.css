@@ -179,11 +179,94 @@ body {
   animation: nixEmeraldShockwave 1.1s cubic-bezier(0.16, 1, 0.3, 1) 2 forwards;
 }
 
+/* Stage 1 (Order Sent): single calm outward violet ripple on arrival */
+@keyframes nixOrderSentRipple {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+.order-sent-ripple {
+  transform-origin: center;
+  animation: nixOrderSentRipple 1.15s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+/* Stage 2 (Pouring at Bar): organic sloshing amber-gold liquid waves & breathing halo */
+@keyframes nixLiquidWaveForward {
+  0% {
+    transform: translateX(-50%) rotate(0deg);
+  }
+  100% {
+    transform: translateX(-50%) rotate(360deg);
+  }
+}
+
+@keyframes nixLiquidWaveReverse {
+  0% {
+    transform: translateX(-50%) rotate(360deg);
+  }
+  100% {
+    transform: translateX(-50%) rotate(0deg);
+  }
+}
+
+@keyframes nixAmberHaloBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.liquid-wave-fast {
+  animation: nixLiquidWaveForward 6s linear infinite;
+}
+
+.liquid-wave-slow {
+  animation: nixLiquidWaveReverse 9s linear infinite;
+}
+
+.amber-halo-breathe {
+  transform-origin: center;
+  animation: nixAmberHaloBreathe 2.4s ease-in-out infinite;
+}
+
+/* Stage 3 (On the Way): energetic double emerald sonar pulse */
+@keyframes nixEmeraldSonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.emerald-sonar-ring {
+  transform-origin: center;
+  animation: nixEmeraldSonar 1.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bell-ring-tap,
   .bell-ring-ambient,
   .thumbs-up-pop,
-  .emerald-shockwave-ring {
+  .emerald-shockwave-ring,
+  .order-sent-ripple,
+  .liquid-wave-fast,
+  .liquid-wave-slow,
+  .amber-halo-breathe,
+  .emerald-sonar-ring {
     animation: none;
   }
 }

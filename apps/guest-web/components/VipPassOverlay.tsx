@@ -1212,26 +1212,44 @@ export function VipPassOverlay({
                     </>
                   ) : isOrderOnTheWay ? (
                     <>
+                      {/* Stage 3: Energetic Double Emerald Sonar Pulse (~1.2s) */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-52 h-52 rounded-full bg-emerald-400/20 animate-ping"
-                        style={{ animationDuration: '2.4s' }}
+                        className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45)] emerald-sonar-ring"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/45 shadow-[0_0_46px_rgba(52,211,153,0.34)]"
+                        className="pointer-events-none absolute w-44 h-44 rounded-full border border-emerald-300/65 shadow-[0_0_32px_rgba(52,211,153,0.35)] emerald-sonar-ring"
+                        style={{ animationDelay: '0.6s' }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/45 shadow-[0_0_44px_rgba(52,211,153,0.38)]"
                       />
                     </>
                   ) : isOrderPouring ? (
                     <>
+                      {/* Stage 2: Warm Champagne-Amber Breathing Outer Halo (2.4s ease-in-out) */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-52 h-52 rounded-full bg-fuchsia-400/20 animate-ping"
-                        style={{ animationDuration: '2.2s' }}
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35)] amber-halo-breathe"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-fuchsia-300/40 shadow-[0_0_48px_rgba(217,70,239,0.34)] animate-pulse"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full bg-amber-400/10 blur-md amber-halo-breathe"
+                      />
+                    </>
+                  ) : isOrderSent ? (
+                    <>
+                      {/* Stage 1: Single Soft Violet Outward Ripple on Arrival -> Calm Steady Purple Glow */}
+                      <span
+                        key={`ripple-${heroOrder?.ticketKeys.join(',')}`}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-violet-400/70 shadow-[0_0_30px_rgba(139,92,246,0.45)] order-sent-ripple"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-violet-400/50 shadow-[0_0_42px_rgba(139,92,246,0.36)]"
                       />
                     </>
                   ) : (!isPagerLocked || heroReadyPulse) ? (
@@ -1263,20 +1281,41 @@ export function VipPassOverlay({
                             ? `${heroOrder.stageLabel} — tap to call ${boothInfo.assignedServer.name}`
                             : `Call ${boothInfo.assignedServer.name} for immediate table service`
                     }
-                    className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
+                    className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-500 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
                       ackCelebration
                         ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
                         : isPagerLocked
                           ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
                           : isOrderOnTheWay
-                            ? 'border border-emerald-400/70 shadow-[0_0_52px_rgba(52,211,153,0.42),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                            ? 'border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
                             : isOrderPouring
-                              ? 'border border-fuchsia-300/60 shadow-[0_0_54px_rgba(192,132,252,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
-                              : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
-                                  heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
-                                }`
+                              ? 'border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
+                              : isOrderSent
+                                ? 'border-2 border-violet-400/70 shadow-[0_0_46px_rgba(139,92,246,0.48),inset_0_2px_18px_rgba(255,255,255,0.26)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
+                                    heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
+                                  }`
                     }`}
                   >
+                    {/* Stage 2 Interior: Animated Warm Champagne-Amber Sloshing Liquid Wave (~62% fill) */}
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-[5] transition-opacity duration-500 ${
+                        isOrderPouring ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    >
+                      {/* Warm Lower Liquid Base Wash */}
+                      <span className="absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-amber-500/45 via-amber-400/25 to-transparent" />
+                      {/* Organic Rotating Wave Layer 1 (6s linear infinite, ~62% height) */}
+                      <span
+                        className="liquid-wave-fast absolute left-1/2 top-[38%] w-[256px] h-[256px] rounded-[43%] bg-gradient-to-t from-amber-500/45 via-amber-400/30 to-amber-300/20"
+                      />
+                      {/* Organic Rotating Wave Layer 2 (9s linear infinite reverse, ~64% height) */}
+                      <span
+                        className="liquid-wave-slow absolute left-1/2 top-[36%] w-[268px] h-[268px] rounded-[47%] bg-gradient-to-t from-amber-500/35 via-amber-400/25 to-amber-200/20"
+                      />
+                    </span>
+
                     {/* Radial Clock-Sweep ("Unshading Pie") Cooldown Overlay (Manual Page Cooldown Only) */}
                     {isPagerLocked && !ackCelebration && (
                       <span
@@ -1290,13 +1329,13 @@ export function VipPassOverlay({
                       />
                     )}
 
-                    {/* Integrated Orb Content (Above Radial Overlay) */}
+                    {/* Integrated Orb Content (Above Liquid & Radial Overlays at z-20) */}
                     <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
-                      {/* Morphing Icon Slot: Bell / Thumbs-Up / Live Order Stage Icon */}
+                      {/* Morphing Icon Slot: Bell / Thumbs-Up / Stage 1-3 Icons */}
                       <div className="relative w-9 h-9 flex items-center justify-center">
                         {ackCelebration ? (
                           <svg
-                            className="thumbs-up-pop w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
+                            className="thumbs-up-pop w-9 h-9 text-white drop-shadow-sm"
                             fill="none"
                             stroke="currentColor"
                             strokeWidth="2"
@@ -1309,25 +1348,27 @@ export function VipPassOverlay({
                             <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
                           </svg>
                         ) : isOrderSent ? (
+                          /* Stage 1 Icon: Crisp Checkmark-Circle */
                           <svg
-                            className="w-8 h-8 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
+                            className="w-7 h-7 text-white drop-shadow-sm"
                             fill="none"
                             stroke="currentColor"
-                            strokeWidth="1.9"
+                            strokeWidth="2"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             viewBox="0 0 24 24"
                             aria-hidden="true"
                           >
-                            <path d="M22 2 11 13" />
-                            <path d="M22 2 15 22l-4-9-9-4Z" />
+                            <circle cx="12" cy="12" r="9.5" />
+                            <path d="m8.5 12.5 2.4 2.4 4.8-5.2" />
                           </svg>
                         ) : isOrderPouring ? (
+                          /* Stage 2 Icon: Crisp Cocktail / Martini Glass */
                           <svg
-                            className="w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)] animate-pulse"
+                            className="w-7 h-7 text-white drop-shadow-sm"
                             fill="none"
                             stroke="currentColor"
-                            strokeWidth="1.9"
+                            strokeWidth="2"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             viewBox="0 0 24 24"
@@ -1336,13 +1377,15 @@ export function VipPassOverlay({
                             <path d="M8 22h8" />
                             <path d="M12 11v11" />
                             <path d="m19 3-7 8-7-8Z" />
+                            <path d="M8.5 6.5h7" />
                           </svg>
                         ) : isOrderOnTheWay ? (
+                          /* Stage 3 Icon: Crisp Service Tray / Moving Forward */
                           <svg
-                            className="w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)]"
+                            className="w-7 h-7 text-white drop-shadow-sm"
                             fill="none"
                             stroke="currentColor"
-                            strokeWidth="1.9"
+                            strokeWidth="2"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             viewBox="0 0 24 24"
@@ -1350,12 +1393,13 @@ export function VipPassOverlay({
                           >
                             <path d="M3 17h18" />
                             <path d="M5 17a7 7 0 0 1 14 0" />
-                            <path d="M12 7V5" />
-                            <path d="M10 5h4" />
+                            <path d="M12 10V7" />
+                            <path d="M10 7h4" />
+                            <path d="M18 6l2.5 2-2.5 2" />
                           </svg>
                         ) : (
                           <svg
-                            className={`w-9 h-9 text-white drop-shadow-[0_2px_8px_rgba(7,4,15,0.45)] ${
+                            className={`w-9 h-9 text-white drop-shadow-sm ${
                               bellTapRinging
                                 ? 'bell-ring-tap'
                                 : isPagerLocked
@@ -1379,7 +1423,7 @@ export function VipPassOverlay({
 
                       {/* Main Bold Orb Headline */}
                       <span
-                        className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(7,4,15,0.55)] ${
+                        className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-sm ${
                           ackCelebration
                             ? 'text-[16px]'
                             : isPagerLocked
@@ -1406,23 +1450,23 @@ export function VipPassOverlay({
 
                       {/* Sub-Label */}
                       {ackCelebration ? (
-                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-sm">
                           {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
                         </span>
                       ) : isPagerLocked ? null : isOrderSent ? (
-                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-100/95 drop-shadow-sm">
                           SENT TO BAR
                         </span>
                       ) : isOrderPouring ? (
-                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-white/95 drop-shadow-sm">
                           PREPARING ORDER
                         </span>
                       ) : isOrderOnTheWay ? (
-                        <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-white/95 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                        <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-white/95 drop-shadow-sm">
                           {serverUpper} IS BRINGING IT
                         </span>
                       ) : (
-                        <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(7,4,15,0.7)]">
+                        <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-100/90 drop-shadow-sm">
                           CALL SERVER
                         </span>
                       )}
