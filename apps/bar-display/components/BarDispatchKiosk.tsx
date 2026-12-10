@@ -16,7 +16,7 @@ const DEMO_SEED_TICKETS: DrinkTicket[] = [
     idempotency_key: 'seed-idem-dj1-001',
     table_id: 'DJ1',
     staff_name: 'Marco (VIP Lead)',
-    status: 'preparing',
+    status: 'pending',
     notes: 'With Sparklers, Extra Ice',
     created_at: new Date(Date.now() - 95 * 1000).toISOString(),
     venue_id: INTERPOL_CEBU_BRAND.venueId,
@@ -165,8 +165,16 @@ function formatCompactTicketSummary(ticket: DrinkTicket): string {
   return restQty > 0 ? `${first.qty}× ${firstShort} +${restQty} MORE` : `${first.qty}× ${firstShort}`;
 }
 
+function isPendingOrderStatus(status: DrinkTicket['status']): boolean {
+  return status === 'pending' || status === 'sent' || status === 'cached';
+}
+
+function isPreparingOrderStatus(status: DrinkTicket['status']): boolean {
+  return status === 'preparing' || status === 'making';
+}
+
 function isActiveBarTicket(status: DrinkTicket['status']): boolean {
-  return status === 'pending' || status === 'sent' || status === 'preparing' || status === 'making';
+  return isPendingOrderStatus(status) || isPreparingOrderStatus(status);
 }
 
 function isRecallableBumpedStatus(status: DrinkTicket['status']): boolean {
@@ -293,13 +301,12 @@ export function BarDispatchKiosk() {
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  const [bumpFlash, setBumpFlash] = useState<{
+  const [orbFlash, setOrbFlash] = useState<{
+    kind: 'accepted' | 'ready';
     tableId: string;
     serverName: string;
     key: number;
   } | null>(null);
-  const [incomingFlashUntil, setIncomingFlashUntil] = useState<number>(0);
-  const [newlyArrivedKeys, setNewlyArrivedKeys] = useState<Record<string, number>>({});
   const [clearedDrawerOpen, setClearedDrawerOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -310,7 +317,7 @@ export function BarDispatchKiosk() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const seenActiveKeysRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
-  const bumpFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const orbFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCardTapRef = useRef<{ key: string; at: number } | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
@@ -383,20 +390,7 @@ export function BarDispatchKiosk() {
   // 500ms clock tick for crisp MM:SS timers & relative timestamps
   useEffect(() => {
     const id = setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      setNewlyArrivedKeys((prev) => {
-        let changed = false;
-        const next: Record<string, number> = {};
-        for (const [k, exp] of Object.entries(prev)) {
-          if (exp > now) {
-            next[k] = exp;
-          } else {
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
+      setNowMs(Date.now());
     }, 500);
     return () => clearInterval(id);
   }, []);
@@ -404,7 +398,7 @@ export function BarDispatchKiosk() {
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
-      if (bumpFlashTimerRef.current) clearTimeout(bumpFlashTimerRef.current);
+      if (orbFlashTimerRef.current) clearTimeout(orbFlashTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
@@ -416,7 +410,12 @@ export function BarDispatchKiosk() {
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }, [tickets]);
 
-  // Detect newly arrived active tickets -> play chime + subtle 4s peripheral glow + highlight card
+  const unacknowledgedTickets = useMemo(
+    () => activeTickets.filter((t) => isPendingOrderStatus(t.status)),
+    [activeTickets]
+  );
+
+  // Detect newly arrived pending tickets -> play chime + auto-focus incoming alert
   useEffect(() => {
     if (!hydrated) return;
 
@@ -428,27 +427,38 @@ export function BarDispatchKiosk() {
       return;
     }
 
-    const freshKeys: string[] = [];
+    const freshPendingTickets: DrinkTicket[] = [];
     for (const t of activeTickets) {
       if (!seenActiveKeysRef.current.has(t.idempotency_key)) {
         seenActiveKeysRef.current.add(t.idempotency_key);
-        freshKeys.push(t.idempotency_key);
+        if (isPendingOrderStatus(t.status)) {
+          freshPendingTickets.push(t);
+        }
       }
     }
 
-    if (freshKeys.length > 0) {
-      const exp = Date.now() + 4500;
-      setIncomingFlashUntil(exp);
-      setNewlyArrivedKeys((prev) => {
-        const next = { ...prev };
-        for (const k of freshKeys) next[k] = exp;
-        return next;
-      });
+    if (freshPendingTickets.length > 0) {
       if (soundEnabled) {
         playDispatchChime(audioCtxRef);
       }
+      setFocusedKey((prev) => {
+        const current = activeTickets.find((t) => t.idempotency_key === prev);
+        if (current && isPendingOrderStatus(current.status)) {
+          return prev;
+        }
+        return freshPendingTickets[0].idempotency_key;
+      });
     }
   }, [activeTickets, hydrated, soundEnabled]);
+
+  // Repeat subtle alert chime while unacknowledged incoming orders remain pending
+  useEffect(() => {
+    if (unacknowledgedTickets.length === 0 || !soundEnabled) return;
+    const id = setInterval(() => {
+      playDispatchChime(audioCtxRef);
+    }, 5500);
+    return () => clearInterval(id);
+  }, [soundEnabled, unacknowledgedTickets.length]);
 
   // Maintain valid focused ticket (auto-advance to oldest active ticket when current disappears)
   useEffect(() => {
@@ -525,21 +535,47 @@ export function BarDispatchKiosk() {
     [tickets]
   );
 
-  // Bump ticket -> status = 'ready' in Supabase + emerald confirmation flash + auto-advance
+  // Step 1 Action: Confirm receipt (pending/sent -> preparing) -> stops flash, flashes ORDER RECEIVED ✓, transitions into Step 2 POURING
+  const handleAcceptTicket = useCallback(
+    async (ticket: DrinkTicket) => {
+      const serverShort = formatServerShortName(ticket.staff_name);
+      setFocusedKey(ticket.idempotency_key);
+      setOrbFlash({
+        kind: 'accepted',
+        tableId: ticket.table_id,
+        serverName: serverShort,
+        key: Date.now(),
+      });
+      if (orbFlashTimerRef.current) clearTimeout(orbFlashTimerRef.current);
+      orbFlashTimerRef.current = setTimeout(() => {
+        setOrbFlash(null);
+      }, 900);
+
+      if (soundEnabled) {
+        playBumpConfirmTone(audioCtxRef);
+      }
+
+      await markPreparing(ticket.idempotency_key);
+    },
+    [markPreparing, soundEnabled]
+  );
+
+  // Step 2 Action: Mark Ready for Pickup (preparing -> ready) -> emerald flash, moves to Recently Bumped, advances queue
   const handleBumpTicket = useCallback(
     async (ticket: DrinkTicket) => {
       const serverShort = formatServerShortName(ticket.staff_name);
       const remaining = activeTickets.filter((t) => t.idempotency_key !== ticket.idempotency_key);
       setFocusedKey(remaining[0]?.idempotency_key ?? null);
 
-      setBumpFlash({
+      setOrbFlash({
+        kind: 'ready',
         tableId: ticket.table_id,
         serverName: serverShort,
         key: Date.now(),
       });
-      if (bumpFlashTimerRef.current) clearTimeout(bumpFlashTimerRef.current);
-      bumpFlashTimerRef.current = setTimeout(() => {
-        setBumpFlash(null);
+      if (orbFlashTimerRef.current) clearTimeout(orbFlashTimerRef.current);
+      orbFlashTimerRef.current = setTimeout(() => {
+        setOrbFlash(null);
       }, 1500);
 
       if (soundEnabled) {
@@ -551,32 +587,41 @@ export function BarDispatchKiosk() {
     [activeTickets, markReady, soundEnabled]
   );
 
-  // Select ticket card (loads into Hero Bump Orb & marks 'preparing' if still 'pending'/'sent'); double-tap bumps immediately
+  // Unified 2-step primary action for Orb tap / Spacebar
+  const handleOrbPrimaryAction = useCallback(
+    (ticket: DrinkTicket) => {
+      if (isPendingOrderStatus(ticket.status)) {
+        void handleAcceptTicket(ticket);
+      } else {
+        void handleBumpTicket(ticket);
+      }
+    },
+    [handleAcceptTicket, handleBumpTicket]
+  );
+
+  // Single tap focuses ticket in Hero Orb; double-tap executes current step (pending -> preparing, preparing -> ready)
   const handleTicketCardTap = useCallback(
     (ticket: DrinkTicket) => {
       const now = Date.now();
       const prevTap = lastCardTapRef.current;
       if (prevTap && prevTap.key === ticket.idempotency_key && now - prevTap.at < 320) {
         lastCardTapRef.current = null;
-        void handleBumpTicket(ticket);
+        handleOrbPrimaryAction(ticket);
         return;
       }
       lastCardTapRef.current = { key: ticket.idempotency_key, at: now };
 
-      setBumpFlash(null);
+      setOrbFlash(null);
       setFocusedKey(ticket.idempotency_key);
-      if (ticket.status === 'sent' || ticket.status === 'pending') {
-        void markPreparing(ticket.idempotency_key);
-      }
     },
-    [handleBumpTicket, markPreparing]
+    [handleOrbPrimaryAction]
   );
 
   // Recall bumped ticket back to 'preparing' in Supabase & focus it in the Hero Orb
   const handleRecallTicket = useCallback(
     async (ticket: DrinkTicket) => {
       seenActiveKeysRef.current.add(ticket.idempotency_key);
-      setBumpFlash(null);
+      setOrbFlash(null);
       await recallTicket(ticket.idempotency_key);
       setFocusedKey(ticket.idempotency_key);
       setClearedDrawerOpen(false);
@@ -585,7 +630,7 @@ export function BarDispatchKiosk() {
     [recallTicket, showToast]
   );
 
-  // Keyboard Space shortcut -> bumps currently focused ticket
+  // Keyboard Space shortcut -> executes current step on focused ticket (Accept receipt -> Mark ready)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
@@ -601,12 +646,16 @@ export function BarDispatchKiosk() {
       if (clearedDrawerOpen || headerMenuOpen) return;
       if (!focusedTicket) return;
       e.preventDefault();
-      void handleBumpTicket(focusedTicket);
+      if (orbFlash) {
+        setOrbFlash(null);
+        return;
+      }
+      handleOrbPrimaryAction(focusedTicket);
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [clearedDrawerOpen, focusedTicket, handleBumpTicket, headerMenuOpen]);
+  }, [clearedDrawerOpen, focusedTicket, handleOrbPrimaryAction, headerMenuOpen, orbFlash]);
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -646,9 +695,7 @@ export function BarDispatchKiosk() {
   const handleResetDemo = useCallback(async () => {
     await resetDemoSession();
     setFocusedKey(null);
-    setBumpFlash(null);
-    setIncomingFlashUntil(0);
-    setNewlyArrivedKeys({});
+    setOrbFlash(null);
     setClearedDrawerOpen(false);
     seenActiveKeysRef.current.clear();
     showToast('Bar queue reset');
@@ -658,9 +705,11 @@ export function BarDispatchKiosk() {
     ? Math.max(0, Math.floor((nowMs - new Date(focusedTicket.created_at).getTime()) / 1000))
     : 0;
   const focusedServerShort = focusedTicket ? formatServerShortName(focusedTicket.staff_name) : '';
-  const isIncomingStrobeActive = incomingFlashUntil > nowMs;
-  const isShowingBumpFlash = bumpFlash !== null;
-  const isLiquidActive = Boolean(focusedTicket) && !isShowingBumpFlash;
+  const isFocusedPending = Boolean(focusedTicket && isPendingOrderStatus(focusedTicket.status));
+  const isFocusedPreparing = Boolean(focusedTicket && isPreparingOrderStatus(focusedTicket.status));
+  const isIncomingStrobeActive = unacknowledgedTickets.length > 0;
+  const isShowingOrbFlash = orbFlash !== null;
+  const isLiquidActive = isFocusedPreparing && !isShowingOrbFlash;
 
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden overscroll-none select-none touch-manipulation text-purple-50 flex flex-col bg-[#090512] bg-[radial-gradient(ellipse_88%_42%_at_50%_0%,rgba(126,34,206,0.32)_0%,rgba(76,29,149,0.14)_48%,transparent_80%),radial-gradient(circle_at_76%_54%,rgba(245,158,11,0.12)_0%,transparent_48%)]">
@@ -984,7 +1033,7 @@ export function BarDispatchKiosk() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
                 {activeTickets.map((ticket) => {
                   const isFocused = focusedTicket?.idempotency_key === ticket.idempotency_key;
-                  const isNewlyArrived = Boolean(newlyArrivedKeys[ticket.idempotency_key]);
+                  const isPending = isPendingOrderStatus(ticket.status);
                   const elapsedSec = Math.max(
                     0,
                     Math.floor((nowMs - new Date(ticket.created_at).getTime()) / 1000)
@@ -1005,9 +1054,11 @@ export function BarDispatchKiosk() {
                       onClick={() => handleTicketCardTap(ticket)}
                       className={`group relative text-left rounded-3xl p-4 transition-all duration-200 active:scale-[0.985] focus:outline-none ${
                         isFocused
-                          ? 'bg-white/[0.085] ring-2 ring-amber-400/80 shadow-[0_0_28px_rgba(245,158,11,0.20),0_0_24px_rgba(168,85,247,0.28)]'
+                          ? isPending
+                            ? 'bg-white/[0.095] ring-2 ring-fuchsia-400/85 shadow-[0_0_30px_rgba(217,70,239,0.28),0_0_24px_rgba(245,158,11,0.26)]'
+                            : 'bg-white/[0.085] ring-2 ring-amber-400/80 shadow-[0_0_28px_rgba(245,158,11,0.20),0_0_24px_rgba(168,85,247,0.28)]'
                           : 'bg-white/[0.04] hover:bg-white/[0.065] ring-1 ring-white/[0.08]'
-                      } ${isNewlyArrived ? 'incoming-card-glow' : ''}`}
+                      } ${isPending ? 'incoming-card-glow' : ''}`}
                     >
                       {/* Top Row: Booth ID + Zone & Color-Coded MM:SS Elapsed Badge */}
                       <div className="flex items-start justify-between gap-2">
@@ -1024,14 +1075,22 @@ export function BarDispatchKiosk() {
                             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-200/85">
                               <span
                                 className={`w-1.5 h-1.5 rounded-full ${
-                                  isFocused ? 'bg-amber-300' : 'bg-purple-400'
+                                  isPending
+                                    ? 'bg-fuchsia-400 animate-ping'
+                                    : isFocused
+                                      ? 'bg-amber-300'
+                                      : 'bg-purple-400'
                                 }`}
                               />
                               {serverName}
                             </span>
-                            {isNewlyArrived && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-[9px] font-extrabold uppercase tracking-wider text-amber-200">
+                            {isPending ? (
+                              <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-fuchsia-500/35 to-amber-500/35 border border-amber-300/60 text-[9px] font-extrabold uppercase tracking-wider text-amber-100 animate-pulse">
                                 NEW
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9px] font-extrabold uppercase tracking-wider text-amber-200">
+                                POURING
                               </span>
                             )}
                           </div>
@@ -1059,7 +1118,7 @@ export function BarDispatchKiosk() {
                         ))}
                       </ul>
 
-                      {/* Notes + Subtle Focus / Double-Tap Footer */}
+                      {/* Notes + Step-Specific Double-Tap Footer */}
                       <div className="mt-3.5 pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
                         {ticket.notes ? (
                           <span className="text-[11px] font-semibold text-amber-200/90 truncate">
@@ -1067,11 +1126,19 @@ export function BarDispatchKiosk() {
                           </span>
                         ) : (
                           <span className="text-[10px] font-semibold text-purple-300/50">
-                            {isFocused ? 'Loaded in Bump Orb' : 'Tap to focus'}
+                            {isFocused
+                              ? isPending
+                                ? 'Ready to accept in Orb'
+                                : 'Pouring in Orb'
+                              : 'Tap to focus'}
                           </span>
                         )}
-                        <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-purple-300/60">
-                          2× Tap to Bump
+                        <span
+                          className={`shrink-0 text-[10px] font-bold uppercase tracking-wider ${
+                            isPending ? 'text-amber-200/90' : 'text-purple-300/65'
+                          }`}
+                        >
+                          {isPending ? '2× Tap to Accept' : '2× Tap When Ready'}
                         </span>
                       </div>
                     </button>
@@ -1082,25 +1149,49 @@ export function BarDispatchKiosk() {
           )}
         </div>
 
-        {/* RIGHT DOCK (4-5 COLS): DOMINANT-THUMB HERO BUMP ORB */}
+        {/* RIGHT DOCK (4-5 COLS): DOMINANT-THUMB 2-STEP HERO ORB (ACCEPT -> POURING -> READY) */}
         <div className="col-span-12 md:col-span-5 lg:col-span-4 flex flex-col items-center justify-center relative min-h-0">
           <div className="relative flex items-center justify-center">
-            {/* Ambient / Status Halo Rings Behind the w-64 Hero Bump Orb */}
-            {isShowingBumpFlash ? (
+            {/* Ambient / Status Halo Rings Behind the w-64 Hero Orb */}
+            {isShowingOrbFlash ? (
               <>
                 <span
-                  key={`bump-sonar-1-${bumpFlash.key}`}
+                  key={`orb-sonar-1-${orbFlash.key}`}
                   aria-hidden="true"
-                  className="pointer-events-none absolute w-64 h-64 rounded-full border-2 border-emerald-400/80 shadow-[0_0_46px_rgba(52,211,153,0.48)] emerald-sonar-ring"
+                  className={`pointer-events-none absolute w-64 h-64 rounded-full border-2 emerald-sonar-ring ${
+                    orbFlash.kind === 'accepted'
+                      ? 'border-violet-300/85 shadow-[0_0_46px_rgba(167,139,250,0.52)]'
+                      : 'border-emerald-400/80 shadow-[0_0_46px_rgba(52,211,153,0.48)]'
+                  }`}
                 />
                 <span
-                  key={`bump-sonar-2-${bumpFlash.key}`}
+                  key={`orb-sonar-2-${orbFlash.key}`}
                   aria-hidden="true"
-                  className="pointer-events-none absolute w-64 h-64 rounded-full border border-emerald-300/65 emerald-sonar-ring"
-                  style={{ animationDelay: '0.45s' }}
+                  className={`pointer-events-none absolute w-64 h-64 rounded-full border emerald-sonar-ring ${
+                    orbFlash.kind === 'accepted'
+                      ? 'border-emerald-300/70'
+                      : 'border-emerald-300/65'
+                  }`}
+                  style={{ animationDelay: '0.42s' }}
                 />
               </>
-            ) : focusedTicket ? (
+            ) : isFocusedPending ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-64 h-64 rounded-full border-2 border-amber-300/85 shadow-[0_0_48px_rgba(245,158,11,0.5)] incoming-orb-sonar"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-64 h-64 rounded-full border-2 border-fuchsia-400/75 shadow-[0_0_42px_rgba(217,70,239,0.45)] incoming-orb-sonar"
+                  style={{ animationDelay: '0.6s' }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[294px] h-[294px] rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(168,85,247,0.16)_52%,transparent_74%)] blur-md amber-halo-breathe"
+                />
+              </>
+            ) : isFocusedPreparing ? (
               <>
                 <span
                   aria-hidden="true"
@@ -1118,35 +1209,43 @@ export function BarDispatchKiosk() {
               />
             )}
 
-            {/* Signature Circular Hero Bump Orb (w-64 h-64) */}
+            {/* Signature Circular Hero Orb (w-64 h-64) */}
             <button
               type="button"
-              disabled={!focusedTicket && !isShowingBumpFlash}
+              disabled={!focusedTicket && !isShowingOrbFlash}
               onClick={() => {
-                if (isShowingBumpFlash) {
-                  setBumpFlash(null);
+                if (isShowingOrbFlash) {
+                  setOrbFlash(null);
                   return;
                 }
                 if (focusedTicket) {
-                  void handleBumpTicket(focusedTicket);
+                  handleOrbPrimaryAction(focusedTicket);
                 }
               }}
               aria-label={
-                isShowingBumpFlash
-                  ? `Ready for ${bumpFlash.serverName}`
-                  : focusedTicket
-                    ? `Bump Booth ${focusedTicket.table_id} for ${focusedServerShort}`
-                    : 'Bar caught up, no active tickets'
+                isShowingOrbFlash
+                  ? orbFlash.kind === 'accepted'
+                    ? `Order received for Booth ${orbFlash.tableId}`
+                    : `Ready for ${orbFlash.serverName}`
+                  : isFocusedPending && focusedTicket
+                    ? `Accept incoming order for Booth ${focusedTicket.table_id} from ${focusedServerShort}`
+                    : focusedTicket
+                      ? `Mark Booth ${focusedTicket.table_id} ready for ${focusedServerShort}`
+                      : 'Bar caught up, no active tickets'
               }
               className={`relative z-10 w-64 h-64 rounded-full overflow-hidden flex flex-col items-center justify-center px-6 text-center transition-all duration-300 active:scale-95 ${
-                isShowingBumpFlash
-                  ? 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)] cursor-pointer'
-                  : focusedTicket
-                    ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110 cursor-pointer'
-                    : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.26),rgba(17,10,34,0.94))] border border-purple-400/25 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_42px_rgba(168,85,247,0.16)] cursor-default'
+                isShowingOrbFlash
+                  ? orbFlash.kind === 'accepted'
+                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-300/80 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(139,92,246,0.48)] cursor-pointer'
+                    : 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)] cursor-pointer'
+                  : isFocusedPending
+                    ? 'bg-gradient-to-br from-violet-600 via-fuchsia-600 to-amber-500 border-2 border-amber-300/85 shadow-[inset_0_2px_22px_rgba(255,255,255,0.34),0_0_58px_rgba(245,158,11,0.46),0_0_40px_rgba(168,85,247,0.52)] hover:brightness-110 cursor-pointer'
+                    : isFocusedPreparing
+                      ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110 cursor-pointer'
+                      : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.26),rgba(17,10,34,0.94))] border border-purple-400/25 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_42px_rgba(168,85,247,0.16)] cursor-default'
               }`}
             >
-              {/* Champagne-Amber Rising Concave Liquid & Sparkling Bubbles Layer (z-0) */}
+              {/* Step 2 Only: Champagne-Amber Rising Concave Liquid & Sparkling Bubbles Layer (z-0) */}
               <span
                 aria-hidden="true"
                 className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-0 bg-transparent transition-opacity duration-500 ${
@@ -1253,7 +1352,7 @@ export function BarDispatchKiosk() {
               </span>
 
               {/* Crisp White Foreground Content (z-10) */}
-              {isShowingBumpFlash ? (
+              {isShowingOrbFlash ? (
                 <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
                   <svg
                     className="w-10 h-10 text-white drop-shadow-sm"
@@ -1266,21 +1365,40 @@ export function BarDispatchKiosk() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                   <span className="font-display font-extrabold text-xl tracking-wide text-white uppercase drop-shadow-sm">
-                    READY FOR {bumpFlash.serverName.toUpperCase()} ✓
+                    {orbFlash.kind === 'accepted'
+                      ? 'ORDER RECEIVED ✓'
+                      : `READY FOR ${orbFlash.serverName.toUpperCase()} ✓`}
                   </span>
                   <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
-                    BOOTH {bumpFlash.tableId} • DISPATCHED
+                    {orbFlash.kind === 'accepted'
+                      ? `BOOTH ${orbFlash.tableId} • NOW POURING`
+                      : `BOOTH ${orbFlash.tableId} • DISPATCHED`}
+                  </span>
+                </div>
+              ) : isFocusedPending && focusedTicket ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-white/95 drop-shadow-sm">
+                    FOR {focusedServerShort.toUpperCase()}
+                  </span>
+                  <span className="font-display font-extrabold text-[27px] leading-none tracking-tight text-white drop-shadow-sm mt-0.5">
+                    ACCEPT • {focusedTicket.table_id}
+                  </span>
+                  <span className="max-w-[204px] text-xs font-extrabold uppercase tracking-[0.12em] text-white/95 truncate drop-shadow-sm mt-1">
+                    {formatCompactTicketSummary(focusedTicket)}
+                  </span>
+                  <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-white/90 tabular-nums drop-shadow-sm">
+                    {formatElapsed(focusedElapsedSec)} ELAPSED
                   </span>
                 </div>
               ) : focusedTicket ? (
                 <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-200/95 drop-shadow-sm">
-                    FOR {focusedServerShort.toUpperCase()}
+                    POURING • FOR {focusedServerShort.toUpperCase()}
                   </span>
                   <span className="font-display font-extrabold text-[28px] leading-none tracking-tight text-white drop-shadow-sm mt-0.5">
-                    BUMP • {focusedTicket.table_id}
+                    READY • {focusedTicket.table_id}
                   </span>
-                  <span className="max-w-[200px] text-xs font-extrabold uppercase tracking-[0.12em] text-white/95 truncate drop-shadow-sm mt-1">
+                  <span className="max-w-[204px] text-xs font-extrabold uppercase tracking-[0.12em] text-white/95 truncate drop-shadow-sm mt-1">
                     {formatCompactTicketSummary(focusedTicket)}
                   </span>
                   <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-purple-100/90 tabular-nums drop-shadow-sm">
@@ -1310,11 +1428,13 @@ export function BarDispatchKiosk() {
             </button>
           </div>
 
-          {/* Subtle Hint Beneath Orb */}
-          <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/55 text-center">
-            {focusedTicket
-              ? 'Tap orb or press Space to mark ready'
-              : 'Waiting for next VIP table order'}
+          {/* Step-Specific Helper Text Beneath Orb */}
+          <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/65 text-center">
+            {isFocusedPending
+              ? 'Tap orb or press Space to confirm receipt'
+              : isFocusedPreparing
+                ? 'Tap orb or press Space when ready for pickup'
+                : 'Waiting for next VIP table order'}
           </p>
         </div>
       </section>

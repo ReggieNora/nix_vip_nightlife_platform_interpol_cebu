@@ -2072,21 +2072,21 @@ export function StaffPosApp() {
                               </span>
                             )}
                             {isSent && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/50 text-[10px] font-extrabold text-purple-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                                Sent
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/50 text-[10px] font-extrabold text-violet-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-violet-300 animate-pulse" />
+                                Order Sent
                               </span>
                             )}
                             {isPreparing && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/55 text-[10px] font-extrabold text-fuchsia-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-300 animate-pulse" />
-                                Pouring at Bar
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/55 text-[10px] font-extrabold text-amber-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                                Bar Pouring
                               </span>
                             )}
                             {isReadyAtBar && (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/70 text-[10px] font-extrabold text-emerald-200 animate-pulse drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
-                                Ready at Bar
+                                Pick Up Order
                               </span>
                             )}
                             {isPickedUp && (

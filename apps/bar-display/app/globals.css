@@ -195,6 +195,23 @@ body {
   animation: nixEmeraldSonar 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+/* Step 1 (Incoming Order Alert): urgent violet-amber outward sonar pulse */
+@keyframes nixIncomingOrbSonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.44);
+    opacity: 0;
+  }
+}
+
+.incoming-orb-sonar {
+  transform-origin: center;
+  animation: nixIncomingOrbSonar 1.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 /* Soft borderless pulse for newly arrived ticket cards */
 @keyframes incomingCardAmbient {
   0%,

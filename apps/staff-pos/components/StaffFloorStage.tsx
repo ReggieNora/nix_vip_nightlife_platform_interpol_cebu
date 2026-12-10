@@ -125,9 +125,14 @@ function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
   return s === 'ready' || s === 'poured' || s === 'completed';
 }
 
-function isPouringStatus(status: DrinkTicket['status']): boolean {
+function isBarPouringStatus(status: DrinkTicket['status']): boolean {
   const s = String(status || '').toLowerCase();
-  return s === 'pending' || s === 'sent' || s === 'preparing' || s === 'making' || s === 'cached';
+  return s === 'preparing' || s === 'making';
+}
+
+function isOrderSentStatus(status: DrinkTicket['status']): boolean {
+  const s = String(status || '').toLowerCase();
+  return s === 'pending' || s === 'sent' || s === 'cached';
 }
 
 function isSettledStatus(status: DrinkTicket['status']): boolean {
@@ -168,6 +173,7 @@ function getBoothStatusBadge(
     readyTicket: DrinkTicket | null;
     pickedUpTicket: DrinkTicket | null;
     pouringTicket: DrinkTicket | null;
+    sentTicket: DrinkTicket | null;
     isSettled: boolean;
   }
 ): BoothStatusBadge {
@@ -184,7 +190,7 @@ function getBoothStatusBadge(
   }
   if (state.readyTicket) {
     return {
-      label: 'PICKUP',
+      label: 'PICK UP',
       className:
         'bg-emerald-500/25 border-emerald-400/65 text-emerald-100 shadow-[0_0_12px_rgba(52,211,153,0.3)]',
       dotClass: 'bg-emerald-300 animate-ping',
@@ -204,10 +210,19 @@ function getBoothStatusBadge(
   }
   if (state.pouringTicket) {
     return {
-      label: 'POURING',
+      label: 'BAR POURING',
       className: 'bg-amber-500/20 border-amber-400/55 text-amber-100',
       dotClass: 'bg-amber-300 animate-pulse',
       tileClass: 'bg-amber-950/35 border-amber-400/50',
+      isUrgent: false,
+    };
+  }
+  if (state.sentTicket) {
+    return {
+      label: 'ORDER SENT',
+      className: 'bg-violet-500/20 border-violet-400/55 text-violet-100',
+      dotClass: 'bg-violet-300 animate-pulse',
+      tileClass: 'bg-violet-950/40 border-violet-400/45',
       isUrgent: false,
     };
   }
@@ -260,6 +275,12 @@ type HeroOrbAction =
   | {
       priority: 4;
       kind: 'pouring';
+      boothCode: string;
+      ticket: DrinkTicket;
+    }
+  | {
+      priority: 4;
+      kind: 'order_sent';
       boothCode: string;
       ticket: DrinkTicket;
     }
@@ -367,6 +388,7 @@ export function StaffFloorStage({
         readyTicket: DrinkTicket | null;
         pickedUpTicket: DrinkTicket | null;
         pouringTicket: DrinkTicket | null;
+        sentTicket: DrinkTicket | null;
         unsettledTickets: DrinkTicket[];
         settledTickets: DrinkTicket[];
         isSettled: boolean;
@@ -406,7 +428,8 @@ export function StaffFloorStage({
       const readyTicket = unsettledTickets.find((t) => isPickupReadyStatus(t.status)) || null;
       const pickedUpTicket =
         unsettledTickets.find((t) => String(t.status || '').toLowerCase() === 'picked_up') || null;
-      const pouringTicket = unsettledTickets.find((t) => isPouringStatus(t.status)) || null;
+      const pouringTicket = unsettledTickets.find((t) => isBarPouringStatus(t.status)) || null;
+      const sentTicket = unsettledTickets.find((t) => isOrderSentStatus(t.status)) || null;
 
       const hasLocalSettled = Boolean(settledTabs[booth.code]);
       const isSettled =
@@ -450,6 +473,7 @@ export function StaffFloorStage({
         readyTicket,
         pickedUpTicket,
         pouringTicket,
+        sentTicket,
         isSettled,
       });
 
@@ -458,6 +482,7 @@ export function StaffFloorStage({
         readyTicket,
         pickedUpTicket,
         pouringTicket,
+        sentTicket,
         unsettledTickets,
         settledTickets,
         isSettled,
@@ -479,6 +504,7 @@ export function StaffFloorStage({
     readyTicket: null,
     pickedUpTicket: null,
     pouringTicket: null,
+    sentTicket: null,
     unsettledTickets: [],
     settledTickets: [],
     isSettled: false,
@@ -492,6 +518,7 @@ export function StaffFloorStage({
       readyTicket: null,
       pickedUpTicket: null,
       pouringTicket: null,
+      sentTicket: null,
       isSettled: false,
     }),
   };
@@ -544,13 +571,23 @@ export function StaffFloorStage({
       };
     }
 
-    // Priority 4: Order Pouring at Bar for focused booth
+    // Priority 4a: Order Confirmed & Actively Pouring at Bar for focused booth
     if (focusedState.pouringTicket) {
       return {
         priority: 4,
         kind: 'pouring',
         boothCode: focusedBooth.code,
         ticket: focusedState.pouringTicket,
+      };
+    }
+
+    // Priority 4b: Order Sent & Waiting for Bar Confirmation for focused booth
+    if (focusedState.sentTicket) {
+      return {
+        priority: 4,
+        kind: 'order_sent',
+        boothCode: focusedBooth.code,
+        ticket: focusedState.sentTicket,
       };
     }
 
@@ -885,8 +922,8 @@ export function StaffFloorStage({
       await onMarkDelivered(heroAction.ticket);
       return;
     }
-    if (heroAction.kind === 'pouring') {
-      // Allow tapping Pouring orb to open Drink Menu to add more items if requested
+    if (heroAction.kind === 'pouring' || heroAction.kind === 'order_sent') {
+      // Allow tapping Order Sent / Bar Pouring orb to open Drink Menu to add more items if requested
       setDrawerSubView('menu');
       setDrawerSnap('expanded');
       return;
@@ -945,9 +982,12 @@ export function StaffFloorStage({
       return `${heroAction.boothCode} • ${summarizeTicketItems(heroAction.ticket)}`;
     }
     if (heroAction.kind === 'pouring') {
+      return `${heroAction.boothCode} • BAR CONFIRMED & POURING`;
+    }
+    if (heroAction.kind === 'order_sent') {
       return heroAction.ticket.status === 'cached'
         ? `${heroAction.boothCode} • CACHED OFFLINE`
-        : `${heroAction.boothCode} • PREPARING ORDER`;
+        : `${heroAction.boothCode} • WAITING FOR BAR`;
     }
     return `TAP TO ORDER FOR ${heroAction.boothCode}`;
   }, [heroAction]);
@@ -958,7 +998,8 @@ export function StaffFloorStage({
     }
     if (heroAction.kind === 'pickup_ready') return 'PICK UP ORDER';
     if (heroAction.kind === 'in_transit') return 'MARK DELIVERED';
-    if (heroAction.kind === 'pouring') return 'POURING AT BAR';
+    if (heroAction.kind === 'pouring') return 'BAR POURING';
+    if (heroAction.kind === 'order_sent') return 'ORDER SENT';
     return 'ADD DRINK';
   }, [heroAction]);
 
@@ -1075,6 +1116,19 @@ export function StaffFloorStage({
             </>
           )}
 
+          {heroAction.kind === 'order_sent' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border border-violet-400/65 shadow-[0_0_40px_rgba(139,92,246,0.42)]"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-56 h-56 rounded-full bg-violet-500/12 blur-md animate-pulse"
+              />
+            </>
+          )}
+
           {heroAction.kind === 'idle_add_drink' && (
             <>
               <span
@@ -1108,7 +1162,9 @@ export function StaffFloorStage({
                     ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-400/85 shadow-[0_0_48px_rgba(52,211,153,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
                     : heroAction.kind === 'pouring'
                       ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/65 shadow-[0_0_40px_rgba(251,191,36,0.36),inset_0_2px_18px_rgba(255,255,255,0.25)]'
-                      : 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
+                      : heroAction.kind === 'order_sent'
+                        ? 'bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-2 border-violet-300/65 shadow-[0_0_44px_rgba(139,92,246,0.45),inset_0_2px_18px_rgba(255,255,255,0.25)]'
+                        : 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
             }`}
           >
             {/* Priority 4 Interior: Concave Meniscus Champagne-Amber SVG Wave + Clipped Bubbles */}
@@ -1218,10 +1274,12 @@ export function StaffFloorStage({
               {/* Contextual Icon */}
               <div
                 className={`relative flex items-center justify-center ${
-                  heroAction.kind === 'in_transit' ? 'w-14 h-8 overflow-hidden' : 'w-9 h-9'
+                  heroAction.kind === 'in_transit' || heroAction.kind === 'order_sent'
+                    ? 'w-14 h-8 overflow-hidden'
+                    : 'w-9 h-9'
                 }`}
                 style={
-                  heroAction.kind === 'in_transit'
+                  heroAction.kind === 'in_transit' || heroAction.kind === 'order_sent'
                     ? {
                         WebkitMaskImage:
                           'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
@@ -1317,6 +1375,20 @@ export function StaffFloorStage({
                     <path d="M12 11v11" />
                     <path d="m19 3-7 8-7-8Z" />
                     <path d="M8.5 6.5h7" />
+                  </svg>
+                ) : heroAction.kind === 'order_sent' ? (
+                  <svg
+                    className="paper-plane-glide w-7 h-7 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M22 2 11 13" />
+                    <path d="m22 2-7 20-4-9-9-4Z" />
                   </svg>
                 ) : (
                   /* Idle ADD DRINK: Crisp Plus-Cocktail Icon */
@@ -1464,6 +1536,7 @@ export function StaffFloorStage({
                         readyTicket: null,
                         pickedUpTicket: null,
                         pouringTicket: null,
+                        sentTicket: null,
                         isSettled: false,
                       });
                     const isSettled = bState?.isSettled ?? false;
@@ -1644,6 +1717,7 @@ export function StaffFloorStage({
                       readyTicket: null,
                       pickedUpTicket: null,
                       pouringTicket: null,
+                      sentTicket: null,
                       isSettled: false,
                     });
                   const isSettled = bState?.isSettled ?? false;
@@ -1991,7 +2065,8 @@ export function StaffFloorStage({
                   (t) =>
                     isPickupReadyStatus(t.status) ||
                     String(t.status || '').toLowerCase() === 'picked_up' ||
-                    isPouringStatus(t.status)
+                    isBarPouringStatus(t.status) ||
+                    isOrderSentStatus(t.status)
                 ) && (
                   <div className="space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300/75 block">
@@ -2002,11 +2077,13 @@ export function StaffFloorStage({
                         (t) =>
                           isPickupReadyStatus(t.status) ||
                           String(t.status || '').toLowerCase() === 'picked_up' ||
-                          isPouringStatus(t.status)
+                          isBarPouringStatus(t.status) ||
+                          isOrderSentStatus(t.status)
                       )
                       .map((ticket) => {
                         const ready = isPickupReadyStatus(ticket.status);
                         const picked = String(ticket.status || '').toLowerCase() === 'picked_up';
+                        const barPouring = isBarPouringStatus(ticket.status);
                         return (
                           <div
                             key={ticket.idempotency_key}
@@ -2016,7 +2093,9 @@ export function StaffFloorStage({
                                 ? 'bg-emerald-950/55 border-emerald-400/55'
                                 : picked
                                   ? 'bg-cyan-950/40 border-cyan-400/45'
-                                  : 'bg-plum/85 border-amber-400/35'
+                                  : barPouring
+                                    ? 'bg-amber-950/35 border-amber-400/45'
+                                    : 'bg-plum/85 border-violet-400/40'
                             }`}
                           >
                             <div className="min-w-0">
@@ -2025,10 +2104,14 @@ export function StaffFloorStage({
                               </p>
                               <p className="text-[10px] text-purple-200/75">
                                 {ready
-                                  ? 'Ready at Bar'
+                                  ? 'Ready at Service Well'
                                   : picked
                                     ? 'Picked Up • In Transit'
-                                    : 'Pouring at Bar'}
+                                    : barPouring
+                                      ? 'Bar Confirmed • Preparing'
+                                      : ticket.status === 'cached'
+                                        ? 'Cached Offline • Retrying'
+                                        : 'Waiting for Bar Confirmation'}
                               </p>
                             </div>
                             {ready ? (
@@ -2041,7 +2124,7 @@ export function StaffFloorStage({
                                 }}
                                 className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-400 text-midnight font-display font-extrabold text-[10px]"
                               >
-                                Pick Up
+                                Pick Up Order
                               </button>
                             ) : picked ? (
                               <button
@@ -2055,9 +2138,13 @@ export function StaffFloorStage({
                               >
                                 Delivered
                               </button>
+                            ) : barPouring ? (
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9px] font-extrabold uppercase tracking-wider text-amber-200">
+                                Bar Pouring
+                              </span>
                             ) : (
-                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[9px] font-extrabold text-amber-200">
-                                Pouring
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/45 text-[9px] font-extrabold uppercase tracking-wider text-violet-200">
+                                Order Sent
                               </span>
                             )}
                           </div>

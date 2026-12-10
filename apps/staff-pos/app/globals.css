@@ -253,6 +253,35 @@ input:focus-visible {
   animation: arrowGlideLoop 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+/* Order Sent (Pending Bar Confirmation): gliding minimalist paper airplane */
+@keyframes paperPlaneGlide {
+  0% {
+    transform: translate(-24px, 10px) rotate(-8deg);
+    opacity: 0;
+  }
+  25% {
+    transform: translate(0px, 0px) rotate(0deg);
+    opacity: 1;
+  }
+  65% {
+    transform: translate(0px, 0px) rotate(0deg);
+    opacity: 1;
+  }
+  90% {
+    transform: translate(28px, -12px) rotate(-6deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-24px, 10px) rotate(-8deg);
+    opacity: 0;
+  }
+}
+
+.paper-plane-glide {
+  animation: paperPlaneGlide 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
 @keyframes liquidPourLoop {
   0% {
     transform: translateY(100%);
