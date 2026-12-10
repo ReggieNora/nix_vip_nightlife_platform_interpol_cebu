@@ -78,6 +78,7 @@ function isBarCompletedStatus(status: DrinkTicket['status']): boolean {
     status === 'ready' ||
     status === 'poured' ||
     status === 'completed' ||
+    status === 'picked_up' ||
     status === 'delivered' ||
     status === 'settled' ||
     status === 'paid' ||

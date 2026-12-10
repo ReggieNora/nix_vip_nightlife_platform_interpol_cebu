@@ -415,6 +415,7 @@ export function StaffPosApp() {
     submit,
     fulfillManually,
     markReady,
+    markPickedUp,
     markDelivered,
     settleBooth,
     flushQueue,
@@ -706,8 +707,19 @@ export function StaffPosApp() {
     if (confirmingPickup) return;
     setConfirmingPickup(true);
     try {
-      await markDelivered(ticket.idempotency_key);
+      await markPickedUp(ticket.idempotency_key);
       setPickupAlertQueue((prev) => prev.filter((k) => k !== ticket.idempotency_key));
+      showToast(`Picked up Booth ${ticket.table_id} — tap Mark Delivered at the table`, 'info');
+    } finally {
+      setConfirmingPickup(false);
+    }
+  };
+
+  const handleMarkDelivered = async (ticket: DrinkTicket) => {
+    if (confirmingPickup) return;
+    setConfirmingPickup(true);
+    try {
+      await markDelivered(ticket.idempotency_key);
       showToast(`Confirmed delivery to Booth ${ticket.table_id}!`, 'success');
     } finally {
       setConfirmingPickup(false);
@@ -2211,6 +2223,7 @@ export function StaffPosApp() {
                       const isPreparing =
                         ticket.status === 'preparing' || ticket.status === 'making';
                       const isReadyAtBar = isPickupReadyStatus(ticket.status);
+                      const isPickedUp = ticket.status === 'picked_up';
                       const isDelivered = ticket.status === 'delivered';
                       const isSettled =
                         ticket.status === 'settled' ||
@@ -2226,13 +2239,15 @@ export function StaffPosApp() {
                           className={`relative overflow-hidden rounded-2xl p-3.5 cursor-pointer transition-all hover:brightness-110 active:scale-[0.99] ${
                             isReadyAtBar
                               ? 'bg-emerald-950/60 ready-card-glow'
-                              : isCached
-                                ? 'bg-amber-950/35 shadow-[0_0_20px_rgba(245,158,11,0.16),inset_0_0_18px_rgba(245,158,11,0.1)]'
-                                : isSent || isPreparing
-                                  ? 'bg-plum/90 border border-purple-500/20'
-                                  : isManual
-                                    ? 'bg-zinc-900/70 border border-amber-500/20 opacity-85'
-                                    : 'bg-emerald-950/25 border border-emerald-500/20 opacity-85'
+                              : isPickedUp
+                                ? 'bg-cyan-950/45 border border-cyan-400/50 shadow-[0_0_22px_rgba(34,211,238,0.16)]'
+                                : isCached
+                                  ? 'bg-amber-950/35 shadow-[0_0_20px_rgba(245,158,11,0.16),inset_0_0_18px_rgba(245,158,11,0.1)]'
+                                  : isSent || isPreparing
+                                    ? 'bg-plum/90 border border-purple-500/20'
+                                    : isManual
+                                      ? 'bg-zinc-900/70 border border-amber-500/20 opacity-85'
+                                      : 'bg-emerald-950/25 border border-emerald-500/20 opacity-85'
                           }`}
                         >
                           <TicketBottleBackdrop items={ticket.items} />
@@ -2276,6 +2291,12 @@ export function StaffPosApp() {
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/70 text-[10px] font-extrabold text-emerald-200 animate-pulse drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
                                 Ready at Bar
+                              </span>
+                            )}
+                            {isPickedUp && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/25 border border-cyan-300/70 text-[10px] font-extrabold text-cyan-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-pulse" />
+                                Picked Up • On the Way
                               </span>
                             )}
                             {isDelivered && (
@@ -2358,9 +2379,23 @@ export function StaffPosApp() {
                                 e.stopPropagation();
                                 void handleConfirmPickup(ticket);
                               }}
+                              className="w-full py-2.5 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-midnight font-display font-extrabold text-xs shadow-lg shadow-cyan-500/25 transition-all"
+                            >
+                              Picked Up
+                            </button>
+                          )}
+
+                          {isPickedUp && (
+                            <button
+                              type="button"
+                              disabled={confirmingPickup}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleMarkDelivered(ticket);
+                              }}
                               className="w-full py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-midnight font-display font-extrabold text-xs shadow-lg shadow-emerald-500/25 transition-all"
                             >
-                              Confirm Pickup → Mark Delivered
+                              Mark Delivered
                             </button>
                           )}
 
@@ -2710,7 +2745,7 @@ export function StaffPosApp() {
                     onClick={() => void handleConfirmPickup(activePickupTicket)}
                     className="w-full py-4 rounded-2xl bg-white hover:bg-emerald-50 active:scale-[0.98] disabled:opacity-60 text-emerald-950 font-display font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-all"
                   >
-                    {confirmingPickup ? 'Confirming Pickup...' : 'Confirm Pickup'}
+                    {confirmingPickup ? 'Confirming Pickup...' : 'Picked Up'}
                   </button>
                   {pickupAlertQueue.length > 1 && (
                     <p className="text-center text-[11px] font-bold text-emerald-100/85">
@@ -2797,6 +2832,7 @@ export function StaffPosApp() {
               )}
               onClose={() => setSelectedTicketKey(null)}
               onConfirmPickup={(t) => void handleConfirmPickup(t)}
+              onMarkDelivered={(t) => void handleMarkDelivered(t)}
               onRunManually={(t) => void handleManualOverride(t)}
               onSimBarReady={(t) => void markReady(t.idempotency_key)}
             />

@@ -17,6 +17,7 @@ interface TicketDetailModalProps {
   canSimBarReady?: boolean;
   onClose: () => void;
   onConfirmPickup: (ticket: DrinkTicket) => void;
+  onMarkDelivered?: (ticket: DrinkTicket) => void;
   onRunManually: (ticket: DrinkTicket) => void;
   onSimBarReady?: (ticket: DrinkTicket) => void;
 }
@@ -57,6 +58,12 @@ function getStatusBadge(status: DrinkTicket['status']): { label: string; classes
       classes: 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50',
     };
   }
+  if (status === 'picked_up') {
+    return {
+      label: 'Picked Up • On the Way',
+      classes: 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/55',
+    };
+  }
   if (status === 'delivered' || status === 'fulfilled_bar') {
     return {
       label: 'Delivered',
@@ -91,6 +98,7 @@ export function TicketDetailModal({
   canSimBarReady = false,
   onClose,
   onConfirmPickup,
+  onMarkDelivered,
   onRunManually,
   onSimBarReady,
 }: TicketDetailModalProps) {
@@ -176,6 +184,7 @@ export function TicketDetailModal({
         ticket.status === 'poured' ||
         ticket.status === 'completed')
   );
+  const isPickedUp = Boolean(ticket && ticket.status === 'picked_up');
   const isDelivered = Boolean(
     ticket && (ticket.status === 'delivered' || ticket.status === 'fulfilled_bar')
   );
@@ -186,8 +195,12 @@ export function TicketDetailModal({
   const isSent = ticket?.status === 'sent';
 
   const readyTimestamp =
-    ticket && (isReady || isDelivered)
+    ticket && (isReady || isPickedUp || isDelivered)
       ? ticket.ready_at || ticket.updated_at || null
+      : null;
+  const pickedUpTimestamp =
+    ticket && (isPickedUp || isDelivered)
+      ? ticket.picked_up_at || ticket.updated_at || null
       : null;
   const deliveredTimestamp =
     ticket && isDelivered ? ticket.delivered_at || ticket.updated_at || null : null;
@@ -367,10 +380,26 @@ export function TicketDetailModal({
                   <span className="flex items-center gap-2 text-purple-100">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        deliveredTimestamp || isManual ? 'bg-cyan-400' : 'bg-purple-800'
+                        pickedUpTimestamp || isManual ? 'bg-cyan-400' : 'bg-purple-800'
                       }`}
                     />
                     Server Picked Up
+                  </span>
+                  <span className="font-mono text-[11px] text-purple-200">
+                    {isManual
+                      ? formatExactTime(ticket.updated_at)
+                      : formatExactTime(pickedUpTimestamp)}
+                  </span>
+                </li>
+
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-purple-100">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        deliveredTimestamp || isManual ? 'bg-emerald-400' : 'bg-purple-800'
+                      }`}
+                    />
+                    Delivered to Table
                   </span>
                   <span className="font-mono text-[11px] text-purple-200">
                     {isManual
@@ -389,9 +418,20 @@ export function TicketDetailModal({
                 type="button"
                 disabled={busy}
                 onClick={() => onConfirmPickup(ticket)}
+                className="w-full py-3 rounded-2xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-60 text-midnight font-display font-extrabold text-sm shadow-lg shadow-cyan-500/25 transition-all"
+              >
+                {busy ? 'Confirming...' : 'Picked Up'}
+              </button>
+            )}
+
+            {isPickedUp && onMarkDelivered && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onMarkDelivered(ticket)}
                 className="w-full py-3 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 text-midnight font-display font-extrabold text-sm shadow-lg shadow-emerald-500/25 transition-all"
               >
-                {busy ? 'Confirming...' : 'Confirm Pickup'}
+                {busy ? 'Confirming...' : 'Mark Delivered'}
               </button>
             )}
 

@@ -683,7 +683,68 @@ export async function markTicketReady(
 }
 
 /**
- * Marks a ticket as picked up and delivered to the VIP booth (`status: 'delivered'`).
+ * Marks a ticket as picked up from the bar by the server (`status: 'picked_up'`).
+ * Keeps the patron's live order tracker active in "On the Way" until the server confirms table drop-off.
+ */
+export async function markTicketPickedUp(
+  idempotencyKey: string
+): Promise<DrinkTicket | null> {
+  await removeOfflineTicket(idempotencyKey);
+
+  const localTickets = readLocalTickets();
+  const existing = localTickets.find((t) => t.idempotency_key === idempotencyKey);
+  const nowIso = new Date().toISOString();
+
+  const updatedTicket: DrinkTicket = existing
+    ? {
+        ...existing,
+        status: 'picked_up',
+        ready_at: existing.ready_at || existing.updated_at || nowIso,
+        picked_up_at: nowIso,
+        updated_at: nowIso,
+      }
+    : {
+        id: generateUuid(),
+        idempotency_key: idempotencyKey,
+        table_id: 'VIP',
+        items: [],
+        status: 'picked_up',
+        created_at: nowIso,
+        ready_at: nowIso,
+        picked_up_at: nowIso,
+        updated_at: nowIso,
+        venue_id: 'interpol-cebu',
+      };
+
+  upsertLocalTicket(updatedTicket, true);
+
+  if (isNixDemoMode()) {
+    void mirrorTicketToLocalBridge(updatedTicket);
+  } else {
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase
+        .from('drink_tickets')
+        .update({
+          status: 'picked_up',
+          updated_at: nowIso,
+        })
+        .eq('idempotency_key', idempotencyKey);
+
+      if (error) {
+        const res = await upsertTicketInSupabase(updatedTicket, 5000);
+        if (res.missingTable) {
+          void mirrorTicketToLocalBridge(updatedTicket);
+        }
+      }
+    }
+  }
+
+  return updatedTicket;
+}
+
+/**
+ * Marks a ticket as delivered at the VIP booth (`status: 'delivered'`).
  */
 export async function markTicketDelivered(
   idempotencyKey: string
@@ -759,6 +820,7 @@ export async function reopenTicket(
     ...existing,
     status: 'sent',
     ready_at: null,
+    picked_up_at: null,
     delivered_at: null,
     updated_at: nowIso,
   };

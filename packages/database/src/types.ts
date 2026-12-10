@@ -34,6 +34,7 @@ export type DrinkTicketStatus =
   | 'ready'
   | 'poured'
   | 'completed'
+  | 'picked_up'
   | 'delivered'
   | 'settled'
   | 'paid'
@@ -59,6 +60,7 @@ export interface DrinkTicket {
   created_at: string;
   updated_at?: string;
   ready_at?: string | null;
+  picked_up_at?: string | null;
   delivered_at?: string | null;
   venue_id?: string;
   staff_name?: string;

@@ -12,6 +12,7 @@ import {
   markFulfilledBar,
   markFulfilledManually,
   markTicketDelivered,
+  markTicketPickedUp,
   markTicketPreparing,
   markTicketReady,
   readDemoZeroSpendFlag,
@@ -40,6 +41,7 @@ const ADVANCED_STATUSES = new Set<DrinkTicketStatus>([
   'ready',
   'poured',
   'completed',
+  'picked_up',
   'delivered',
   'settled',
   'paid',
@@ -92,6 +94,7 @@ function mergeTicketLists(base: DrinkTicket[], incoming: DrinkTicket[]): DrinkTi
       ...existing,
       ...t,
       ready_at: isReopened ? null : (t.ready_at ?? existing?.ready_at ?? null),
+      picked_up_at: isReopened ? null : (t.picked_up_at ?? existing?.picked_up_at ?? null),
       delivered_at: isReopened ? null : (t.delivered_at ?? existing?.delivered_at ?? null),
     });
   }
@@ -564,6 +567,18 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     [refreshPendingCount]
   );
 
+  const markPickedUp = useCallback(
+    async (idempotencyKey: string) => {
+      const updated = await markTicketPickedUp(idempotencyKey);
+      if (updated) {
+        setTickets((prev) => mergeTicketLists(prev, [updated]));
+      }
+      await refreshPendingCount();
+      return updated;
+    },
+    [refreshPendingCount]
+  );
+
   const markDelivered = useCallback(
     async (idempotencyKey: string) => {
       const updated = await markTicketDelivered(idempotencyKey);
@@ -651,6 +666,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     fulfillManually,
     markPreparing,
     markReady,
+    markPickedUp,
     markDelivered,
     fulfillBar,
     recallTicket,
