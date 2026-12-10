@@ -28,6 +28,65 @@ const STAR_RATING_LABELS: Record<number, string> = {
   1: '1.0 • Needs Attention',
 };
 
+// Deterministic effervescent champagne bubbles for the "Pouring at Bar" hero orb (28 particles)
+const CHAMPAGNE_BUBBLES: ReadonlyArray<{
+  leftPct: number;
+  bottomPct: number;
+  sizeClass: string;
+  durationSec: number;
+  delaySec: number;
+  driftPx: number;
+}> = [
+  { leftPct: 12, bottomPct: 2, sizeClass: 'w-1 h-1', durationSec: 2.3, delaySec: 0.1, driftPx: 4 },
+  { leftPct: 18, bottomPct: 8, sizeClass: 'w-0.5 h-0.5', durationSec: 1.9, delaySec: 0.7, driftPx: -3 },
+  { leftPct: 22, bottomPct: 4, sizeClass: 'w-1.5 h-1.5', durationSec: 2.8, delaySec: 1.4, driftPx: 5 },
+  { leftPct: 26, bottomPct: 10, sizeClass: 'w-0.5 h-0.5', durationSec: 2.1, delaySec: 0.3, driftPx: -4 },
+  { leftPct: 30, bottomPct: 1, sizeClass: 'w-1 h-1', durationSec: 2.6, delaySec: 1.9, driftPx: 3 },
+  { leftPct: 34, bottomPct: 6, sizeClass: 'w-1 h-1', durationSec: 1.85, delaySec: 0.9, driftPx: -5 },
+  { leftPct: 38, bottomPct: 12, sizeClass: 'w-1.5 h-1.5', durationSec: 3.1, delaySec: 2.2, driftPx: 4 },
+  { leftPct: 41, bottomPct: 3, sizeClass: 'w-0.5 h-0.5', durationSec: 2.0, delaySec: 0.5, driftPx: -2 },
+  { leftPct: 45, bottomPct: 9, sizeClass: 'w-1 h-1', durationSec: 2.45, delaySec: 1.6, driftPx: 5 },
+  { leftPct: 48, bottomPct: 0, sizeClass: 'w-1.5 h-1.5', durationSec: 2.95, delaySec: 0.2, driftPx: -4 },
+  { leftPct: 51, bottomPct: 7, sizeClass: 'w-0.5 h-0.5', durationSec: 1.8, delaySec: 1.1, driftPx: 3 },
+  { leftPct: 54, bottomPct: 4, sizeClass: 'w-1 h-1', durationSec: 2.35, delaySec: 2.5, driftPx: -3 },
+  { leftPct: 58, bottomPct: 11, sizeClass: 'w-1.5 h-1.5', durationSec: 3.05, delaySec: 0.8, driftPx: 6 },
+  { leftPct: 61, bottomPct: 2, sizeClass: 'w-0.5 h-0.5', durationSec: 1.95, delaySec: 1.8, driftPx: -4 },
+  { leftPct: 65, bottomPct: 6, sizeClass: 'w-1 h-1', durationSec: 2.7, delaySec: 0.4, driftPx: 4 },
+  { leftPct: 69, bottomPct: 9, sizeClass: 'w-1 h-1', durationSec: 2.15, delaySec: 2.1, driftPx: -5 },
+  { leftPct: 73, bottomPct: 3, sizeClass: 'w-1.5 h-1.5', durationSec: 3.2, delaySec: 1.2, driftPx: 3 },
+  { leftPct: 77, bottomPct: 7, sizeClass: 'w-0.5 h-0.5', durationSec: 1.9, delaySec: 2.7, driftPx: -3 },
+  { leftPct: 81, bottomPct: 1, sizeClass: 'w-1 h-1', durationSec: 2.5, delaySec: 0.6, driftPx: 4 },
+  { leftPct: 86, bottomPct: 8, sizeClass: 'w-0.5 h-0.5', durationSec: 2.2, delaySec: 1.5, driftPx: -4 },
+  { leftPct: 15, bottomPct: 14, sizeClass: 'w-1 h-1', durationSec: 2.4, delaySec: 2.4, driftPx: 3 },
+  { leftPct: 28, bottomPct: 16, sizeClass: 'w-0.5 h-0.5', durationSec: 1.85, delaySec: 1.3, driftPx: -2 },
+  { leftPct: 43, bottomPct: 15, sizeClass: 'w-1 h-1', durationSec: 2.65, delaySec: 2.8, driftPx: 5 },
+  { leftPct: 56, bottomPct: 13, sizeClass: 'w-0.5 h-0.5', durationSec: 2.05, delaySec: 0.15, driftPx: -4 },
+  { leftPct: 67, bottomPct: 15, sizeClass: 'w-1.5 h-1.5', durationSec: 2.9, delaySec: 1.7, driftPx: 3 },
+  { leftPct: 79, bottomPct: 12, sizeClass: 'w-1 h-1', durationSec: 2.25, delaySec: 2.0, driftPx: -3 },
+  { leftPct: 36, bottomPct: 5, sizeClass: 'w-0.5 h-0.5', durationSec: 1.95, delaySec: 2.6, driftPx: 4 },
+  { leftPct: 63, bottomPct: 0, sizeClass: 'w-1 h-1', durationSec: 2.55, delaySec: 1.0, driftPx: -5 },
+];
+
+// Sparkling fizz clusters shimmering along the undulating ~62% champagne meniscus surface
+const MENISCUS_FIZZ_CLUSTERS: ReadonlyArray<{
+  leftPct: number;
+  topPx: number;
+  sizeClass: string;
+  durationSec: number;
+  delaySec: number;
+}> = [
+  { leftPct: 16, topPx: 2, sizeClass: 'w-1 h-1', durationSec: 1.4, delaySec: 0.1 },
+  { leftPct: 24, topPx: 0, sizeClass: 'w-1.5 h-1.5', durationSec: 1.7, delaySec: 0.5 },
+  { leftPct: 33, topPx: 3, sizeClass: 'w-1 h-1', durationSec: 1.2, delaySec: 0.9 },
+  { leftPct: 42, topPx: -1, sizeClass: 'w-1.5 h-1.5', durationSec: 1.6, delaySec: 0.25 },
+  { leftPct: 50, topPx: 2, sizeClass: 'w-1 h-1', durationSec: 1.35, delaySec: 0.75 },
+  { leftPct: 58, topPx: 0, sizeClass: 'w-1.5 h-1.5', durationSec: 1.85, delaySec: 1.1 },
+  { leftPct: 67, topPx: 3, sizeClass: 'w-1 h-1', durationSec: 1.25, delaySec: 0.4 },
+  { leftPct: 75, topPx: 1, sizeClass: 'w-1.5 h-1.5', durationSec: 1.65, delaySec: 0.85 },
+  { leftPct: 83, topPx: 2, sizeClass: 'w-1 h-1', durationSec: 1.5, delaySec: 0.2 },
+  { leftPct: 47, topPx: 4, sizeClass: 'w-0.5 h-0.5', durationSec: 1.15, delaySec: 1.3 },
+];
+
 const PAGER_WHEEL_FADE_MASK = {
   WebkitMaskImage:
     'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
@@ -1327,6 +1386,44 @@ export function VipPassOverlay({
                         <span className="liquid-wave-fast absolute left-1/2 top-0 w-[256px] h-[256px] rounded-[43%] bg-gradient-to-t from-amber-500/45 via-amber-400/30 to-amber-300/20" />
                         {/* Organic Rotating Wave Layer 2 (9s linear infinite reverse) */}
                         <span className="liquid-wave-slow absolute left-1/2 -top-[3%] w-[268px] h-[268px] rounded-[47%] bg-gradient-to-t from-amber-500/35 via-amber-400/25 to-amber-200/20" />
+
+                        {/* Subtle Champagne Foam / Effervescence Shimmer Along the Undulating Meniscus */}
+                        <span className="absolute inset-x-0 -top-1 h-3 bg-gradient-to-b from-amber-100/35 via-amber-200/20 to-transparent blur-[2px]" />
+                        {isOrderPouring && (
+                          <>
+                            {MENISCUS_FIZZ_CLUSTERS.map((fizz, idx) => (
+                              <span
+                                key={`fizz-${idx}`}
+                                className={`champagne-fizz absolute rounded-full bg-amber-100/75 shadow-[0_0_4px_rgba(251,191,36,0.7)] ${fizz.sizeClass}`}
+                                style={{
+                                  left: `${fizz.leftPct}%`,
+                                  top: `${fizz.topPx}px`,
+                                  animationDuration: `${fizz.durationSec}s`,
+                                  animationDelay: `${fizz.delaySec}s`,
+                                }}
+                              />
+                            ))}
+
+                            {/* Rising Effervescent Golden Champagne Bubbles (28 particles) */}
+                            <span className="absolute inset-x-0 top-[2%] h-[112px] overflow-hidden">
+                              {CHAMPAGNE_BUBBLES.map((b, idx) => (
+                                <span
+                                  key={`bubble-${idx}`}
+                                  className={`champagne-bubble absolute rounded-full bg-amber-200/60 shadow-[0_0_2px_rgba(251,191,36,0.55)] ${b.sizeClass}`}
+                                  style={
+                                    {
+                                      left: `${b.leftPct}%`,
+                                      bottom: `${b.bottomPct}%`,
+                                      animationDuration: `${b.durationSec}s`,
+                                      animationDelay: `${b.delaySec}s`,
+                                      '--bubble-drift': `${b.driftPx}px`,
+                                    } as React.CSSProperties
+                                  }
+                                />
+                              ))}
+                            </span>
+                          </>
+                        )}
                       </span>
                     </span>
 

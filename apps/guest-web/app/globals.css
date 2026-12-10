@@ -263,6 +263,58 @@ body {
   animation: nixAmberHaloBreathe 2.4s ease-in-out infinite;
 }
 
+/* Stage 2 (Pouring at Bar): effervescent rising champagne bubbles & surface meniscus fizz */
+@keyframes bubbleRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.65);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.82;
+  }
+  55% {
+    transform: translate3d(var(--bubble-drift, 3px), -50px, 0) scale(1);
+    opacity: 0.9;
+  }
+  88% {
+    transform: translate3d(calc(var(--bubble-drift, 3px) * -0.55), -90px, 0) scale(1.1);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(0, -104px, 0) scale(0.35);
+    opacity: 0;
+  }
+}
+
+@keyframes champagneFizzPop {
+  0%,
+  100% {
+    transform: scale(0.55);
+    opacity: 0.22;
+  }
+  45% {
+    transform: scale(1.25);
+    opacity: 0.92;
+  }
+  75% {
+    transform: scale(0.85);
+    opacity: 0.48;
+  }
+}
+
+.champagne-bubble {
+  animation-name: bubbleRise;
+  animation-timing-function: ease-in;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.champagne-fizz {
+  animation-name: champagneFizzPop;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
 /* Stage 3 (On the Way): energetic double emerald sonar pulse */
 @keyframes nixEmeraldSonar {
   0% {
@@ -334,6 +386,8 @@ body {
   .liquid-wave-fast,
   .liquid-wave-slow,
   .amber-halo-breathe,
+  .champagne-bubble,
+  .champagne-fizz,
   .emerald-sonar-ring,
   .arrow-glide-loop,
   .delivered-strip-settle {
