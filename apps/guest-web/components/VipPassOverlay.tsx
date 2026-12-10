@@ -538,10 +538,17 @@ export function VipPassOverlay({
     const stageLabel =
       stageIndex === 2 ? 'On the Way' : stageIndex === 1 ? 'Pouring at Bar' : 'Order Sent';
 
+    const validTimestamps = inFlight
+      .map((t) => new Date(t.created_at).getTime())
+      .filter((ms) => Number.isFinite(ms) && ms > 0);
+    const createdAtMs =
+      validTimestamps.length > 0 ? Math.min(...validTimestamps) : Date.now();
+
     return {
       stageIndex,
       stageLabel,
       summaryLabel,
+      createdAtMs,
       ticketCount: inFlight.length,
       ticketKeys: inFlight.map((t) => t.idempotency_key || t.id),
     };
@@ -1261,6 +1268,12 @@ export function VipPassOverlay({
               ? deliveredConfirmation.summaryLabel.replace(/\s*•\s*\+/, ' +').toUpperCase()
               : '';
             const serverUpper = boothInfo.assignedServer.name.toUpperCase();
+            const orderElapsedSec = heroOrder
+              ? Math.max(0, Math.floor((nowMs - heroOrder.createdAtMs) / 1000))
+              : 0;
+            const orderElapsedLabel = `${Math.floor(orderElapsedSec / 60)}:${String(
+              orderElapsedSec % 60
+            ).padStart(2, '0')} ELAPSED`;
 
             return (
               <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center">
@@ -1501,15 +1514,19 @@ export function VipPassOverlay({
                       {/* Morphing Icon Slot: Bell / Thumbs-Up / Delivered Check / Stage 1-3 Icons */}
                       <div
                         className={`relative flex items-center justify-center ${
-                          isOrderOnTheWay ? 'w-14 h-7 overflow-hidden' : 'w-9 h-9'
+                          isOrderSent
+                            ? 'w-16 h-9 overflow-hidden'
+                            : isOrderOnTheWay
+                              ? 'w-14 h-7 overflow-hidden'
+                              : 'w-9 h-9'
                         }`}
                         style={
-                          isOrderOnTheWay
+                          isOrderSent || isOrderOnTheWay
                             ? {
                                 WebkitMaskImage:
-                                  'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
+                                  'linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)',
                                 maskImage:
-                                  'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
+                                  'linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)',
                               }
                             : undefined
                         }
@@ -1543,20 +1560,26 @@ export function VipPassOverlay({
                             <path d="M20 6 9 17l-5-5" />
                           </svg>
                         ) : isOrderSent ? (
-                          /* Stage 1 Icon: Crisp Checkmark-Circle */
-                          <svg
-                            className="w-7 h-7 text-white drop-shadow-sm"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                          >
-                            <circle cx="12" cy="12" r="9.5" />
-                            <path d="m8.5 12.5 2.4 2.4 4.8-5.2" />
-                          </svg>
+                          /* Stage 1 Icon: Gliding Minimalist Paper Airplane with Subtle Speed Trail */
+                          <div className="paper-plane-glide relative flex items-center justify-center">
+                            <svg
+                              className="w-7 h-7 text-white drop-shadow-sm overflow-visible"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                            >
+                              {/* Faint motion lines / speed trail */}
+                              <path d="M1.5 17.5 4.8 15.8" strokeOpacity="0.45" strokeWidth="1.5" />
+                              <path d="M3.2 20.5 6.8 18.7" strokeOpacity="0.3" strokeWidth="1.4" />
+                              {/* Minimalist Paper Airplane */}
+                              <path d="M21.5 3.5 10.6 14.4" />
+                              <path d="M21.5 3.5 14.5 21l-3.9-6.6L4 10.5 21.5 3.5Z" />
+                            </svg>
+                          </div>
                         ) : isOrderPouring ? (
                           /* Stage 2 Icon: Crisp Cocktail / Martini Glass */
                           <svg
@@ -1676,17 +1699,9 @@ export function VipPassOverlay({
                         <span className="max-w-[134px] text-[8.5px] font-extrabold uppercase tracking-[0.09em] leading-snug text-white/90 line-clamp-2 drop-shadow-sm">
                           {deliveredHeroSummary}
                         </span>
-                      ) : isOrderSent ? (
-                        <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-100/95 drop-shadow-sm">
-                          SENT TO BAR
-                        </span>
-                      ) : isOrderPouring ? (
-                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-white/95 drop-shadow-sm">
-                          PREPARING ORDER
-                        </span>
-                      ) : isOrderOnTheWay ? (
-                        <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-white/95 drop-shadow-sm">
-                          {serverUpper} IS BRINGING IT
+                      ) : isOrderSent || isOrderPouring || isOrderOnTheWay ? (
+                        <span className="tracking-[0.16em] text-xs font-semibold text-purple-200/80 mt-1 tabular-nums drop-shadow-sm">
+                          {orderElapsedLabel}
                         </span>
                       ) : (
                         <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-100/90 drop-shadow-sm">

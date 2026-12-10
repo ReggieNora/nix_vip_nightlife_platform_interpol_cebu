@@ -342,6 +342,35 @@ body {
   animation: nixEmeraldSonar 1.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+/* Stage 1 (Order Sent): gliding minimalist paper airplane with crisp center beat */
+@keyframes paperPlaneGlide {
+  0% {
+    transform: translate(-28px, 12px) rotate(-8deg);
+    opacity: 0;
+  }
+  25% {
+    transform: translate(0px, 0px) rotate(0deg);
+    opacity: 1;
+  }
+  65% {
+    transform: translate(0px, 0px) rotate(0deg);
+    opacity: 1;
+  }
+  90% {
+    transform: translate(32px, -14px) rotate(-6deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-28px, 12px) rotate(-8deg);
+    opacity: 0;
+  }
+}
+
+.paper-plane-glide {
+  animation: paperPlaneGlide 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
 /* Stage 3 (On the Way): left-to-right gliding forward chevrons with crisp center beat */
 @keyframes arrowGlideLoop {
   0% {
@@ -399,6 +428,7 @@ body {
   .champagne-bubble,
   .champagne-fizz,
   .emerald-sonar-ring,
+  .paper-plane-glide,
   .arrow-glide-loop,
   .delivered-strip-settle {
     animation: none;
