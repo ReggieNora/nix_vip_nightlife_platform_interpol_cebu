@@ -196,7 +196,30 @@ body {
   animation: nixOrderSentRipple 1.15s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
 }
 
-/* Stage 2 (Pouring at Bar): organic sloshing amber-gold liquid waves & breathing halo */
+/* Stage 2 (Pouring at Bar): organic sloshing amber-gold liquid waves, rising pour loop & breathing halo */
+@keyframes liquidPourLoop {
+  0% {
+    transform: translateY(100%);
+    opacity: 0.9;
+  }
+  65% {
+    transform: translateY(38%);
+    opacity: 1;
+  }
+  85% {
+    transform: translateY(38%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(38%);
+    opacity: 0;
+  }
+}
+
+.liquid-pour-loop {
+  animation: liquidPourLoop 4.5s ease-in-out infinite;
+}
+
 @keyframes nixLiquidWaveForward {
   0% {
     transform: translateX(-50%) rotate(0deg);
@@ -263,6 +286,7 @@ body {
   .thumbs-up-pop,
   .emerald-shockwave-ring,
   .order-sent-ripple,
+  .liquid-pour-loop,
   .liquid-wave-fast,
   .liquid-wave-slow,
   .amber-halo-breathe,

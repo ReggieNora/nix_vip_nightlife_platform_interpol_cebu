@@ -1297,23 +1297,25 @@ export function VipPassOverlay({
                                   }`
                     }`}
                   >
-                    {/* Stage 2 Interior: Animated Warm Champagne-Amber Sloshing Liquid Wave (~62% fill) */}
+                    {/* Stage 2 Interior: Continuous Rising Champagne-Amber Pour Loop (~4.5s) + Sloshing Liquid Waves */}
                     <span
                       aria-hidden="true"
                       className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-[5] transition-opacity duration-500 ${
                         isOrderPouring ? 'opacity-100' : 'opacity-0'
                       }`}
                     >
-                      {/* Warm Lower Liquid Base Wash */}
-                      <span className="absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-amber-500/45 via-amber-400/25 to-transparent" />
-                      {/* Organic Rotating Wave Layer 1 (6s linear infinite, ~62% height) */}
                       <span
-                        className="liquid-wave-fast absolute left-1/2 top-[38%] w-[256px] h-[256px] rounded-[43%] bg-gradient-to-t from-amber-500/45 via-amber-400/30 to-amber-300/20"
-                      />
-                      {/* Organic Rotating Wave Layer 2 (9s linear infinite reverse, ~64% height) */}
-                      <span
-                        className="liquid-wave-slow absolute left-1/2 top-[36%] w-[268px] h-[268px] rounded-[47%] bg-gradient-to-t from-amber-500/35 via-amber-400/25 to-amber-200/20"
-                      />
+                        className={`absolute inset-0 ${
+                          isOrderPouring ? 'liquid-pour-loop' : 'translate-y-full'
+                        }`}
+                      >
+                        {/* Warm Lower Liquid Base Wash */}
+                        <span className="absolute inset-x-0 top-[6%] bottom-[-45%] bg-gradient-to-t from-amber-500/45 via-amber-400/25 to-transparent" />
+                        {/* Organic Rotating Wave Layer 1 (6s linear infinite) */}
+                        <span className="liquid-wave-fast absolute left-1/2 top-0 w-[256px] h-[256px] rounded-[43%] bg-gradient-to-t from-amber-500/45 via-amber-400/30 to-amber-300/20" />
+                        {/* Organic Rotating Wave Layer 2 (9s linear infinite reverse) */}
+                        <span className="liquid-wave-slow absolute left-1/2 -top-[3%] w-[268px] h-[268px] rounded-[47%] bg-gradient-to-t from-amber-500/35 via-amber-400/25 to-amber-200/20" />
+                      </span>
                     </span>
 
                     {/* Radial Clock-Sweep ("Unshading Pie") Cooldown Overlay (Manual Page Cooldown Only) */}
