@@ -2351,6 +2351,7 @@ export function StaffPosApp() {
                 settledTabs={settledTabs}
                 floorAssignments={floorAssignments}
                 getServerRatingSummary={getServerRatingSummary}
+                compRequests={compRequests}
                 pendingCompCount={pendingCompRequestsCount}
                 onAssignBooth={handleAssignFloorBooth}
                 onAssignSection={handleAssignFloorSection}

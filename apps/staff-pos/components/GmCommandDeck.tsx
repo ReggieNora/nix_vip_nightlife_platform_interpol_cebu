@@ -15,6 +15,7 @@ import {
   type ServerRatingSummary,
   type TablePageRequest,
 } from '@nix/database';
+import type { CompDiscountRequest } from './compRequests';
 import type { SettledTabRecord } from './CustomerTabModal';
 import type { StaffBoothViewModel } from './StaffFloorStage';
 
@@ -25,6 +26,7 @@ interface GmCommandDeckProps {
   settledTabs: Record<string, SettledTabRecord>;
   floorAssignments: Record<string, FloorServerKey>;
   getServerRatingSummary: (serverKey: FloorServerKey) => ServerRatingSummary;
+  compRequests: CompDiscountRequest[];
   pendingCompCount: number;
   onAssignBooth: (boothCode: string, serverKey: FloorServerKey) => Promise<void>;
   onAssignSection: (boothCodes: string[], serverKey: FloorServerKey) => Promise<void>;
@@ -96,6 +98,7 @@ export function GmCommandDeck({
   settledTabs,
   floorAssignments,
   getServerRatingSummary,
+  compRequests,
   pendingCompCount,
   onAssignBooth,
   onAssignSection,
@@ -104,6 +107,7 @@ export function GmCommandDeck({
 }: GmCommandDeckProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageMode, setStageMode] = useState<GmStageMode>('volume');
+  const [kpiIndex, setKpiIndex] = useState<number>(0);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
@@ -232,6 +236,116 @@ export function GmCommandDeck({
   }, [settledTabs, tablesWithLiveSpend]);
 
   const nixFeeSplitPhp = Math.round(nightTotalVolumePhp * NIX_PLATFORM_FEE_RATE);
+
+  // Live Open Tab Balance across active, unsettled booths
+  const { openTabBalancePhp, openBoothCount } = useMemo(() => {
+    let balanceSum = 0;
+    let openCount = 0;
+
+    for (const table of tablesWithLiveSpend) {
+      const code = normalizeBoothCode(table.code);
+      const boothTickets = tickets.filter(
+        (t) =>
+          normalizeBoothCode(t.table_id) === code &&
+          !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())
+      );
+      const settledTickets = boothTickets.filter((t) =>
+        ['settled', 'paid', 'closed'].includes(String(t.status || '').toLowerCase())
+      );
+      const unsettledTickets = boothTickets.filter(
+        (t) =>
+          !['settled', 'paid', 'closed'].includes(String(t.status || '').toLowerCase()) &&
+          t.items.length > 0
+      );
+      const isSettled =
+        Boolean(settledTabs[code]) ||
+        (settledTickets.length > 0 && unsettledTickets.length === 0);
+      const isActive =
+        table.status !== 'available' || boothTickets.length > 0 || isSettled;
+
+      if (!isActive || isSettled) continue;
+
+      openCount += 1;
+      const hasPriorSettlement = settledTickets.length > 0;
+      const unsettledSpend = unsettledTickets.reduce(
+        (sum, t) => sum + t.items.reduce((s, item) => s + item.qty * item.unit_price_php, 0),
+        0
+      );
+      const grossOpen = (hasPriorSettlement ? 0 : table.baseSpendPhp) + unsettledSpend;
+      const boothOpenDue = hasPriorSettlement
+        ? Math.max(0, unsettledSpend - table.approvedCompPhp)
+        : Math.max(
+            0,
+            Math.max(table.minSpendPhp, grossOpen) - table.approvedCompPhp - table.depositPhp
+          );
+      balanceSum += boothOpenDue;
+    }
+
+    return { openTabBalancePhp: balanceSum, openBoothCount: openCount };
+  }, [settledTabs, tablesWithLiveSpend, tickets]);
+
+  const avgBoothSpendPhp =
+    activeBoothCount > 0 ? Math.round(nightTotalVolumePhp / activeBoothCount) : 0;
+
+  const { approvedCompsTotalPhp, approvedCompsCount, topPendingComp } = useMemo(() => {
+    const approved = compRequests.filter((r) => r.status === 'approved');
+    const pending = compRequests.filter((r) => r.status === 'pending');
+    return {
+      approvedCompsTotalPhp: approved.reduce(
+        (sum, r) => sum + Math.max(0, r.discountAmountPhp),
+        0
+      ),
+      approvedCompsCount: approved.length,
+      topPendingComp: pending[0] ?? null,
+    };
+  }, [compRequests]);
+
+  const ownerKpiSlides = useMemo(
+    () => [
+      {
+        id: 'volume',
+        eyebrow: "TONIGHT'S VOLUME",
+        value: formatPhpCurrency(nightTotalVolumePhp),
+        sublabel: `${activeBoothCount} / 9 BOOTHS ACTIVE`,
+      },
+      {
+        id: 'open_tabs',
+        eyebrow: 'OPEN TAB BALANCE',
+        value: formatPhpCurrency(openTabBalancePhp),
+        sublabel: `${openBoothCount} OPEN BOOTH${openBoothCount === 1 ? '' : 'S'}`,
+      },
+      {
+        id: 'avg_spend',
+        eyebrow: 'AVG BOOTH SPEND',
+        value: formatPhpCurrency(avgBoothSpendPhp),
+        sublabel: 'PER ACTIVE BOOTH',
+      },
+      {
+        id: 'comps',
+        eyebrow: 'COMPS TONIGHT',
+        value: formatPhpCurrency(approvedCompsTotalPhp),
+        sublabel: `${approvedCompsCount} COMP${approvedCompsCount === 1 ? '' : 'S'} APPROVED`,
+      },
+      {
+        id: 'nix_split',
+        eyebrow: 'NIX FEE SPLIT (2.5%)',
+        value: formatPhpCurrency(nixFeeSplitPhp),
+        sublabel: 'NET PARTNER SHARE',
+      },
+    ],
+    [
+      activeBoothCount,
+      approvedCompsCount,
+      approvedCompsTotalPhp,
+      avgBoothSpendPhp,
+      nightTotalVolumePhp,
+      nixFeeSplitPhp,
+      openBoothCount,
+      openTabBalancePhp,
+    ]
+  );
+
+  const activeKpiSlide = ownerKpiSlides[kpiIndex] ?? ownerKpiSlides[0];
 
   // Trigger champagne-gold shockwave pulse whenever tonight's volume increases
   useEffect(() => {
@@ -478,7 +592,7 @@ export function GmCommandDeck({
         aria-hidden={drawerSnap === 'expanded' && !isDragging}
         className="absolute inset-0 z-10 flex flex-col items-center justify-center px-4 pb-[154px] bg-transparent"
       >
-        {/* MODE A: TONIGHT'S VOLUME HERO ORB */}
+        {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (OR PENDING COMP OVERRIDE) */}
         <div
           className={`absolute inset-x-0 top-0 bottom-[154px] flex flex-col items-center justify-center px-5 text-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             stageMode === 'volume'
@@ -487,85 +601,122 @@ export function GmCommandDeck({
           }`}
         >
           <div className="relative flex items-center justify-center">
-            {/* Champagne-Gold & Violet Ambient Breathing Halo */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute w-[226px] h-[226px] rounded-full border border-amber-300/40 shadow-[0_0_52px_rgba(251,191,36,0.28),0_0_88px_rgba(147,51,234,0.32)] amber-halo-breathe"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute w-[246px] h-[246px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.14)_0%,rgba(147,51,234,0.12)_52%,transparent_72%)] blur-md amber-halo-breathe"
-            />
+            {/* Warm Amber Ambient Breathing Halo (+ Urgent Sonar When Comp Approval Pending) */}
+            {topPendingComp ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-300/85 shadow-[0_0_44px_rgba(245,158,11,0.55)] staff-page-sonar"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-52 h-52 rounded-full border border-amber-200/70 staff-page-sonar"
+                  style={{ animationDelay: '0.65s' }}
+                />
+              </>
+            ) : (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-amber-300/45 shadow-[0_0_54px_rgba(245,158,11,0.38)] amber-halo-breathe"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(217,119,6,0.08)_55%,transparent_74%)] blur-md amber-halo-breathe"
+                />
+              </>
+            )}
+
             {volumePulseKey > 0 && (
               <span
                 key={`gm-pulse-${volumePulseKey}`}
                 aria-hidden="true"
-                className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.45)] gm-volume-shockwave"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-200/85 shadow-[0_0_42px_rgba(251,191,36,0.55)] gm-volume-shockwave"
               />
             )}
 
-            {/* Signature w-52 h-52 Circular GM Volume Orb */}
+            {/* Signature w-52 h-52 Solid Amber-Gold Core Hero Orb */}
             <button
               type="button"
-              onClick={() => setStageMode('map')}
-              aria-label={`Tonight's VIP volume ${formatPhpCurrency(nightTotalVolumePhp)}, ${activeBoothCount} of 9 booths active. Tap to view floor map.`}
-              className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1 px-4 bg-gradient-to-br from-[#2d1659] via-[#1c0e3a] to-[#36154a] border border-amber-300/55 shadow-[0_0_62px_rgba(245,158,11,0.26),0_0_96px_rgba(139,92,246,0.36),inset_0_2px_22px_rgba(254,243,199,0.22)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              onClick={() => {
+                if (topPendingComp) {
+                  onOpenLegacyOps();
+                  return;
+                }
+                setKpiIndex((prev) => (prev + 1) % ownerKpiSlides.length);
+              }}
+              aria-label={
+                topPendingComp
+                  ? `Pending comp request for Booth ${topPendingComp.tableCode} (${formatPhpCurrency(topPendingComp.discountAmountPhp)}). Tap to review.`
+                  : `${activeKpiSlide.eyebrow}: ${activeKpiSlide.value}, ${activeKpiSlide.sublabel}. Tap to cycle nightly KPI stats.`
+              }
+              className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] hover:brightness-105 active:scale-95 transition-all duration-200 cursor-pointer"
             >
-              {/* Subtle champagne sheen at top rim */}
+              {/* Luminous Top Specular Dome Highlight */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_12%,rgba(254,243,199,0.2)_0%,transparent_54%)]"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_8%,rgba(255,255,255,0.34)_0%,rgba(254,243,199,0.08)_38%,transparent_64%)]"
               />
 
-              <span className="relative z-10 text-[9.5px] font-extrabold uppercase tracking-[0.22em] text-amber-200/90">
-                TONIGHT&apos;S VOLUME
-              </span>
-
-              <span className="relative z-10 font-display font-extrabold text-[30px] leading-none tracking-tight text-white tabular-nums drop-shadow-[0_2px_12px_rgba(7,4,15,0.85)] mt-0.5">
-                {formatPhpCurrency(nightTotalVolumePhp)}
-              </span>
-
-              <span className="relative z-10 mt-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-200/90 tabular-nums">
-                {activeBoothCount} / 9 BOOTHS ACTIVE
-              </span>
-
-              <span className="relative z-10 mt-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-amber-300/30 text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-100/90">
-                <span>Floor Map</span>
-                <svg
-                  className="w-2.5 h-2.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.4"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
+              {topPendingComp ? (
+                <div
+                  key={`pending-comp-${topPendingComp.id}`}
+                  className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </span>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-white drop-shadow-sm">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+                    COMP • {topPendingComp.tableCode}
+                  </span>
+                  <span className="font-display font-extrabold text-[28px] leading-none tracking-tight text-white tabular-nums drop-shadow-sm mt-0.5">
+                    {formatPhpCurrency(topPendingComp.discountAmountPhp)}
+                  </span>
+                  <span className="max-w-[152px] text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-white/90 truncate drop-shadow-sm mt-0.5">
+                    {topPendingComp.requestedBy} • TAP TO REVIEW
+                  </span>
+                  {pendingCompCount > 1 && (
+                    <span className="mt-1 px-2 py-0.5 rounded-full bg-black/20 text-[9px] font-extrabold text-white tabular-nums">
+                      +{pendingCompCount - 1} more pending
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div
+                    key={activeKpiSlide.id}
+                    className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1"
+                  >
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
+                      {activeKpiSlide.eyebrow}
+                    </span>
+
+                    <span className="font-display font-extrabold text-[30px] leading-none tracking-tight text-white tabular-nums drop-shadow-sm mt-0.5">
+                      {activeKpiSlide.value}
+                    </span>
+
+                    <span className="mt-1 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white/90 tabular-nums drop-shadow-sm">
+                      {activeKpiSlide.sublabel}
+                    </span>
+                  </div>
+
+                  {/* 5 Compact KPI Indicator Dots Inside Bottom Edge of Orb */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute bottom-5 inset-x-0 z-10 flex items-center justify-center gap-1.5"
+                  >
+                    {ownerKpiSlides.map((slide, idx) => (
+                      <span
+                        key={slide.id}
+                        className={`h-1.5 rounded-full transition-all duration-200 ${
+                          idx === kpiIndex
+                            ? 'w-3.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]'
+                            : 'w-1.5 bg-white/40'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
             </button>
-          </div>
-
-          {/* Live Nix Platform Fee Split Ticker + Pending Comp Shortcut */}
-          <div className="mt-5 flex flex-col items-center gap-2">
-            <p className="text-[11px] font-semibold tracking-wide text-purple-200/75 tabular-nums">
-              Nix Platform Split (2.5%):{' '}
-              <span className="font-bold text-amber-300">
-                {formatPhpCurrency(nixFeeSplitPhp)}
-              </span>
-            </p>
-
-            {pendingCompCount > 0 && (
-              <button
-                type="button"
-                onClick={onOpenLegacyOps}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-[10px] font-extrabold text-amber-200 transition-colors"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
-                <span>
-                  {pendingCompCount} Pending Comp Approval{pendingCompCount > 1 ? 's' : ''} →
-                </span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -724,9 +875,30 @@ export function GmCommandDeck({
             <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
               On-Shift Staff Roster
             </span>
-            <span className="text-[10px] font-semibold text-amber-300/85">
-              {drawerSnap === 'expanded' ? 'Slide down for stage' : 'Slide up to assign'}
-            </span>
+            <button
+              type="button"
+              data-no-drawer-drag="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setDrawerSnap('peek');
+                setStageMode((prev) => {
+                  const next = prev === 'volume' ? 'map' : 'volume';
+                  if (next === 'volume') {
+                    setQuickMapBoothCode(null);
+                    setHighlightedServerKey(null);
+                  }
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold tracking-wide transition-colors ${
+                stageMode === 'map'
+                  ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                  : 'bg-white/[0.06] hover:bg-amber-500/15 border-amber-300/35 text-amber-200/95'
+              }`}
+            >
+              <span>{stageMode === 'map' ? 'KPI Orb' : 'Floor Map'}</span>
+            </button>
           </div>
 
           {/* Horizontal Scrollable On-Shift Staff Strip */}

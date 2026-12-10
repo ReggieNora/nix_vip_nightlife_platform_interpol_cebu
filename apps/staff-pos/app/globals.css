@@ -328,6 +328,21 @@ input:focus-visible {
   animation: gmVolumeShockwave 1.15s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
 }
 
+@keyframes gmKpiCrossfade {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.gm-kpi-fade {
+  animation: gmKpiCrossfade 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .liquid-slosh-primary {
   transform-origin: 50% 25%;
   animation: nixConcaveSloshPrimary 3.2s ease-in-out infinite alternate;
@@ -405,6 +420,8 @@ input:focus-visible {
   .liquid-slosh-primary,
   .liquid-slosh-secondary,
   .amber-halo-breathe,
+  .gm-volume-shockwave,
+  .gm-kpi-fade,
   .champagne-bubble,
   .champagne-fizz {
     animation: none;
