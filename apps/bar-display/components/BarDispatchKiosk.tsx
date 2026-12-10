@@ -750,10 +750,11 @@ export function BarDispatchKiosk() {
   const isFocusedPreparing = Boolean(focusedTicket && isPreparingOrderStatus(focusedTicket.status));
   const isIncomingStrobeActive = unacknowledgedTickets.length > 0;
   const isShowingOrbFlash = orbFlash !== null;
+  const isDispatchActive = activeTickets.length > 0 || isShowingOrbFlash;
   const isLiquidActive = isFocusedPreparing && !isShowingOrbFlash;
 
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden overscroll-none select-none touch-manipulation text-purple-50 flex flex-col bg-[#090512] bg-[radial-gradient(ellipse_88%_42%_at_50%_0%,rgba(126,34,206,0.32)_0%,rgba(76,29,149,0.14)_48%,transparent_80%),radial-gradient(circle_at_76%_54%,rgba(245,158,11,0.12)_0%,transparent_48%)]">
+    <main className="relative h-[100dvh] w-full overflow-hidden overscroll-none select-none touch-manipulation text-purple-50 flex flex-col bg-[#090512] bg-[radial-gradient(ellipse_88%_42%_at_50%_0%,rgba(126,34,206,0.32)_0%,rgba(76,29,149,0.14)_48%,transparent_80%),radial-gradient(circle_at_50%_52%,rgba(147,51,234,0.14)_0%,transparent_54%)]">
       {/* Subtle Peripheral Ambient Pulse When New Order Arrives */}
       {isIncomingStrobeActive && (
         <div
@@ -1015,34 +1016,19 @@ export function BarDispatchKiosk() {
       </header>
 
       {/* =================================================================== */}
-      {/* LANDSCAPE iPadOS THUMB-ZONE SPLIT STAGE (12-COL ZERO-SCROLL GRID)   */}
+      {/* LEXUS LFA SLIDING HERO ORB STAGE (0 ACTIVE CENTER <-> ACTIVE RIGHT) */}
       {/* =================================================================== */}
-      <section className="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-5 px-5 pb-2 overflow-hidden">
-        {/* LEFT STAGE (7-8 COLS): CLEAN 2-COL ACTIVE TICKET RAIL */}
-        <div className="col-span-12 md:col-span-7 lg:col-span-8 flex flex-col min-h-0 overflow-hidden">
-          {/* 2-Column iPad Active Ticket Grid with Generous Unclipped Top Padding */}
-          {activeTickets.length === 0 ? (
-            <div className="flex-1 min-h-0 mt-4 rounded-3xl bg-white/[0.025] flex flex-col items-center justify-center text-center px-6">
-              <div className="w-12 h-12 rounded-2xl bg-purple-500/15 flex items-center justify-center mb-3">
-                <svg
-                  className="w-6 h-6 text-purple-300/80"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-              </div>
-              <p className="font-display font-bold text-base text-purple-100">
-                No Active Tickets in Well
-              </p>
-              <p className="text-xs text-purple-300/65 mt-1 max-w-xs">
-                Incoming VIP bottle &amp; mixer orders from Staff POS will appear here instantly.
-              </p>
-            </div>
-          ) : (
+      <section className="relative z-10 flex-1 min-h-0 px-5 pb-2 overflow-hidden">
+        {/* LEFT STAGE: BORDERLESS ACTIVE TICKET RAIL (PURE BACKGROUND WHEN 0 ACTIVE) */}
+        <div
+          aria-hidden={activeTickets.length === 0}
+          className={`absolute top-0 bottom-[280px] md:bottom-0 left-5 right-5 md:right-[39%] lg:right-[35%] flex flex-col min-h-0 overflow-hidden transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            activeTickets.length > 0
+              ? 'opacity-100 translate-x-0 pointer-events-auto'
+              : 'opacity-0 -translate-x-8 pointer-events-none'
+          }`}
+        >
+          {activeTickets.length > 0 && (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pt-4 px-1.5 pb-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
                 {activeTickets.map((ticket) => {
@@ -1163,9 +1149,16 @@ export function BarDispatchKiosk() {
           )}
         </div>
 
-        {/* RIGHT DOCK (4-5 COLS): DOMINANT-THUMB 2-STEP HERO ORB (ACCEPT -> POURING -> READY) */}
-        <div className="col-span-12 md:col-span-5 lg:col-span-4 flex flex-col items-center justify-center relative min-h-0">
-          <div className="relative flex items-center justify-center">
+        {/* SLIDING HERO ORB LAYER: DEAD-CENTER WHEN IDLE, GLIDES TO RIGHT THUMB ZONE WHEN ACTIVE */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div
+            className={`w-full flex flex-col items-center justify-center transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+              isDispatchActive
+                ? 'translate-y-[30%] md:translate-y-0 md:translate-x-[30.5%] lg:translate-x-[32.5%]'
+                : 'translate-x-0 translate-y-0'
+            }`}
+          >
+            <div className="pointer-events-auto relative flex items-center justify-center">
             {/* Ambient / Status Halo Rings Behind the w-64 Hero Orb */}
             {isShowingOrbFlash ? (
               <>
@@ -1442,14 +1435,15 @@ export function BarDispatchKiosk() {
             </button>
           </div>
 
-          {/* Step-Specific Helper Text Beneath Orb */}
-          <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/65 text-center">
-            {isFocusedPending
-              ? 'Tap orb or press Space to confirm receipt'
-              : isFocusedPreparing
-                ? 'Tap orb or press Space when ready for pickup'
-                : 'Waiting for next VIP table order'}
-          </p>
+            {/* Step-Specific Helper Text Beneath Orb */}
+            <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/65 text-center">
+              {isFocusedPending
+                ? 'Tap orb or press Space to confirm receipt'
+                : isFocusedPreparing
+                  ? 'Tap orb or press Space when ready for pickup'
+                  : 'Waiting for next VIP table order'}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -1457,7 +1451,7 @@ export function BarDispatchKiosk() {
       {/* BOTTOM iPad DOCK: PERSISTENT NIGHTLY RECENTLY BUMPED + RECALL       */}
       {/* =================================================================== */}
       <footer className="relative z-20 shrink-0 px-5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md px-3.5 py-2 flex items-center gap-3">
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md pl-12 pr-3.5 py-2 flex items-center gap-3">
           <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-300/70">
             Recently Bumped
           </span>
