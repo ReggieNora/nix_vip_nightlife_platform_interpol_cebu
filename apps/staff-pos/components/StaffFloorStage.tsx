@@ -1,0 +1,1868 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatPhpCurrency,
+  VIP_DRINK_CATALOG,
+  type DrinkCatalogCategory,
+  type DrinkTicket,
+  type DrinkTicketItem,
+  type StaffTableSnapshot,
+  type TablePageRequest,
+} from '@nix/database';
+import type { CompDiscountRequest } from './compRequests';
+import type { SettledTabRecord } from './CustomerTabModal';
+
+export interface StaffBoothViewModel extends StaffTableSnapshot {
+  grossSpendPhp: number;
+  approvedCompPhp: number;
+  pendingCompCount: number;
+  currentSpendPhp: number;
+  pct: number;
+}
+
+export type FloorDrawerSubView = 'menu' | 'tab';
+
+interface StaffFloorStageProps {
+  booths: StaffBoothViewModel[];
+  focusedBoothCode: string;
+  onSelectBooth: (code: string) => void;
+  tickets: DrinkTicket[];
+  visiblePendingTablePages: TablePageRequest[];
+  settledTabs: Record<string, SettledTabRecord>;
+  compRequests: CompDiscountRequest[];
+  outOfStockSkus: Record<string, true>;
+  cart: Record<string, number>;
+  orderNotes: string;
+  submitting: boolean;
+  isOnline: boolean;
+  demoMode: boolean;
+  ownerUnlocked: boolean;
+  staffName: string;
+  acknowledgingPageId: string | null;
+  confirmingPickup: boolean;
+  onAcknowledgePage: (page: TablePageRequest) => Promise<void>;
+  onConfirmPickup: (ticket: DrinkTicket) => Promise<void>;
+  onMarkDelivered: (ticket: DrinkTicket) => Promise<void>;
+  onSimBarReady: (ticketKey: string) => Promise<void>;
+  onAdjustCart: (skuId: string, delta: number) => void;
+  onChangeOrderNotes: (notes: string) => void;
+  onSendToBar: () => Promise<boolean>;
+  onSettleBooth: (record: SettledTabRecord) => void;
+  onOpenCompModal: (tableCode: string) => void;
+  onOpenCustomerTabModal: (tableCode: string) => void;
+  onInspectTicket: (ticketKey: string) => void;
+}
+
+const DRAWER_PEEK_HEIGHT = 144;
+const QUICK_NOTES = ['With Sparklers', 'Extra Ice', 'Rush VIP', 'Chilled Glasses'];
+
+const CHAMPAGNE_BUBBLES: Array<{
+  x: number;
+  startY: number;
+  r: number;
+  durationSec: number;
+  delaySec: number;
+  driftPx: number;
+}> = [
+  { x: 24, startY: 162, r: 1.4, durationSec: 2.3, delaySec: -0.4, driftPx: 4 },
+  { x: 46, startY: 150, r: 2.1, durationSec: 2.8, delaySec: -1.7, driftPx: -3 },
+  { x: 68, startY: 168, r: 1.2, durationSec: 1.9, delaySec: -0.9, driftPx: 5 },
+  { x: 92, startY: 158, r: 2.3, durationSec: 3.1, delaySec: -2.2, driftPx: -4 },
+  { x: 118, startY: 166, r: 1.5, durationSec: 2.1, delaySec: -0.2, driftPx: 3 },
+  { x: 142, startY: 152, r: 1.9, durationSec: 2.6, delaySec: -1.4, driftPx: -5 },
+  { x: 166, startY: 160, r: 1.3, durationSec: 2.0, delaySec: -2.6, driftPx: 4 },
+  { x: 190, startY: 170, r: 2.2, durationSec: 2.9, delaySec: -0.8, driftPx: -3 },
+  { x: 214, startY: 156, r: 1.4, durationSec: 2.2, delaySec: -1.9, driftPx: 5 },
+  { x: 238, startY: 164, r: 2.0, durationSec: 2.7, delaySec: -0.5, driftPx: -4 },
+  { x: 262, startY: 154, r: 1.2, durationSec: 1.8, delaySec: -1.2, driftPx: 3 },
+  { x: 286, startY: 168, r: 2.3, durationSec: 3.0, delaySec: -2.4, driftPx: -5 },
+  { x: 310, startY: 158, r: 1.6, durationSec: 2.4, delaySec: -0.7, driftPx: 4 },
+  { x: 334, startY: 166, r: 1.9, durationSec: 2.5, delaySec: -1.6, driftPx: -3 },
+  { x: 358, startY: 152, r: 1.3, durationSec: 2.0, delaySec: -2.1, driftPx: 5 },
+  { x: 382, startY: 162, r: 2.1, durationSec: 2.8, delaySec: -0.3, driftPx: -4 },
+  { x: 36, startY: 132, r: 1.2, durationSec: 2.5, delaySec: -1.1, driftPx: 3 },
+  { x: 80, startY: 138, r: 1.7, durationSec: 2.9, delaySec: -2.0, driftPx: -4 },
+  { x: 130, startY: 128, r: 1.3, durationSec: 2.1, delaySec: -0.6, driftPx: 4 },
+  { x: 178, startY: 136, r: 2.0, durationSec: 3.2, delaySec: -2.7, driftPx: -3 },
+  { x: 226, startY: 130, r: 1.5, durationSec: 2.3, delaySec: -1.3, driftPx: 4 },
+  { x: 274, startY: 140, r: 1.8, durationSec: 2.6, delaySec: -0.9, driftPx: -4 },
+  { x: 322, startY: 132, r: 1.3, durationSec: 2.0, delaySec: -1.8, driftPx: 3 },
+  { x: 370, startY: 138, r: 1.9, durationSec: 2.7, delaySec: -2.5, driftPx: -3 },
+];
+
+const MENISCUS_FIZZ_CLUSTERS: Array<{
+  x: number;
+  y: number;
+  r: number;
+  durationSec: number;
+  delaySec: number;
+}> = [
+  { x: 42, y: 30, r: 1.5, durationSec: 1.5, delaySec: -0.3 },
+  { x: 86, y: 33, r: 1.9, durationSec: 1.8, delaySec: -1.0 },
+  { x: 124, y: 32, r: 1.4, durationSec: 1.4, delaySec: -0.6 },
+  { x: 168, y: 27, r: 1.7, durationSec: 2.0, delaySec: -1.4 },
+  { x: 212, y: 26, r: 1.4, durationSec: 1.6, delaySec: -0.2 },
+  { x: 256, y: 31, r: 1.9, durationSec: 1.9, delaySec: -0.9 },
+  { x: 298, y: 33, r: 1.5, durationSec: 1.5, delaySec: -1.3 },
+  { x: 342, y: 30, r: 1.7, durationSec: 1.7, delaySec: -0.5 },
+  { x: 376, y: 26, r: 1.3, durationSec: 1.4, delaySec: -1.1 },
+];
+
+function normalizeBoothCode(code: string | null | undefined): string {
+  return String(code || '').trim().toUpperCase();
+}
+
+function getZoneDisplayLabel(zone: StaffTableSnapshot['zone']): string {
+  if (zone === 'dj') return 'DJ Booth';
+  if (zone === 'vip') return 'VIP Couch';
+  return 'High-Top';
+}
+
+function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
+  const s = String(status || '').toLowerCase();
+  return s === 'ready' || s === 'poured' || s === 'completed';
+}
+
+function isPouringStatus(status: DrinkTicket['status']): boolean {
+  const s = String(status || '').toLowerCase();
+  return s === 'pending' || s === 'sent' || s === 'preparing' || s === 'making' || s === 'cached';
+}
+
+function isSettledStatus(status: DrinkTicket['status']): boolean {
+  const s = String(status || '').toLowerCase();
+  return s === 'settled' || s === 'paid' || s === 'closed';
+}
+
+function isCanceledStatus(status: DrinkTicket['status']): boolean {
+  const s = String(status || '').toLowerCase();
+  return s === 'canceled' || s === 'cancelled' || s === 'void';
+}
+
+function summarizeTicketItems(ticket: DrinkTicket): string {
+  if (!ticket.items || ticket.items.length === 0) return 'VIP Order';
+  const primary = ticket.items[0];
+  const cleanName = primary.name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const extraCount = Math.max(0, ticket.items.length - 1);
+  return `${primary.qty}× ${cleanName}${extraCount > 0 ? ` +${extraCount} more` : ''}`;
+}
+
+function generateQuickSettlementRef(prefix: 'GC' | 'CS', tableCode: string): string {
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-CEB-${tableCode}-${rand}`;
+}
+
+type HeroOrbAction =
+  | {
+      priority: 1;
+      kind: 'guest_page';
+      boothCode: string;
+      page: TablePageRequest;
+    }
+  | {
+      priority: 2;
+      kind: 'pickup_ready';
+      boothCode: string;
+      ticket: DrinkTicket;
+    }
+  | {
+      priority: 3;
+      kind: 'in_transit';
+      boothCode: string;
+      ticket: DrinkTicket;
+    }
+  | {
+      priority: 4;
+      kind: 'pouring';
+      boothCode: string;
+      ticket: DrinkTicket;
+    }
+  | {
+      priority: 5;
+      kind: 'idle_add_drink';
+      boothCode: string;
+    };
+
+export function StaffFloorStage({
+  booths,
+  focusedBoothCode,
+  onSelectBooth,
+  tickets,
+  visiblePendingTablePages,
+  settledTabs,
+  compRequests,
+  outOfStockSkus,
+  cart,
+  orderNotes,
+  submitting,
+  isOnline,
+  demoMode,
+  ownerUnlocked,
+  acknowledgingPageId,
+  confirmingPickup,
+  onAcknowledgePage,
+  onConfirmPickup,
+  onMarkDelivered,
+  onSimBarReady,
+  onAdjustCart,
+  onChangeOrderNotes,
+  onSendToBar,
+  onSettleBooth,
+  onOpenCompModal,
+  onOpenCustomerTabModal,
+  onInspectTicket,
+}: StaffFloorStageProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
+  const [drawerSubView, setDrawerSubView] = useState<FloorDrawerSubView>('tab');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
+  const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
+  const [settleMethod, setSettleMethod] = useState<'gcash' | 'cash'>('gcash');
+  const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
+  const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
+
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    baseTranslateY: number;
+    maxTranslateY: number;
+    axis: 'undecided' | 'vertical' | 'horizontal';
+    moved: boolean;
+  } | null>(null);
+
+  const focusedIndex = useMemo(() => {
+    const idx = booths.findIndex(
+      (b) => normalizeBoothCode(b.code) === normalizeBoothCode(focusedBoothCode)
+    );
+    return idx >= 0 ? idx : 0;
+  }, [booths, focusedBoothCode]);
+
+  const focusedBooth = booths[focusedIndex] || booths[0];
+
+  const cycleBooth = useCallback(
+    (delta: number) => {
+      if (booths.length <= 1) return;
+      const nextIndex = (focusedIndex + delta + booths.length) % booths.length;
+      const next = booths[nextIndex];
+      if (next) {
+        onSelectBooth(next.code);
+      }
+    },
+    [booths, focusedIndex, onSelectBooth]
+  );
+
+  // Per-booth ticket & page indexing for instant priority resolution and status pills
+  const boothStateByCode = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        pendingPage: TablePageRequest | null;
+        readyTicket: DrinkTicket | null;
+        pickedUpTicket: DrinkTicket | null;
+        pouringTicket: DrinkTicket | null;
+        unsettledTickets: DrinkTicket[];
+        settledTickets: DrinkTicket[];
+        isSettled: boolean;
+      }
+    >();
+
+    for (const booth of booths) {
+      const code = normalizeBoothCode(booth.code);
+      const pendingPage =
+        visiblePendingTablePages.find((p) => normalizeBoothCode(p.table_code) === code) || null;
+
+      const boothTickets = tickets
+        .filter((t) => normalizeBoothCode(t.table_id) === code && !isCanceledStatus(t.status))
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+      const settledTickets = boothTickets.filter((t) => isSettledStatus(t.status));
+      const unsettledTickets = boothTickets.filter(
+        (t) => !isSettledStatus(t.status) && t.items.length > 0
+      );
+
+      const readyTicket = unsettledTickets.find((t) => isPickupReadyStatus(t.status)) || null;
+      const pickedUpTicket =
+        unsettledTickets.find((t) => String(t.status || '').toLowerCase() === 'picked_up') || null;
+      const pouringTicket = unsettledTickets.find((t) => isPouringStatus(t.status)) || null;
+
+      const hasLocalSettled = Boolean(settledTabs[booth.code]);
+      const isSettled =
+        unsettledTickets.length === 0 &&
+        (hasLocalSettled || (settledTickets.length > 0 && boothTickets.length > 0));
+
+      map.set(code, {
+        pendingPage,
+        readyTicket,
+        pickedUpTicket,
+        pouringTicket,
+        unsettledTickets,
+        settledTickets,
+        isSettled,
+      });
+    }
+
+    return map;
+  }, [booths, settledTabs, tickets, visiblePendingTablePages]);
+
+  const focusedCodeNorm = normalizeBoothCode(focusedBooth?.code);
+  const focusedState = boothStateByCode.get(focusedCodeNorm) ?? {
+    pendingPage: null,
+    readyTicket: null,
+    pickedUpTicket: null,
+    pouringTicket: null,
+    unsettledTickets: [],
+    settledTickets: [],
+    isSettled: false,
+  };
+
+  // Resolve Hero Orb Priority (1 -> 2 -> 3 -> 4 -> Idle Default)
+  // Always prefers the focused booth within each tier while surfacing urgent pages/pickups from other booths
+  const heroAction = useMemo<HeroOrbAction>(() => {
+    // Priority 1: Active Guest Page (focused booth first, else any active pending page)
+    const urgentPage = focusedState.pendingPage || visiblePendingTablePages[0] || null;
+    if (urgentPage) {
+      return {
+        priority: 1,
+        kind: 'guest_page',
+        boothCode: normalizeBoothCode(urgentPage.table_code) || focusedBooth.code,
+        page: urgentPage,
+      };
+    }
+
+    // Priority 2: Bar Order Ready for Pickup (focused booth first, else any active booth)
+    const anyReadyTicket =
+      focusedState.readyTicket ||
+      tickets
+        .filter((t) => isPickupReadyStatus(t.status) && t.items.length > 0)
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())[0] ||
+      null;
+    if (anyReadyTicket) {
+      return {
+        priority: 2,
+        kind: 'pickup_ready',
+        boothCode: normalizeBoothCode(anyReadyTicket.table_id) || focusedBooth.code,
+        ticket: anyReadyTicket,
+      };
+    }
+
+    // Priority 3: Order In Transit (picked_up -> awaiting Mark Delivered)
+    const anyPickedUpTicket =
+      focusedState.pickedUpTicket ||
+      tickets
+        .filter(
+          (t) => String(t.status || '').toLowerCase() === 'picked_up' && t.items.length > 0
+        )
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())[0] ||
+      null;
+    if (anyPickedUpTicket) {
+      return {
+        priority: 3,
+        kind: 'in_transit',
+        boothCode: normalizeBoothCode(anyPickedUpTicket.table_id) || focusedBooth.code,
+        ticket: anyPickedUpTicket,
+      };
+    }
+
+    // Priority 4: Order Pouring at Bar for focused booth
+    if (focusedState.pouringTicket) {
+      return {
+        priority: 4,
+        kind: 'pouring',
+        boothCode: focusedBooth.code,
+        ticket: focusedState.pouringTicket,
+      };
+    }
+
+    // Idle Default: ADD DRINK for focused booth
+    return {
+      priority: 5,
+      kind: 'idle_add_drink',
+      boothCode: focusedBooth.code,
+    };
+  }, [focusedBooth.code, focusedState, tickets, visiblePendingTablePages]);
+
+  // Financial & itemized breakdown for the focused booth's Live Tab view
+  const focusedTabMetrics = useMemo(() => {
+    const byKey = new Map<
+      string,
+      { sku_id: string; name: string; qty: number; unitPricePhp: number; lineTotalPhp: number }
+    >();
+
+    for (const ticket of focusedState.unsettledTickets) {
+      for (const item of ticket.items) {
+        const key = item.sku_id || item.name.toLowerCase();
+        const existing = byKey.get(key);
+        if (existing) {
+          existing.qty += item.qty;
+          existing.lineTotalPhp += item.qty * item.unit_price_php;
+        } else {
+          byKey.set(key, {
+            sku_id: item.sku_id,
+            name: item.name,
+            qty: item.qty,
+            unitPricePhp: item.unit_price_php,
+            lineTotalPhp: item.qty * item.unit_price_php,
+          });
+        }
+      }
+    }
+
+    const unsettledItems = Array.from(byKey.values());
+    const hasPriorSettlement = focusedState.settledTickets.length > 0;
+    const baseSpend = hasPriorSettlement ? 0 : focusedBooth.baseSpendPhp;
+    const ticketsSpend = unsettledItems.reduce((sum, i) => sum + i.lineTotalPhp, 0);
+    const grossOrderedPhp = baseSpend + ticketsSpend;
+
+    const boothComps = compRequests.filter(
+      (r) => normalizeBoothCode(r.tableCode) === focusedCodeNorm
+    );
+    const approvedComps = boothComps.filter((r) => r.status === 'approved');
+    const pendingComps = boothComps.filter((r) => r.status === 'pending');
+    const approvedCompPhp = approvedComps.reduce(
+      (sum, r) => sum + Math.max(0, r.discountAmountPhp),
+      0
+    );
+
+    const netOrderedPhp = Math.max(0, grossOrderedPhp - approvedCompPhp);
+    const minSpendPhp = focusedBooth.minSpendPhp;
+    const depositPhp = hasPriorSettlement ? 0 : focusedBooth.depositPhp;
+
+    const minSpendRemainingPhp = focusedState.isSettled
+      ? 0
+      : Math.max(0, minSpendPhp - netOrderedPhp);
+    const minSpendPct = focusedState.isSettled
+      ? 100
+      : minSpendPhp <= 0
+        ? 100
+        : Math.min(100, Math.round((netOrderedPhp / minSpendPhp) * 100));
+
+    const remainingBalanceDue = focusedState.isSettled
+      ? 0
+      : hasPriorSettlement
+        ? Math.max(0, ticketsSpend - approvedCompPhp)
+        : Math.max(0, Math.max(minSpendPhp, grossOrderedPhp) - approvedCompPhp - depositPhp);
+
+    return {
+      unsettledItems,
+      hasPriorSettlement,
+      baseSpend,
+      grossOrderedPhp,
+      approvedComps,
+      pendingComps,
+      approvedCompPhp,
+      netOrderedPhp,
+      minSpendPhp,
+      depositPhp,
+      minSpendRemainingPhp,
+      minSpendPct,
+      remainingBalanceDue,
+    };
+  }, [compRequests, focusedBooth, focusedCodeNorm, focusedState]);
+
+  const filteredCatalog = useMemo(() => {
+    if (selectedCategory === 'all') return VIP_DRINK_CATALOG;
+    return VIP_DRINK_CATALOG.filter((item) => item.category === selectedCategory);
+  }, [selectedCategory]);
+
+  const cartItems = useMemo<DrinkTicketItem[]>(() => {
+    return VIP_DRINK_CATALOG.filter((item) => (cart[item.sku_id] ?? 0) > 0).map((item) => ({
+      sku_id: item.sku_id,
+      name: item.name,
+      qty: cart[item.sku_id] ?? 0,
+      unit_price_php: item.unit_price_php,
+    }));
+  }, [cart]);
+
+  const cartCount = useMemo(() => cartItems.reduce((sum, i) => sum + i.qty, 0), [cartItems]);
+  const cartTotalPhp = useMemo(
+    () => cartItems.reduce((sum, i) => sum + i.qty * i.unit_price_php, 0),
+    [cartItems]
+  );
+
+  // Keyboard arrow shortcuts for desktop booth cycling when peeked
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (drawerSnap !== 'peek') return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowRight') {
+        cycleBooth(1);
+      } else if (e.key === 'ArrowLeft') {
+        cycleBooth(-1);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [cycleBooth, drawerSnap]);
+
+  // 2D Axis-locked Grab Handle & Booth Header Drag/Swipe Handlers
+  const handleDrawerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest('button[data-no-drawer-drag="true"]')) {
+      return;
+    }
+    const stageHeight = stageRef.current?.clientHeight || 580;
+    const maxTranslateY = Math.max(180, stageHeight - DRAWER_PEEK_HEIGHT);
+    const baseTranslateY = drawerSnap === 'peek' ? maxTranslateY : 0;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseTranslateY,
+      maxTranslateY,
+      axis: 'undecided',
+      moved: false,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+  };
+
+  const handleDrawerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+
+    if (drag.axis === 'undecided') {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15 && booths.length > 1) {
+        drag.axis = 'horizontal';
+      } else {
+        drag.axis = 'vertical';
+      }
+      drag.moved = true;
+    }
+
+    if (drag.axis === 'horizontal') {
+      const clampedX = Math.max(-88, Math.min(88, dx));
+      setHorizontalSwipeX(clampedX);
+    } else if (drag.axis === 'vertical') {
+      const nextY = Math.max(0, Math.min(drag.maxTranslateY, drag.baseTranslateY + dy));
+      setDrawerDragY(nextY);
+    }
+  };
+
+  const handleDrawerPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const { axis, moved, maxTranslateY } = drag;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    setDrawerDragY(null);
+    setHorizontalSwipeX(0);
+
+    if (!moved) {
+      // Pure tap on header/grab-handle toggles drawer; opening defaults to Live Tab
+      setDrawerSnap((prev) => {
+        if (prev === 'peek') {
+          setDrawerSubView('tab');
+          return 'expanded';
+        }
+        return 'peek';
+      });
+      return;
+    }
+
+    if (axis === 'horizontal') {
+      if (dx <= -36) {
+        cycleBooth(1);
+      } else if (dx >= 36) {
+        cycleBooth(-1);
+      }
+      return;
+    }
+
+    const threshold = Math.min(64, maxTranslateY * 0.18);
+    if (drawerSnap === 'expanded') {
+      setDrawerSnap(dy > threshold ? 'peek' : 'expanded');
+    } else {
+      if (dy < -threshold) {
+        setDrawerSubView('tab');
+        setDrawerSnap('expanded');
+      } else {
+        setDrawerSnap('peek');
+      }
+    }
+  };
+
+  const handleOrbPress = async () => {
+    if (heroAction.kind === 'guest_page') {
+      onSelectBooth(heroAction.boothCode);
+      await onAcknowledgePage(heroAction.page);
+      return;
+    }
+    if (heroAction.kind === 'pickup_ready') {
+      onSelectBooth(heroAction.boothCode);
+      await onConfirmPickup(heroAction.ticket);
+      return;
+    }
+    if (heroAction.kind === 'in_transit') {
+      onSelectBooth(heroAction.boothCode);
+      await onMarkDelivered(heroAction.ticket);
+      return;
+    }
+    if (heroAction.kind === 'pouring') {
+      // Allow tapping Pouring orb to open Drink Menu to add more items if requested
+      setDrawerSubView('menu');
+      setDrawerSnap('expanded');
+      return;
+    }
+    // Priority 5: Idle ADD DRINK -> Expand drawer directly into Drink Menu
+    setDrawerSubView('menu');
+    setDrawerSnap('expanded');
+  };
+
+  const handleSendToBarAndCollapse = async () => {
+    const ok = await onSendToBar();
+    if (ok) {
+      setDrawerSnap('peek');
+    }
+  };
+
+  const handleQuickSettleBooth = () => {
+    if (!focusedBooth || focusedState.isSettled) return;
+    const record: SettledTabRecord = {
+      tableCode: focusedBooth.code,
+      method: settleMethod,
+      amountPaidPhp: focusedTabMetrics.remainingBalanceDue,
+      referenceId: generateQuickSettlementRef(
+        settleMethod === 'gcash' ? 'GC' : 'CS',
+        focusedBooth.code
+      ),
+      settledAt: new Date().toISOString(),
+    };
+    onSettleBooth(record);
+  };
+
+  // Status badge for the focused booth in the bottom drawer header
+  const boothStatusBadge = useMemo(() => {
+    if (focusedState.pendingPage) {
+      return {
+        label: 'PAGE',
+        className:
+          'bg-fuchsia-500/25 border-fuchsia-400/65 text-fuchsia-100 shadow-[0_0_12px_rgba(232,121,249,0.3)]',
+        dotClass: 'bg-fuchsia-300 animate-ping',
+      };
+    }
+    if (focusedState.readyTicket) {
+      return {
+        label: 'PICKUP',
+        className:
+          'bg-emerald-500/25 border-emerald-400/65 text-emerald-100 shadow-[0_0_12px_rgba(52,211,153,0.3)]',
+        dotClass: 'bg-emerald-300 animate-ping',
+      };
+    }
+    if (focusedState.pickedUpTicket) {
+      return {
+        label: 'ON WAY',
+        className: 'bg-cyan-500/20 border-cyan-400/55 text-cyan-100',
+        dotClass: 'bg-cyan-300 animate-pulse',
+      };
+    }
+    if (focusedState.pouringTicket) {
+      return {
+        label: 'POURING',
+        className: 'bg-amber-500/20 border-amber-400/55 text-amber-100',
+        dotClass: 'bg-amber-300 animate-pulse',
+      };
+    }
+    if (focusedState.isSettled) {
+      return {
+        label: 'TAB SETTLED',
+        className: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200',
+        dotClass: 'bg-emerald-400',
+      };
+    }
+    return {
+      label: 'CHECKED IN',
+      className: 'bg-purple-500/20 border-purple-400/40 text-purple-200',
+      dotClass: 'bg-emerald-400',
+    };
+  }, [focusedState]);
+
+  const isDraggingVertical = drawerDragY !== null;
+  const drawerTransform = isDraggingVertical
+    ? `translate3d(0, ${drawerDragY.toFixed(1)}px, 0)`
+    : drawerSnap === 'peek'
+      ? `translate3d(0, calc(100% - ${DRAWER_PEEK_HEIGHT}px), 0)`
+      : 'translate3d(0, 0, 0)';
+
+  const isOrbBusy =
+    (heroAction.kind === 'guest_page' && acknowledgingPageId === heroAction.page.id) ||
+    ((heroAction.kind === 'pickup_ready' || heroAction.kind === 'in_transit') && confirmingPickup);
+
+  const isPageBillOut =
+    heroAction.kind === 'guest_page' && heroAction.page.kind === 'bill_out';
+  const isPageIce =
+    heroAction.kind === 'guest_page' && heroAction.page.kind === 'ice_mixers';
+
+  const orbSubText = useMemo(() => {
+    if (heroAction.kind === 'guest_page') return 'TAP TO CONFIRM';
+    if (heroAction.kind === 'pickup_ready') {
+      return `${heroAction.boothCode} • ${summarizeTicketItems(heroAction.ticket)}`;
+    }
+    if (heroAction.kind === 'in_transit') {
+      return `${heroAction.boothCode} • ${summarizeTicketItems(heroAction.ticket)}`;
+    }
+    if (heroAction.kind === 'pouring') {
+      return heroAction.ticket.status === 'cached'
+        ? `${heroAction.boothCode} • CACHED OFFLINE`
+        : `${heroAction.boothCode} • PREPARING ORDER`;
+    }
+    return `TAP TO ORDER FOR ${heroAction.boothCode}`;
+  }, [heroAction]);
+
+  const orbHeadline = useMemo(() => {
+    if (heroAction.kind === 'guest_page') {
+      return `${heroAction.boothCode} • ${heroAction.page.label.toUpperCase()}`;
+    }
+    if (heroAction.kind === 'pickup_ready') return 'PICK UP ORDER';
+    if (heroAction.kind === 'in_transit') return 'MARK DELIVERED';
+    if (heroAction.kind === 'pouring') return 'POURING AT BAR';
+    return 'ADD DRINK';
+  }, [heroAction]);
+
+  const isPouringOrb = heroAction.kind === 'pouring';
+
+  // Count any other booths with urgent pages or ready pickups so the server has peripheral awareness
+  const otherUrgentCount = useMemo(() => {
+    let count = 0;
+    if (heroAction.kind === 'guest_page' && visiblePendingTablePages.length > 1) {
+      count += visiblePendingTablePages.length - 1;
+    }
+    const readyCount = tickets.filter(
+      (t) => isPickupReadyStatus(t.status) && t.items.length > 0
+    ).length;
+    if (heroAction.kind === 'guest_page') {
+      count += readyCount;
+    } else if (heroAction.kind === 'pickup_ready' && readyCount > 1) {
+      count += readyCount - 1;
+    }
+    return count;
+  }, [heroAction.kind, tickets, visiblePendingTablePages.length]);
+
+  return (
+    <div
+      ref={stageRef}
+      className="relative flex-1 min-h-0 overflow-hidden bg-transparent select-none"
+    >
+      {/* =================================================================== */}
+      {/* LAYER 1: SEAMLESS MIDNIGHT-PURPLE STAGE + SINGLE HERO ACTION ORB    */}
+      {/* =================================================================== */}
+      <div
+        aria-hidden={drawerSnap === 'expanded' && !isDraggingVertical}
+        className="absolute inset-0 z-10 flex flex-col items-center justify-center px-5 pb-[148px] text-center bg-transparent"
+      >
+        <div className="relative flex items-center justify-center">
+          {/* Outer Contextual Rings / Halos */}
+          {heroAction.kind === 'guest_page' && (
+            <>
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute w-48 h-48 rounded-full border-2 staff-page-sonar ${
+                  isPageBillOut
+                    ? 'border-amber-400/80 shadow-[0_0_38px_rgba(251,191,36,0.45)]'
+                    : isPageIce
+                      ? 'border-cyan-400/80 shadow-[0_0_38px_rgba(34,211,238,0.45)]'
+                      : 'border-fuchsia-400/85 shadow-[0_0_40px_rgba(232,121,249,0.5)]'
+                }`}
+              />
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute w-48 h-48 rounded-full border staff-page-sonar ${
+                  isPageBillOut
+                    ? 'border-amber-300/65'
+                    : isPageIce
+                      ? 'border-cyan-300/65'
+                      : 'border-purple-300/65'
+                }`}
+                style={{ animationDelay: '0.65s' }}
+              />
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute w-52 h-52 rounded-full border ${
+                  isPageBillOut
+                    ? 'border-amber-400/45 shadow-[0_0_48px_rgba(251,191,36,0.35)]'
+                    : isPageIce
+                      ? 'border-cyan-400/45 shadow-[0_0_48px_rgba(34,211,238,0.35)]'
+                      : 'border-fuchsia-400/45 shadow-[0_0_48px_rgba(232,121,249,0.38)]'
+                }`}
+              />
+            </>
+          )}
+
+          {heroAction.kind === 'pickup_ready' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/85 shadow-[0_0_42px_rgba(52,211,153,0.5)] emerald-sonar-ring"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border border-teal-300/70 shadow-[0_0_34px_rgba(45,212,191,0.4)] emerald-sonar-ring"
+                style={{ animationDelay: '0.6s' }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border border-emerald-400/50 shadow-[0_0_52px_rgba(16,185,129,0.42)]"
+              />
+            </>
+          )}
+
+          {heroAction.kind === 'in_transit' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45)] emerald-sonar-ring"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border border-emerald-400/45 shadow-[0_0_44px_rgba(52,211,153,0.36)]"
+              />
+            </>
+          )}
+
+          {heroAction.kind === 'pouring' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border border-amber-300/60 shadow-[0_0_38px_rgba(251,191,36,0.36)] amber-halo-breathe"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-56 h-56 rounded-full bg-amber-400/10 blur-md amber-halo-breathe"
+              />
+            </>
+          )}
+
+          {heroAction.kind === 'idle_add_drink' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-56 h-56 rounded-full bg-purple-500/15 animate-ping"
+                style={{ animationDuration: '2.9s' }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border border-purple-400/30 shadow-[0_0_50px_rgba(168,85,247,0.36)]"
+              />
+            </>
+          )}
+
+          {/* Hero 192px (w-48 h-48) Circular Action Orb */}
+          <button
+            type="button"
+            disabled={isOrbBusy}
+            onClick={() => void handleOrbPress()}
+            aria-label={`${orbHeadline} — ${orbSubText}`}
+            className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white active:scale-95 disabled:opacity-75 cursor-pointer ${
+              heroAction.kind === 'guest_page'
+                ? isPageBillOut
+                  ? 'bg-gradient-to-br from-amber-500 via-orange-600 to-fuchsia-700 border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.5),inset_0_2px_18px_rgba(255,255,255,0.28)]'
+                  : isPageIce
+                    ? 'bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-700 border-2 border-cyan-300/80 shadow-[0_0_54px_rgba(34,211,238,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
+                    : 'bg-gradient-to-br from-fuchsia-500 via-purple-600 to-rose-600 border-2 border-fuchsia-300/85 shadow-[0_0_58px_rgba(232,121,249,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
+                : heroAction.kind === 'pickup_ready'
+                  ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_56px_rgba(16,185,129,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
+                  : heroAction.kind === 'in_transit'
+                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-400/85 shadow-[0_0_48px_rgba(52,211,153,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
+                    : heroAction.kind === 'pouring'
+                      ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/65 shadow-[0_0_40px_rgba(251,191,36,0.36),inset_0_2px_18px_rgba(255,255,255,0.25)]'
+                      : 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
+            }`}
+          >
+            {/* Priority 4 Interior: Concave Meniscus Champagne-Amber SVG Wave + Clipped Bubbles */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-[5] bg-transparent transition-opacity duration-500 ${
+                isPouringOrb ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <span
+                className={`absolute inset-0 bg-transparent ${
+                  isPouringOrb ? 'liquid-pour-loop' : 'translate-y-full'
+                }`}
+              >
+                <svg
+                  className="liquid-slosh-secondary absolute left-0 -top-[20px] w-[200%] h-[200px] max-w-none bg-transparent"
+                  viewBox="0 0 400 200"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="staff-champagne-back" x1="0%" y1="100%" x2="0%" y2="0%">
+                      <stop offset="0%" stopColor="rgba(245, 158, 11, 0.34)" />
+                      <stop offset="58%" stopColor="rgba(251, 191, 36, 0.22)" />
+                      <stop offset="100%" stopColor="rgba(252, 211, 77, 0.14)" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M0,26 Q100,40 200,26 Q300,40 400,26 L400,200 L0,200 Z"
+                    fill="url(#staff-champagne-back)"
+                  />
+                </svg>
+
+                <svg
+                  className="liquid-slosh-primary absolute left-0 -top-[18px] w-[200%] h-[200px] max-w-none bg-transparent"
+                  viewBox="0 0 400 200"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="staff-champagne-front" x1="0%" y1="100%" x2="0%" y2="0%">
+                      <stop offset="0%" stopColor="rgba(245, 158, 11, 0.48)" />
+                      <stop offset="52%" stopColor="rgba(251, 191, 36, 0.32)" />
+                      <stop offset="100%" stopColor="rgba(252, 211, 77, 0.2)" />
+                    </linearGradient>
+                    <clipPath id="staff-champagne-meniscus-clip">
+                      <path d="M0,22 Q100,38 200,22 Q300,38 400,22 L400,200 L0,200 Z" />
+                    </clipPath>
+                  </defs>
+
+                  <path
+                    d="M0,22 Q100,38 200,22 Q300,38 400,22 L400,200 L0,200 Z"
+                    fill="url(#staff-champagne-front)"
+                  />
+                  <path
+                    d="M0,22 Q100,38 200,22 Q300,38 400,22"
+                    fill="none"
+                    stroke="rgba(254, 243, 199, 0.42)"
+                    strokeWidth="1.6"
+                  />
+
+                  {isPouringOrb && (
+                    <g clipPath="url(#staff-champagne-meniscus-clip)">
+                      {MENISCUS_FIZZ_CLUSTERS.map((fizz, idx) => (
+                        <circle
+                          key={`staff-fizz-${idx}`}
+                          cx={fizz.x}
+                          cy={fizz.y}
+                          r={fizz.r}
+                          fill="rgba(254, 243, 199, 0.72)"
+                          className="champagne-fizz"
+                          style={{
+                            transformBox: 'fill-box',
+                            transformOrigin: 'center',
+                            animationDuration: `${fizz.durationSec}s`,
+                            animationDelay: `${fizz.delaySec}s`,
+                          }}
+                        />
+                      ))}
+                      {CHAMPAGNE_BUBBLES.map((b, idx) => (
+                        <circle
+                          key={`staff-bubble-${idx}`}
+                          cx={b.x}
+                          cy={b.startY}
+                          r={b.r}
+                          fill="rgba(253, 230, 138, 0.65)"
+                          className="champagne-bubble"
+                          style={
+                            {
+                              transformBox: 'fill-box',
+                              transformOrigin: 'center',
+                              animationDuration: `${b.durationSec}s`,
+                              animationDelay: `${b.delaySec}s`,
+                              '--bubble-drift': `${b.driftPx}px`,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </g>
+                  )}
+                </svg>
+              </span>
+            </span>
+
+            {/* Crisp White Foreground Content (z-20) */}
+            <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
+              {/* Contextual Icon */}
+              <div
+                className={`relative flex items-center justify-center ${
+                  heroAction.kind === 'in_transit' ? 'w-14 h-8 overflow-hidden' : 'w-9 h-9'
+                }`}
+                style={
+                  heroAction.kind === 'in_transit'
+                    ? {
+                        WebkitMaskImage:
+                          'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
+                        maskImage:
+                          'linear-gradient(to right, transparent 0%, black 20%, black 80%, transparent 100%)',
+                      }
+                    : undefined
+                }
+              >
+                {heroAction.kind === 'guest_page' ? (
+                  <svg
+                    className="staff-bell-alert w-8 h-8 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                    />
+                  </svg>
+                ) : heroAction.kind === 'pickup_ready' ? (
+                  <svg
+                    className="w-8 h-8 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 17h14" />
+                    <path d="M6 17a6 6 0 0 1 12 0" />
+                    <path d="M12 11V8" />
+                    <path d="M10 8h4" />
+                    <path d="M3 20h18" />
+                  </svg>
+                ) : heroAction.kind === 'in_transit' ? (
+                  <div className="arrow-glide-loop flex items-center justify-center -space-x-2.5 text-white drop-shadow-sm">
+                    <svg
+                      className="w-5 h-5 opacity-55"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
+                    <svg
+                      className="w-5 h-5 opacity-80"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
+                    <svg
+                      className="w-5 h-5 opacity-100"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
+                  </div>
+                ) : heroAction.kind === 'pouring' ? (
+                  <svg
+                    className="w-7 h-7 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 22h8" />
+                    <path d="M12 11v11" />
+                    <path d="m19 3-7 8-7-8Z" />
+                    <path d="M8.5 6.5h7" />
+                  </svg>
+                ) : (
+                  /* Idle ADD DRINK: Crisp Plus-Cocktail Icon */
+                  <svg
+                    className="w-8 h-8 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M7 22h7" />
+                    <path d="M10.5 11v11" />
+                    <path d="m17 3-6.5 8L4 3Z" />
+                    <path d="M18.5 11v5" />
+                    <path d="M16 13.5h5" />
+                  </svg>
+                )}
+              </div>
+
+              {/* Bold Orb Headline */}
+              <span
+                className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-sm max-w-[164px] ${
+                  heroAction.kind === 'guest_page'
+                    ? 'text-[14px]'
+                    : heroAction.kind === 'pouring' || heroAction.kind === 'in_transit'
+                      ? 'text-[14.5px]'
+                      : heroAction.kind === 'pickup_ready'
+                        ? 'text-[15.5px]'
+                        : 'text-[17px]'
+                }`}
+              >
+                {orbHeadline}
+              </span>
+
+              {/* Contextual Sub-Label */}
+              <span className="max-w-[154px] text-[9.5px] font-extrabold uppercase tracking-[0.12em] leading-snug text-white/90 line-clamp-2 drop-shadow-sm">
+                {orbSubText}
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {/* Subtle Peripheral Indicator (Only when multiple urgent alerts exist or demo simulate ready) */}
+        <div className="mt-6 min-h-[28px] flex items-center justify-center gap-2">
+          {otherUrgentCount > 0 && (
+            <span className="px-3 py-1 rounded-full bg-white/[0.06] border border-purple-400/25 text-[10px] font-bold text-purple-100/85 tabular-nums">
+              +{otherUrgentCount} more urgent floor alert{otherUrgentCount > 1 ? 's' : ''}
+            </span>
+          )}
+          {heroAction.kind === 'pouring' && demoMode && (
+            <button
+              type="button"
+              onClick={() => void onSimBarReady(heroAction.ticket.idempotency_key)}
+              className="px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-[10px] font-bold text-emerald-200 transition-colors"
+            >
+              Demo: Simulate Bar Ready
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* LAYER 2: GRAB-STYLE SWIPEABLE BOOTH DRAWER (PEEK <-> EXPANDED)      */}
+      {/* =================================================================== */}
+      <div
+        style={{ transform: drawerTransform }}
+        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-t border-x border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)] overflow-hidden ${
+          isDraggingVertical
+            ? 'transition-none'
+            : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+        }`}
+      >
+        {/* ALWAYS-VISIBLE GRAB HANDLE + HORIZONTALLY SWIPEABLE BOOTH HEADER */}
+        <div
+          role="region"
+          aria-label={`Focused booth ${focusedBooth.code} drawer handle`}
+          onPointerDown={handleDrawerPointerDown}
+          onPointerMove={handleDrawerPointerMove}
+          onPointerUp={handleDrawerPointerEnd}
+          onPointerCancel={handleDrawerPointerEnd}
+          style={{ touchAction: 'none' }}
+          className="shrink-0 px-4 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none"
+        >
+          {/* Sleek Centered Pill Grab Handle */}
+          <div className="flex justify-center pb-2.5">
+            <span className="w-10 h-1 rounded-full bg-purple-400/40" aria-hidden="true" />
+          </div>
+
+          {/* Swipeable Booth Identity + Status Pill + Minimum Progress Bar */}
+          <div
+            style={{
+              transform:
+                horizontalSwipeX !== 0
+                  ? `translate3d(${horizontalSwipeX.toFixed(1)}px, 0, 0)`
+                  : 'translate3d(0, 0, 0)',
+            }}
+            className={
+              horizontalSwipeX !== 0
+                ? 'transition-none'
+                : 'transition-transform duration-200 ease-out'
+            }
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="font-display font-extrabold text-[15px] text-white leading-tight truncate">
+                    {focusedBooth.code} • {getZoneDisplayLabel(focusedBooth.zone)}
+                  </h2>
+                </div>
+                <p className="text-[11px] text-purple-200/80 font-medium truncate mt-0.5">
+                  {focusedBooth.guestName}
+                  {focusedTabMetrics.pendingComps.length > 0 && !focusedState.isSettled && (
+                    <span className="ml-1.5 text-[10px] font-bold text-amber-300">
+                      • Pending Comp
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <span
+                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${boothStatusBadge.className}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${boothStatusBadge.dotClass}`} />
+                {boothStatusBadge.label}
+              </span>
+            </div>
+
+            {/* Minimum Spend Progress Bar */}
+            <div className="mt-2.5 space-y-1">
+              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <span className="font-semibold text-purple-200/90">
+                  {focusedState.isSettled
+                    ? 'Tab Settled • ₱0 Due'
+                    : focusedTabMetrics.minSpendRemainingPhp === 0
+                      ? 'Minimum Spend Met'
+                      : `${formatPhpCurrency(focusedTabMetrics.minSpendRemainingPhp)} Minimum Remaining`}
+                </span>
+                <span className="text-purple-300/75 font-semibold">
+                  {formatPhpCurrency(focusedTabMetrics.netOrderedPhp)} /{' '}
+                  {formatPhpCurrency(focusedTabMetrics.minSpendPhp)}
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border border-purple-500/15">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    focusedState.isSettled || focusedTabMetrics.minSpendPct >= 100
+                      ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                      : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
+                  }`}
+                  style={{ width: `${focusedTabMetrics.minSpendPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Horizontal Booth Swipe Pagination Dots + Subtle Tap Arrows */}
+          {booths.length > 1 && (
+            <div className="mt-2.5 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                data-no-drawer-drag="true"
+                aria-label="Previous booth"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  cycleBooth(-1);
+                }}
+                className="w-5 h-5 rounded-full flex items-center justify-center text-purple-300/55 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <svg
+                  className="w-3 h-3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+
+              <div className="flex items-center gap-1.5" role="tablist" aria-label="Active VIP booths">
+                {booths.map((b, idx) => {
+                  const isActive = idx === focusedIndex;
+                  const bState = boothStateByCode.get(normalizeBoothCode(b.code));
+                  const hasUrgent = Boolean(bState?.pendingPage || bState?.readyTicket);
+                  return (
+                    <button
+                      key={b.code}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={`Focus booth ${b.code}`}
+                      data-no-drawer-drag="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectBooth(b.code);
+                      }}
+                      className={`h-1.5 rounded-full transition-all duration-200 ${
+                        isActive
+                          ? hasUrgent
+                            ? 'w-4 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+                            : 'w-4 bg-purple-300 shadow-[0_0_8px_rgba(216,180,254,0.6)]'
+                          : hasUrgent
+                            ? 'w-1.5 bg-fuchsia-400 animate-pulse'
+                            : 'w-1.5 bg-white/20 hover:bg-white/40'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                data-no-drawer-drag="true"
+                aria-label="Next booth"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  cycleBooth(1);
+                }}
+                className="w-5 h-5 rounded-full flex items-center justify-center text-purple-300/55 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <svg
+                  className="w-3 h-3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* ================================================================= */}
+        {/* EXPANDED DRAWER BODY: COMPACT SEGMENTED TOGGLE (Menu | Live Tab)  */}
+        {/* ================================================================= */}
+        <div className="flex-1 min-h-0 flex flex-col border-t border-purple-500/15 bg-midnight/45 overflow-hidden">
+          {/* Compact Top Sub-View Toggle */}
+          <div className="shrink-0 px-4 pt-2.5 pb-2 flex items-center justify-between gap-2">
+            <div className="flex-1 grid grid-cols-2 p-1 rounded-2xl bg-midnight/90 border border-purple-500/20">
+              <button
+                type="button"
+                onClick={() => setDrawerSubView('menu')}
+                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  drawerSubView === 'menu'
+                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
+                    : 'text-purple-300/75 hover:text-white'
+                }`}
+              >
+                <span>Menu</span>
+                {cartCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold text-white tabular-nums">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDrawerSubView('tab')}
+                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  drawerSubView === 'tab'
+                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
+                    : 'text-purple-300/75 hover:text-white'
+                }`}
+              >
+                <span>Live Tab</span>
+                {focusedState.isSettled ? (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                ) : (
+                  <span className="text-[10px] font-bold text-purple-200/85 tabular-nums">
+                    {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* --------------------------------------------------------------- */}
+          {/* SUB-VIEW 1: DRINK & BOTTLE MENU                                 */}
+          {/* --------------------------------------------------------------- */}
+          {drawerSubView === 'menu' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* Category Filter Pills */}
+              <div className="shrink-0 px-4 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: 'All Menu' },
+                    { id: 'bottle', label: 'VIP Bottles' },
+                    { id: 'mixer', label: 'Mixers' },
+                    { id: 'chaser', label: 'Chasers' },
+                  ] as const
+                ).map((cat) => {
+                  const active = selectedCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSelectedCategory(cat.id)}
+                      className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                        active
+                          ? 'bg-purple-500 text-white shadow'
+                          : 'bg-plum/90 border border-purple-500/20 text-purple-300/80 hover:text-white'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Scrollable 2-Column Catalog Grid */}
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 grid grid-cols-2 gap-2 content-start">
+                {filteredCatalog.map((item) => {
+                  const qty = cart[item.sku_id] ?? 0;
+                  const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
+                  const showProductPhoto = Boolean(
+                    item.imageUrl && !failedImageSkus[item.sku_id]
+                  );
+
+                  return (
+                    <div
+                      key={item.sku_id}
+                      className={`group relative overflow-hidden rounded-2xl border transition-all flex flex-col justify-between ${
+                        showProductPhoto ? 'min-h-[104px] bg-[#090514]' : 'min-h-[84px] bg-plum/85'
+                      } ${
+                        isOutOfStock
+                          ? 'border-rose-500/40 opacity-65'
+                          : qty > 0
+                            ? 'border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
+                            : 'border-purple-500/20 hover:border-purple-400/45'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={() => onAdjustCart(item.sku_id, 1)}
+                        className="relative flex-1 w-full p-2.5 text-left flex flex-col justify-between active:scale-[0.98] disabled:cursor-not-allowed transition-transform"
+                      >
+                        {showProductPhoto && (
+                          <>
+                            <img
+                              src={item.imageUrl}
+                              alt=""
+                              aria-hidden="true"
+                              loading="eager"
+                              onError={() =>
+                                setFailedImageSkus((prev) => ({ ...prev, [item.sku_id]: true }))
+                              }
+                              className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[64%] object-contain object-right-bottom transition-transform duration-300 ease-out ${
+                                isOutOfStock
+                                  ? 'opacity-35 grayscale'
+                                  : 'opacity-95 group-hover:scale-105'
+                              }`}
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0"
+                              style={{
+                                background: isOutOfStock
+                                  ? 'linear-gradient(135deg, rgba(24, 8, 22, 0.92) 35%, rgba(24, 8, 22, 0.72) 100%)'
+                                  : 'linear-gradient(135deg, rgba(18, 12, 32, 0.92) 35%, rgba(18, 12, 32, 0.45) 100%)',
+                              }}
+                            />
+                          </>
+                        )}
+
+                        <div className="relative z-10 flex items-start justify-between gap-1">
+                          <span
+                            className={`font-display font-bold text-xs leading-snug drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] pr-1 ${
+                              isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
+                            }`}
+                          >
+                            {item.shortName}
+                          </span>
+                          {!isOutOfStock && qty > 0 && (
+                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
+                              {qty}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative z-10 mt-2 flex items-center justify-between gap-1">
+                          {isOutOfStock ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-600/90 border border-rose-300/60 text-[8.5px] font-extrabold uppercase text-white">
+                              86&apos;D / SOLD OUT
+                            </span>
+                          ) : (
+                            <span className="font-display font-extrabold text-xs text-purple-100 tabular-nums drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
+                              {formatPhpCurrency(item.unit_price_php)}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      {/* Inline Quick Stepper When Item Is In Cart */}
+                      {!isOutOfStock && qty > 0 && (
+                        <div className="relative z-20 flex items-center justify-between gap-1 px-2 py-1 bg-midnight/90 border-t border-purple-500/25">
+                          <button
+                            type="button"
+                            aria-label={`Remove one ${item.shortName}`}
+                            onClick={() => onAdjustCart(item.sku_id, -1)}
+                            className="w-6 h-5 rounded-md bg-plum border border-purple-500/35 text-purple-100 font-bold text-xs flex items-center justify-center active:scale-90"
+                          >
+                            -
+                          </button>
+                          <span className="text-[10px] font-extrabold text-purple-100 tabular-nums">
+                            {qty}×
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Add one more ${item.shortName}`}
+                            onClick={() => onAdjustCart(item.sku_id, 1)}
+                            className="w-6 h-5 rounded-md bg-purple-600/45 border border-purple-400/50 text-white font-bold text-xs flex items-center justify-center active:scale-90"
+                          >
+                            +
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Pinned Order Notes + Send to Bar Action Footer */}
+              {cartCount > 0 && (
+                <div className="shrink-0 px-4 pt-2.5 pb-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+                  {/* Compact Quick Note Chips */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {QUICK_NOTES.map((chip) => {
+                      const active = orderNotes.includes(chip);
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() =>
+                            onChangeOrderNotes(
+                              active
+                                ? orderNotes
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .filter((s) => s && s !== chip)
+                                    .join(', ')
+                                : orderNotes
+                                  ? `${orderNotes}, ${chip}`
+                                  : chip
+                            )
+                          }
+                          className={`shrink-0 px-2 py-0.5 rounded-lg border text-[10px] font-semibold transition-colors ${
+                            active
+                              ? 'bg-purple-500/30 border-purple-300/60 text-white'
+                              : 'bg-midnight/85 border-purple-500/20 text-purple-300/80 hover:text-white'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleSendToBarAndCollapse()}
+                    className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-display font-extrabold text-sm tracking-wide shadow-[0_8px_28px_rgba(139,92,246,0.45)] flex items-center justify-between transition-all"
+                  >
+                    <span>
+                      {submitting
+                        ? 'Dispatching...'
+                        : isOnline
+                          ? `Send to Bar • ${focusedBooth.code}`
+                          : `Cache Offline • ${focusedBooth.code}`}
+                    </span>
+                    <span className="tabular-nums">
+                      {cartCount} item{cartCount > 1 ? 's' : ''} • {formatPhpCurrency(cartTotalPhp)}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* --------------------------------------------------------------- */}
+          {/* SUB-VIEW 2: LIVE TAB & SETTLE / BILL OUT                        */}
+          {/* --------------------------------------------------------------- */}
+          {drawerSubView === 'tab' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 space-y-2.5">
+                {/* Active In-Flight Booth Tickets (Quick Tap to Inspect or Advance) */}
+                {focusedState.unsettledTickets.some(
+                  (t) =>
+                    isPickupReadyStatus(t.status) ||
+                    String(t.status || '').toLowerCase() === 'picked_up' ||
+                    isPouringStatus(t.status)
+                ) && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300/75 block">
+                      Active Bar Orders
+                    </span>
+                    {focusedState.unsettledTickets
+                      .filter(
+                        (t) =>
+                          isPickupReadyStatus(t.status) ||
+                          String(t.status || '').toLowerCase() === 'picked_up' ||
+                          isPouringStatus(t.status)
+                      )
+                      .map((ticket) => {
+                        const ready = isPickupReadyStatus(ticket.status);
+                        const picked = String(ticket.status || '').toLowerCase() === 'picked_up';
+                        return (
+                          <div
+                            key={ticket.idempotency_key}
+                            onClick={() => onInspectTicket(ticket.idempotency_key)}
+                            className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              ready
+                                ? 'bg-emerald-950/55 border-emerald-400/55'
+                                : picked
+                                  ? 'bg-cyan-950/40 border-cyan-400/45'
+                                  : 'bg-plum/85 border-amber-400/35'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-white truncate">
+                                {summarizeTicketItems(ticket)}
+                              </p>
+                              <p className="text-[10px] text-purple-200/75">
+                                {ready
+                                  ? 'Ready at Bar'
+                                  : picked
+                                    ? 'Picked Up • In Transit'
+                                    : 'Pouring at Bar'}
+                              </p>
+                            </div>
+                            {ready ? (
+                              <button
+                                type="button"
+                                disabled={confirmingPickup}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void onConfirmPickup(ticket);
+                                }}
+                                className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-400 text-midnight font-display font-extrabold text-[10px]"
+                              >
+                                Pick Up
+                              </button>
+                            ) : picked ? (
+                              <button
+                                type="button"
+                                disabled={confirmingPickup}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void onMarkDelivered(ticket);
+                                }}
+                                className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-400 text-midnight font-display font-extrabold text-[10px]"
+                              >
+                                Delivered
+                              </button>
+                            ) : (
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[9px] font-extrabold text-amber-200">
+                                Pouring
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {/* Itemized Booth Tab */}
+                <div className="rounded-2xl bg-plum/75 border border-purple-500/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300/80">
+                      Itemized Tab • {focusedBooth.code}
+                    </span>
+                    {!focusedState.isSettled && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCompModal(focusedBooth.code)}
+                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                          ownerUnlocked
+                            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
+                            : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
+                        }`}
+                      >
+                        {ownerUnlocked ? 'Comp / Discount' : 'Request Comp'}
+                      </button>
+                    )}
+                  </div>
+
+                  {focusedState.isSettled ? (
+                    <div className="py-3 text-center space-y-1">
+                      <p className="text-xs font-extrabold text-emerald-300">
+                        Paid / Settled in Full
+                      </p>
+                      <p className="text-[11px] text-purple-300/75">
+                        Patron app updated to ₱0 due &amp; server rating triggered.
+                      </p>
+                    </div>
+                  ) : focusedTabMetrics.unsettledItems.length === 0 &&
+                    focusedTabMetrics.baseSpend === 0 ? (
+                    <div className="py-3 text-center space-y-1.5">
+                      <p className="text-xs text-purple-200/75">
+                        No drinks ordered on {focusedBooth.code} yet.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setDrawerSubView('menu')}
+                        className="px-3 py-1 rounded-lg bg-purple-600/30 border border-purple-400/45 text-[11px] font-bold text-purple-100 hover:bg-purple-600/45 transition-colors"
+                      >
+                        + Add First Bottle
+                      </button>
+                    </div>
+                  ) : (
+                    <ul className="space-y-1.5 text-xs tabular-nums">
+                      {focusedTabMetrics.baseSpend > 0 && (
+                        <li className="flex items-center justify-between gap-2 text-purple-200/80">
+                          <span className="truncate">Opening Booth Bottle Package</span>
+                          <span className="font-bold text-white shrink-0">
+                            {formatPhpCurrency(focusedTabMetrics.baseSpend)}
+                          </span>
+                        </li>
+                      )}
+                      {focusedTabMetrics.unsettledItems.map((item) => (
+                        <li
+                          key={item.sku_id}
+                          className="flex items-center justify-between gap-2 text-purple-100"
+                        >
+                          <span className="truncate">
+                            <span className="font-extrabold text-purple-300 mr-1.5">
+                              {item.qty}×
+                            </span>
+                            {item.name}
+                          </span>
+                          <span className="font-bold text-white shrink-0">
+                            {formatPhpCurrency(item.lineTotalPhp)}
+                          </span>
+                        </li>
+                      ))}
+                      {focusedTabMetrics.approvedComps.map((comp) => (
+                        <li
+                          key={comp.id}
+                          className="flex items-center justify-between gap-2 text-emerald-300 text-[11px]"
+                        >
+                          <span className="truncate">Comp • {comp.offerSummary}</span>
+                          <span className="font-extrabold shrink-0">
+                            -{formatPhpCurrency(comp.discountAmountPhp)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Compact Balance Breakdown Card */}
+                <div className="rounded-2xl bg-midnight/85 border border-purple-500/20 p-3 space-y-1.5 text-xs tabular-nums">
+                  <div className="flex items-center justify-between text-purple-300/80">
+                    <span>Consumable Minimum</span>
+                    <span className="font-semibold text-white">
+                      {formatPhpCurrency(focusedTabMetrics.minSpendPhp)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-purple-300/80">
+                    <span>Items Ordered</span>
+                    <span className="font-semibold text-white">
+                      {formatPhpCurrency(focusedTabMetrics.grossOrderedPhp)}
+                    </span>
+                  </div>
+                  {focusedTabMetrics.approvedCompPhp > 0 && (
+                    <div className="flex items-center justify-between text-emerald-300">
+                      <span>Approved Comps / Discounts</span>
+                      <span className="font-bold">
+                        -{formatPhpCurrency(focusedTabMetrics.approvedCompPhp)}
+                      </span>
+                    </div>
+                  )}
+                  {focusedTabMetrics.depositPhp > 0 && (
+                    <div className="flex items-center justify-between text-emerald-300">
+                      <span>Deposit Credited (Escrow)</span>
+                      <span className="font-bold">
+                        -{formatPhpCurrency(focusedTabMetrics.depositPhp)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="pt-1.5 mt-1 border-t border-purple-500/20 flex items-center justify-between">
+                    <span className="font-display font-extrabold text-white">
+                      Remaining Balance Due
+                    </span>
+                    <span
+                      className={`font-display font-extrabold text-base ${
+                        focusedState.isSettled ? 'text-emerald-300' : 'text-white'
+                      }`}
+                    >
+                      {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Pinned Settle & Bill Out Action Bar */}
+              <div className="shrink-0 px-4 pt-2.5 pb-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+                {focusedState.isSettled ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 py-3 px-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 font-display font-extrabold text-xs text-center">
+                      TAB SETTLED • ₱0 DUE
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCustomerTabModal(focusedBooth.code)}
+                      className="py-3 px-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-purple-400/30 text-purple-100 font-bold text-xs transition-colors"
+                    >
+                      Receipt
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex p-0.5 rounded-xl bg-midnight/90 border border-purple-500/25">
+                        <button
+                          type="button"
+                          onClick={() => setSettleMethod('gcash')}
+                          className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-colors ${
+                            settleMethod === 'gcash'
+                              ? 'bg-purple-600 text-white'
+                              : 'text-purple-300/75 hover:text-white'
+                          }`}
+                        >
+                          GCash
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSettleMethod('cash')}
+                          className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-colors ${
+                            settleMethod === 'cash'
+                              ? 'bg-purple-600 text-white'
+                              : 'text-purple-300/75 hover:text-white'
+                          }`}
+                        >
+                          Cash
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenCustomerTabModal(focusedBooth.code)}
+                        className="text-[11px] font-semibold text-purple-300 hover:text-white underline underline-offset-2"
+                      >
+                        QR / Change Calc
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleQuickSettleBooth}
+                      className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400 hover:brightness-110 active:scale-[0.99] text-midnight font-display font-extrabold text-sm tracking-wide shadow-[0_8px_28px_rgba(16,185,129,0.38)] flex items-center justify-between transition-all"
+                    >
+                      <span>Settle &amp; Bill Out</span>
+                      <span className="tabular-nums">
+                        {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)} •{' '}
+                        {settleMethod === 'gcash' ? 'GCash' : 'Cash'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

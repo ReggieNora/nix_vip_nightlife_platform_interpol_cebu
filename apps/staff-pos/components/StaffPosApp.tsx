@@ -11,7 +11,6 @@ import {
   useLiveTickets,
   useTablePages,
   VIP_DRINK_CATALOG,
-  type DrinkCatalogCategory,
   type DrinkTicket,
   type DrinkTicketItem,
   type TablePageRequest,
@@ -36,6 +35,7 @@ import {
   ShiftClockOutSummaryModal,
   type ShiftClockOutSummary,
 } from './ShiftClockOutSummaryModal';
+import { StaffFloorStage } from './StaffFloorStage';
 import { StaffPinGate } from './StaffPinGate';
 import { StaffWelcomeModal } from './StaffWelcomeModal';
 import {
@@ -55,7 +55,7 @@ const CUSTOM_MIN_SPENDS_STORAGE_KEY = 'nix_interpol_booth_mins_v1';
 
 type StaffNavTab = 'order' | 'tickets' | 'promoters' | 'owner';
 
-const QUICK_NOTES = ['With Sparklers', 'Extra Ice', 'Rush VIP', 'Chilled Glasses'];
+const BOOTH_PRIORITY_ORDER = ['DJ2', 'V4', 'DJ1', 'V1', 'V5', 'V6', 'H1', 'V2', 'H3'];
 
 function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
   return status === 'ready' || status === 'poured' || status === 'completed';
@@ -68,13 +68,6 @@ function isManualOverrideStatus(status: DrinkTicket['status']): boolean {
 function staffNamesMatch(a: string | undefined | null, b: string | undefined | null): boolean {
   if (!a || !b) return false;
   return a.trim().toLowerCase() === b.trim().toLowerCase();
-}
-
-function formatPrepElapsed(createdAt: string, endMs: number): string {
-  const sec = Math.max(0, Math.floor((endMs - new Date(createdAt).getTime()) / 1000));
-  const mins = Math.floor(sec / 60);
-  const rem = sec % 60;
-  return mins > 0 ? `${mins}m ${String(rem).padStart(2, '0')}s` : `${rem}s`;
 }
 
 function unlockStaffAudio(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
@@ -346,11 +339,8 @@ function buildShiftClockOutSummary(
 export function StaffPosApp() {
   const [staffName, setStaffName] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StaffNavTab>('order');
-  const [selectedTableId, setSelectedTableId] = useState<string>('V4');
-  const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
-  const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
+  const [selectedTableId, setSelectedTableId] = useState<string>('DJ2');
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [cartOpen, setCartOpen] = useState(false);
   const [orderNotes, setOrderNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -358,7 +348,7 @@ export function StaffPosApp() {
     null
   );
 
-  // Full-screen emerald pickup alert queue (idempotency keys ready for THIS server)
+  // Ready-at-bar chime queue (idempotency keys ready for THIS server)
   const [pickupAlertQueue, setPickupAlertQueue] = useState<string[]>([]);
   const [confirmingPickup, setConfirmingPickup] = useState(false);
   const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
@@ -388,7 +378,6 @@ export function StaffPosApp() {
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
   const [pinGateResetNonce, setPinGateResetNonce] = useState(0);
-  const lastBoothTapRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   // Promoter link generator state
   const [selectedRef, setSelectedRef] = useState('marco');
@@ -836,7 +825,6 @@ export function StaffPosApp() {
       await resetDemoSession();
       setCart({});
       setOrderNotes('');
-      setCartOpen(false);
       setPickupAlertQueue([]);
       setSelectedTicketKey(null);
       setCustomerTabTableCode(null);
@@ -1037,7 +1025,6 @@ export function StaffPosApp() {
       setZReadOpen(false);
       setSelectedTicketKey(null);
       setCustomerTabTableCode(null);
-      setCartOpen(false);
       setActiveTab('order');
       setStaffName(null);
       setPinGateResetNonce((n) => n + 1);
@@ -1072,19 +1059,6 @@ export function StaffPosApp() {
     () => (activeAttendance ? evaluateClockInEligibility(activeAttendance) : null),
     [activeAttendance]
   );
-
-  const handleBoothPillTap = (tableCode: string) => {
-    const now = Date.now();
-    const prev = lastBoothTapRef.current;
-    setSelectedTableId(tableCode);
-
-    if (prev.code === tableCode && now - prev.at < 300) {
-      lastBoothTapRef.current = { code: '', at: 0 };
-      setCustomerTabTableCode(tableCode);
-      return;
-    }
-    lastBoothTapRef.current = { code: tableCode, at: now };
-  };
 
   const handleConfirmTabSettlement = (record: SettledTabRecord) => {
     setSettledTabs((prev) => {
@@ -1135,13 +1109,33 @@ export function StaffPosApp() {
     };
   }, [selectedDetailTicket, tablesWithLiveSpend]);
 
-  const activeTable =
-    tablesWithLiveSpend.find((t) => t.code === selectedTableId) || tablesWithLiveSpend[0];
+  // Active swipeable VIP booths (prioritizing DJ2 & V4 first, plus any booth with live tickets/pages)
+  const activeBooths = useMemo(() => {
+    const ticketCodes = new Set(tickets.map((t) => t.table_id.trim().toUpperCase()));
+    const pageCodes = new Set(
+      visiblePendingTablePages.map((p) => p.table_code.trim().toUpperCase())
+    );
+    const filtered = tablesWithLiveSpend.filter(
+      (t) =>
+        t.status !== 'available' ||
+        ticketCodes.has(t.code.toUpperCase()) ||
+        pageCodes.has(t.code.toUpperCase())
+    );
+    const list = filtered.length > 0 ? filtered : tablesWithLiveSpend;
+    return [...list].sort((a, b) => {
+      const aIdx = BOOTH_PRIORITY_ORDER.indexOf(a.code.toUpperCase());
+      const bIdx = BOOTH_PRIORITY_ORDER.indexOf(b.code.toUpperCase());
+      if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+      if (aIdx !== -1) return -1;
+      if (bIdx !== -1) return 1;
+      return a.code.localeCompare(b.code);
+    });
+  }, [tablesWithLiveSpend, tickets, visiblePendingTablePages]);
 
-  const filteredCatalog = useMemo(() => {
-    if (selectedCategory === 'all') return VIP_DRINK_CATALOG;
-    return VIP_DRINK_CATALOG.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
+  const activeTable =
+    activeBooths.find((t) => t.code === selectedTableId) ||
+    tablesWithLiveSpend.find((t) => t.code === selectedTableId) ||
+    activeBooths[0];
 
   const cartItems = useMemo<DrinkTicketItem[]>(() => {
     return VIP_DRINK_CATALOG.filter((item) => (cart[item.sku_id] ?? 0) > 0).map((item) => ({
@@ -1151,12 +1145,6 @@ export function StaffPosApp() {
       unit_price_php: item.unit_price_php,
     }));
   }, [cart]);
-
-  const cartCount = useMemo(() => cartItems.reduce((sum, i) => sum + i.qty, 0), [cartItems]);
-  const cartTotalPhp = useMemo(
-    () => cartItems.reduce((sum, i) => sum + i.qty * i.unit_price_php, 0),
-    [cartItems]
-  );
 
   const adjustCart = (skuId: string, delta: number) => {
     if (activeAttendance && !activeAttendance.clockedIn) {
@@ -1180,8 +1168,8 @@ export function StaffPosApp() {
     });
   };
 
-  const handleSendToBar = async () => {
-    if (cartItems.length === 0 || submitting) return;
+  const handleSendToBar = async (): Promise<boolean> => {
+    if (cartItems.length === 0 || submitting) return false;
     unlockStaffAudio(audioCtxRef);
     setSubmitting(true);
     try {
@@ -1193,10 +1181,22 @@ export function StaffPosApp() {
         venue_id: INTERPOL_CEBU_BRAND.venueId,
       });
 
+      // If ordering a fresh round on a previously settled booth, reopen it locally
+      if (settledTabs[activeTable.code]) {
+        setSettledTabs((prev) => {
+          const next = { ...prev };
+          delete next[activeTable.code];
+          try {
+            window.localStorage.setItem(SETTLED_TABS_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore
+          }
+          return next;
+        });
+      }
+
       setCart({});
       setOrderNotes('');
-      setCartOpen(false);
-      setActiveTab('tickets');
 
       if (created.status === 'cached') {
         showToast(
@@ -1206,6 +1206,7 @@ export function StaffPosApp() {
       } else {
         showToast(`Dispatched ${activeTable.code} order to Bar Kiosk!`, 'success');
       }
+      return true;
     } finally {
       setSubmitting(false);
     }
@@ -1291,11 +1292,8 @@ export function StaffPosApp() {
         )}
       </div>
 
-      {/* Locked 100dvh Mobile BYOD Container */}
-      <main className="relative h-full w-full max-w-[430px] bg-midnight sm:rounded-[2.25rem] sm:border sm:border-purple-500/25 sm:shadow-[0_0_60px_rgba(139,92,246,0.2)] flex flex-col overflow-hidden">
-        <div className="absolute top-0 inset-x-0 h-44 bg-gradient-to-b from-purple-900/30 via-fuchsia-950/10 to-transparent pointer-events-none" />
-        <div className="absolute bottom-0 inset-x-0 h-28 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
-
+      {/* Locked 100dvh Seamless Midnight-Purple Mobile BYOD Container (Zero Outer Border) */}
+      <main className="relative h-full w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden">
         {!staffName ? (
           <StaffPinGate
             key={pinGateResetNonce}
@@ -1323,408 +1321,474 @@ export function StaffPosApp() {
           />
         ) : (
           <>
-            {/* Centered Editorial INTERPOL / STAFF (or Gold OWNER) Header with Watermarked Nix Cat */}
-            <header
-              className={`relative z-30 shrink-0 px-4 pt-3 pb-2.5 border-b bg-plum/85 backdrop-blur-md transition-colors duration-300 ${
-                isOwnerView ? 'border-amber-400/25' : 'border-purple-500/15'
-              }`}
-            >
-              {/* Nix Black Cat Background Watermark (Centered behind INTERPOL / STAFF or OWNER) */}
-              <div
-                className="absolute inset-x-0 top-0 h-[62px] flex items-center justify-center pointer-events-none select-none overflow-hidden"
-                aria-hidden="true"
-              >
-                <svg
-                  className={`w-24 h-24 opacity-[0.26] transition-all duration-300 ${
-                    isOwnerView
-                      ? 'text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.52)]'
-                      : 'text-purple-400 drop-shadow-[0_0_14px_rgba(168,85,247,0.45)]'
-                  }`}
-                  viewBox={NIX_CAT_EMBLEM.viewBox}
-                  fill="none"
+            {/* Seamless Unclipped Interpol Cat Emblem Header (Zero Border / Divider Line) */}
+            <header className="relative z-50 shrink-0 bg-transparent overflow-visible px-4 pt-5 pb-2 min-h-[112px]">
+              <div className="relative flex items-center justify-center overflow-visible min-h-[90px]">
+                {/* Soft Radial Ambient Backlight + Full Unclipped Interpol Black-Cat Emblem */}
+                <div
+                  className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible"
+                  aria-hidden="true"
                 >
-                  <path
-                    d={NIX_CAT_EMBLEM.silhouettePath}
-                    fill="currentColor"
-                    stroke={isOwnerView ? '#FBBF24' : NIX_CAT_EMBLEM.strokeColor}
-                    strokeWidth="1.1"
-                    strokeLinejoin="round"
-                  />
-                  <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-                  <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-                </svg>
-              </div>
-
-              {/* Symmetrical Centered Lockup + Active Staff Subtitle */}
-              <div className="relative flex flex-col items-center justify-center text-center select-none px-12">
-                <h1 className="font-display font-extrabold text-[18px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
-                  INTERPOL
-                </h1>
-                <span
-                  className={`text-[9px] font-bold tracking-[0.36em] uppercase mt-0.5 pl-[0.36em] transition-colors duration-300 ${
-                    isOwnerView
-                      ? 'text-amber-400 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
-                      : 'text-purple-200 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
-                  }`}
-                >
-                  {isOwnerView ? 'OWNER' : 'STAFF'}
-                </span>
-                <p
-                  className={`text-[10px] font-semibold mt-1 truncate max-w-full transition-colors duration-300 ${
-                    isOwnerView
-                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(245,158,11,0.45)]'
-                      : 'text-purple-300/80 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]'
-                  }`}
-                >
-                  {staffName}
-                </p>
-              </div>
-
-              {/* Floating Top-Right Hamburger Utility Menu Button with Live Sync Dot */}
-              <div ref={headerMenuRef} className="absolute top-4 right-4 z-40">
-                <button
-                  type="button"
-                  aria-label="Open staff menu"
-                  aria-expanded={headerMenuOpen}
-                  aria-haspopup="menu"
-                  onClick={() => setHeaderMenuOpen((prev) => !prev)}
-                  className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
-                    headerMenuOpen
-                      ? 'bg-purple-600/30 border-purple-400/50 text-white'
-                      : 'bg-white/5 hover:bg-white/10 border-purple-500/20 text-purple-200 hover:text-white'
-                  }`}
-                >
-                  <svg
-                    className="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    {headerMenuOpen ? (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    ) : (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
-                    )}
-                  </svg>
-                  {/* Subtle Live Sync Status Dot */}
-                  <span
-                    aria-hidden="true"
-                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-plum ${
-                      supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
-                        ? 'bg-emerald-400'
-                        : supabaseSyncStatus === 'table_missing'
-                          ? 'bg-rose-400 animate-pulse'
-                          : 'bg-amber-400 animate-pulse'
+                  <div
+                    className={`pointer-events-none absolute w-44 h-44 rounded-full ${
+                      isOwnerView
+                        ? 'bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(180,83,9,0.08)_42%,transparent_68%)]'
+                        : 'bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)]'
                     }`}
                   />
-                </button>
-
-                {/* Midnight-Purple Utility Dropdown Menu */}
-                {headerMenuOpen && (
-                  <div
-                    role="menu"
-                    aria-label="Staff utilities"
-                    className="absolute right-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-2xl bg-plum/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
+                  <svg
+                    className={`relative w-[90px] h-[90px] overflow-visible opacity-[0.28] transition-all duration-300 ${
+                      isOwnerView
+                        ? 'text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.52)]'
+                        : 'text-purple-400 drop-shadow-[0_0_16px_rgba(168,85,247,0.45)]'
+                    }`}
+                    viewBox={NIX_CAT_EMBLEM.viewBox}
+                    fill="none"
                   >
-                    {/* Owner Mode Controls (Shown prominently at top when Owner Mode is unlocked) */}
-                    {ownerUnlocked && (
-                      <div className="bg-amber-500/10 divide-y divide-amber-400/15">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setActiveTab('owner');
-                            setZReadOpen(true);
-                          }}
-                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
-                        >
-                          <div>
-                            <span className="block text-xs font-extrabold text-amber-200">
-                              View Shift Z-Read
-                            </span>
-                            <span className="block text-[10px] text-amber-200/70">
-                              End-of-night reconciliation receipt
-                            </span>
-                          </div>
-                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-[9px] font-extrabold uppercase text-amber-200">
-                            Z-Read
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setZReadOpen(false);
-                            setOwnerUnlocked(false);
-                            setActiveTab('order');
-                            showToast('Owner View Locked', 'info');
-                          }}
-                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/15 transition-colors"
-                        >
-                          <div>
-                            <span className="block text-xs font-bold text-white">
-                              Lock Owner View
-                            </span>
-                            <span className="block text-[10px] text-purple-300/75">
-                              Return header to STAFF mode
-                            </span>
-                          </div>
-                          <span className="text-[10px] font-bold text-amber-300">Lock GM</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* 1. Connection & Sync Status */}
-                    <div className="p-3 space-y-2 bg-midnight/45">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-2 h-2 shrink-0 rounded-full ${
-                              supabaseSyncStatus === 'live_supabase' ||
-                              supabaseSyncStatus === 'local_demo'
-                                ? 'bg-emerald-400'
-                                : supabaseSyncStatus === 'table_missing'
-                                  ? 'bg-rose-400 animate-pulse'
-                                  : 'bg-amber-400 animate-pulse'
-                            }`}
-                          />
-                          <span className="text-xs font-bold text-white truncate">
-                            {supabaseSyncStatus === 'offline'
-                              ? `Offline • Cached (${pendingOfflineCount})`
-                              : supabaseSyncStatus === 'table_missing'
-                                ? 'Local Only • Table Missing'
-                                : supabaseSyncStatus === 'live_supabase'
-                                  ? pendingOfflineCount > 0
-                                    ? `LIVE • Queued (${pendingOfflineCount})`
-                                    : 'LIVE • Supabase'
-                                  : pendingOfflineCount > 0
-                                    ? `Local • Queued (${pendingOfflineCount})`
-                                    : 'LOCAL BRIDGE • Synced'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !simulateOffline;
-                            setSimulateOffline(next);
-                            showToast(
-                              next
-                                ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
-                                : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
-                              next ? 'warn' : 'success'
-                            );
-                          }}
-                          className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
-                            isOnline
-                              ? 'bg-white/5 hover:bg-amber-500/20 border-purple-500/25 text-purple-200 hover:text-amber-200'
-                              : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
-                          }`}
-                        >
-                          {isOnline ? 'Sim Offline' : 'Go Online'}
-                        </button>
-                      </div>
-
-                      {pendingOfflineCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            if (simulateOffline) {
-                              setSimulateOffline(false);
-                              showToast('Reconnecting & flushing IndexedDB queue...', 'success');
-                            } else {
-                              void flushQueue();
-                            }
-                          }}
-                          className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-extrabold text-amber-100 transition-colors"
-                        >
-                          Retry Now ({pendingOfflineCount} cached)
-                        </button>
-                      )}
-                    </div>
-
-                    {/* 2. Shift & Clock In / Out */}
-                    {activeAttendance && activeAttendanceEligibility && (
-                      <div className="divide-y divide-purple-500/15">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setClockModalOpen(true);
-                          }}
-                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <span className="block text-xs font-bold text-white">
-                              Shift &amp; Clock In / Out
-                            </span>
-                            <span className="block text-[10px] text-purple-300/75 truncate">
-                              {activeAttendance.name}
-                            </span>
-                          </div>
-                          <span
-                            className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold ${
-                              activeAttendance.clockedIn
-                                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                                : activeAttendanceEligibility.canClockIn
-                                  ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                                  : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                            }`}
-                          >
-                            {activeAttendance.clockedIn ? 'Clocked In' : 'Off Shift'}
-                          </span>
-                        </button>
-
-                        {activeAttendance.clockedIn && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => handleClockOut(activeAttendance.id)}
-                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-amber-500/5 hover:bg-amber-500/15 transition-colors"
-                          >
-                            <div>
-                              <span className="block text-xs font-extrabold text-amber-200">
-                                Clock Out &amp; Lock Shift
-                              </span>
-                              <span className="block text-[10px] text-amber-200/70">
-                                End shift &amp; view personal sales summary
-                              </span>
-                            </div>
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {/* 3. Switch Staff / Lock Screen */}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setHeaderMenuOpen(false);
-                        setStaffName(null);
-                        setPinGateResetNonce((n) => n + 1);
-                        setOwnerUnlocked(false);
-                        setOwnerPinModalOpen(false);
-                        setZReadOpen(false);
-                        setClockModalOpen(false);
-                        setWelcomeModalOpen(false);
-                        setActiveTab('order');
-                      }}
-                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                    >
-                      <div>
-                        <span className="block text-xs font-bold text-white">
-                          Switch Staff / Lock
-                        </span>
-                        <span className="block text-[10px] text-purple-300/75">
-                          Marco • Ken • Bea • Owner PIN
-                        </span>
-                      </div>
-                      <span className="text-[10px] font-bold text-purple-300">Lock</span>
-                    </button>
-
-                    {/* 4. Reset Demo */}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={resettingDemo}
-                      onClick={() => {
-                        setHeaderMenuOpen(false);
-                        void handleResetDemo();
-                      }}
-                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
-                    >
-                      <div>
-                        <span className="block text-xs font-bold text-rose-200">
-                          {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
-                        </span>
-                        <span className="block text-[10px] text-purple-300/70">
-                          Clear tabs, 86s &amp; test tickets
-                        </span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </header>
-
-            {/* Incoming Silent Table Pager Floating High-Contrast Alert Banner */}
-            {activeTablePage && (
-              <div
-                role="status"
-                aria-live="assertive"
-                className={`relative z-40 shrink-0 mx-3 mt-2 rounded-2xl border px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.68)] backdrop-blur-md flex items-center justify-between gap-2.5 ${
-                  activeTablePage.kind === 'bill_out'
-                    ? 'bg-amber-950/90 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.22)]'
-                    : activeTablePage.kind === 'ice_mixers'
-                      ? 'bg-cyan-950/90 border-cyan-400/60 shadow-[0_0_24px_rgba(34,211,238,0.2)]'
-                      : 'bg-velvet/95 border-purple-400/65 shadow-[0_0_24px_rgba(168,85,247,0.28)]'
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 animate-ping ${
-                        activeTablePage.kind === 'bill_out'
-                          ? 'bg-amber-300'
-                          : activeTablePage.kind === 'ice_mixers'
-                            ? 'bg-cyan-300'
-                            : 'bg-fuchsia-300'
-                      }`}
+                    <path
+                      d={NIX_CAT_EMBLEM.silhouettePath}
+                      fill="currentColor"
+                      stroke={isOwnerView ? '#FBBF24' : NIX_CAT_EMBLEM.strokeColor}
+                      strokeWidth="1.1"
+                      strokeLinejoin="round"
                     />
-                    <span className="font-display font-extrabold text-xs text-white tracking-wide">
-                      Booth {activeTablePage.table_code}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider border ${
-                        activeTablePage.kind === 'bill_out'
-                          ? 'bg-amber-400/20 border-amber-300/55 text-amber-100'
-                          : activeTablePage.kind === 'ice_mixers'
-                            ? 'bg-cyan-400/20 border-cyan-300/55 text-cyan-100'
-                            : 'bg-purple-500/30 border-purple-300/55 text-purple-100'
-                      }`}
-                    >
-                      {activeTablePage.label}
-                    </span>
-                    {visiblePendingTablePages.length > 1 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[9px] font-bold text-white/85 tabular-nums">
-                        +{visiblePendingTablePages.length - 1}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-purple-100/85 truncate mt-0.5 tabular-nums">
-                    {activeTablePage.guest_name} • Host: {activeTablePage.assigned_host} •{' '}
-                    {Math.max(
-                      0,
-                      Math.floor((nowMs - new Date(activeTablePage.created_at).getTime()) / 1000)
-                    )}
-                    s ago
+                    <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+                    <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+                  </svg>
+                </div>
+
+                {/* Symmetrical Centered Lockup + Active Staff Subtitle */}
+                <div className="relative z-10 flex flex-col items-center justify-center text-center select-none px-12">
+                  <h1 className="font-display font-bold text-[19px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+                    INTERPOL
+                  </h1>
+                  <span
+                    className={`text-xs font-semibold tracking-[0.35em] uppercase mt-1 pl-[0.35em] transition-colors duration-300 ${
+                      isOwnerView
+                        ? 'text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
+                        : 'text-purple-200/90 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
+                    }`}
+                  >
+                    {isOwnerView ? 'OWNER' : 'STAFF'}
+                  </span>
+                  <p
+                    className={`text-[10px] font-semibold mt-1 truncate max-w-full transition-colors duration-300 ${
+                      isOwnerView
+                        ? 'text-amber-300/90 drop-shadow-[0_0_8px_rgba(245,158,11,0.45)]'
+                        : 'text-purple-300/75 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]'
+                    }`}
+                  >
+                    {staffName}
                   </p>
                 </div>
 
+                {/* Quiet Top-Right Utility Hamburger Menu Button with Live Sync Dot */}
+                <div ref={headerMenuRef} className="absolute right-0 top-0 z-40">
+                  <button
+                    type="button"
+                    aria-label="Open staff menu"
+                    aria-expanded={headerMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setHeaderMenuOpen((prev) => !prev)}
+                    className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                      headerMenuOpen
+                        ? 'bg-purple-600/30 text-white'
+                        : 'text-purple-200/80 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      {headerMenuOpen ? (
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M6 18L18 6M6 6l12 12"
+                        />
+                      ) : (
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M4 7h16M4 12h16M4 17h16"
+                        />
+                      )}
+                    </svg>
+                    {/* Subtle Live Sync Status Dot */}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#090512] ${
+                        supabaseSyncStatus === 'live_supabase' ||
+                        supabaseSyncStatus === 'local_demo'
+                          ? 'bg-emerald-400'
+                          : supabaseSyncStatus === 'table_missing'
+                            ? 'bg-rose-400 animate-pulse'
+                            : 'bg-amber-400 animate-pulse'
+                      }`}
+                    />
+                  </button>
+
+                  {/* Midnight-Purple Utility Dropdown Menu */}
+                  {headerMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Staff utilities"
+                      className="absolute right-0 top-[calc(100%+8px)] z-50 w-[268px] rounded-2xl bg-[#120A24]/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
+                    >
+                      {/* Workspace Views Navigation */}
+                      <div className="p-1.5 space-y-0.5 bg-midnight/40">
+                        {activeTab !== 'order' && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setActiveTab('order');
+                            }}
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
+                          >
+                            <span>Floor Action Stage</span>
+                            <span className="text-[10px] text-purple-300">Orb</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setActiveTab('tickets');
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
+                            activeTab === 'tickets'
+                              ? 'bg-purple-500/25 text-white'
+                              : 'text-purple-100 hover:bg-white/5'
+                          }`}
+                        >
+                          <span>Live Tickets Log</span>
+                          {(activeSentCount + cachedCount + readyAtBarCount) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-[10px] font-extrabold text-emerald-200 tabular-nums">
+                              {activeSentCount + cachedCount + readyAtBarCount}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setActiveTab('promoters');
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
+                            activeTab === 'promoters'
+                              ? 'bg-purple-500/25 text-white'
+                              : 'text-purple-100 hover:bg-white/5'
+                          }`}
+                        >
+                          <span>Promoters &amp; Links</span>
+                          <span className="text-[10px] text-purple-300/75">10% Cut</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            if (!ownerUnlocked) {
+                              setOwnerPinModalOpen(true);
+                              return;
+                            }
+                            setActiveTab('owner');
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
+                            activeTab === 'owner'
+                              ? 'bg-amber-500/20 text-amber-100'
+                              : 'text-amber-200/90 hover:bg-amber-500/10'
+                          }`}
+                        >
+                          <span>Owner / GM Command</span>
+                          {pendingCompRequestsCount > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/30 border border-amber-400/45 text-[10px] font-extrabold text-amber-100 tabular-nums">
+                              {pendingCompRequestsCount}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-amber-300/80">
+                              {ownerUnlocked ? 'Open' : 'PIN'}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Owner Mode Controls (Shown prominently when Owner Mode is unlocked) */}
+                      {ownerUnlocked && (
+                        <div className="bg-amber-500/10 divide-y divide-amber-400/15">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setActiveTab('owner');
+                              setZReadOpen(true);
+                            }}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
+                          >
+                            <div>
+                              <span className="block text-xs font-extrabold text-amber-200">
+                                View Shift Z-Read
+                              </span>
+                              <span className="block text-[10px] text-amber-200/70">
+                                End-of-night reconciliation receipt
+                              </span>
+                            </div>
+                            <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-[9px] font-extrabold uppercase text-amber-200">
+                              Z-Read
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setZReadOpen(false);
+                              setOwnerUnlocked(false);
+                              setActiveTab('order');
+                              showToast('Owner View Locked', 'info');
+                            }}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/15 transition-colors"
+                          >
+                            <div>
+                              <span className="block text-xs font-bold text-white">
+                                Lock Owner View
+                              </span>
+                              <span className="block text-[10px] text-purple-300/75">
+                                Return header to STAFF mode
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-bold text-amber-300">Lock GM</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* 1. Connection & Sync Status */}
+                      <div className="p-3 space-y-2 bg-midnight/45">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-2 h-2 shrink-0 rounded-full ${
+                                supabaseSyncStatus === 'live_supabase' ||
+                                supabaseSyncStatus === 'local_demo'
+                                  ? 'bg-emerald-400'
+                                  : supabaseSyncStatus === 'table_missing'
+                                    ? 'bg-rose-400 animate-pulse'
+                                    : 'bg-amber-400 animate-pulse'
+                              }`}
+                            />
+                            <span className="text-xs font-bold text-white truncate">
+                              {supabaseSyncStatus === 'offline'
+                                ? `Offline • Cached (${pendingOfflineCount})`
+                                : supabaseSyncStatus === 'table_missing'
+                                  ? 'Local Only • Table Missing'
+                                  : supabaseSyncStatus === 'live_supabase'
+                                    ? pendingOfflineCount > 0
+                                      ? `LIVE • Queued (${pendingOfflineCount})`
+                                      : 'LIVE • Supabase'
+                                    : pendingOfflineCount > 0
+                                      ? `Local • Queued (${pendingOfflineCount})`
+                                      : 'LOCAL BRIDGE • Synced'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = !simulateOffline;
+                              setSimulateOffline(next);
+                              showToast(
+                                next
+                                  ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
+                                  : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
+                                next ? 'warn' : 'success'
+                              );
+                            }}
+                            className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                              isOnline
+                                ? 'bg-white/5 hover:bg-amber-500/20 border-purple-500/25 text-purple-200 hover:text-amber-200'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
+                            }`}
+                          >
+                            {isOnline ? 'Sim Offline' : 'Go Online'}
+                          </button>
+                        </div>
+
+                        {pendingOfflineCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              if (simulateOffline) {
+                                setSimulateOffline(false);
+                                showToast('Reconnecting & flushing IndexedDB queue...', 'success');
+                              } else {
+                                void flushQueue();
+                              }
+                            }}
+                            className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-extrabold text-amber-100 transition-colors"
+                          >
+                            Retry Now ({pendingOfflineCount} cached)
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 2. Shift & Clock In / Out */}
+                      {activeAttendance && activeAttendanceEligibility && (
+                        <div className="divide-y divide-purple-500/15">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setClockModalOpen(true);
+                            }}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-xs font-bold text-white">
+                                Shift &amp; Clock In / Out
+                              </span>
+                              <span className="block text-[10px] text-purple-300/75 truncate">
+                                {activeAttendance.name}
+                              </span>
+                            </div>
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold ${
+                                activeAttendance.clockedIn
+                                  ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                                  : activeAttendanceEligibility.canClockIn
+                                    ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                                    : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                              }`}
+                            >
+                              {activeAttendance.clockedIn ? 'Clocked In' : 'Off Shift'}
+                            </span>
+                          </button>
+
+                          {activeAttendance.clockedIn && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => handleClockOut(activeAttendance.id)}
+                              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-amber-500/5 hover:bg-amber-500/15 transition-colors"
+                            >
+                              <div>
+                                <span className="block text-xs font-extrabold text-amber-200">
+                                  Clock Out &amp; Lock Shift
+                                </span>
+                                <span className="block text-[10px] text-amber-200/70">
+                                  End shift &amp; view personal sales summary
+                                </span>
+                              </div>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 3. Switch Staff / Lock Screen */}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          setStaffName(null);
+                          setPinGateResetNonce((n) => n + 1);
+                          setOwnerUnlocked(false);
+                          setOwnerPinModalOpen(false);
+                          setZReadOpen(false);
+                          setClockModalOpen(false);
+                          setWelcomeModalOpen(false);
+                          setActiveTab('order');
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                      >
+                        <div>
+                          <span className="block text-xs font-bold text-white">
+                            Switch Staff / Lock
+                          </span>
+                          <span className="block text-[10px] text-purple-300/75">
+                            Marco • Ken • Bea • Owner PIN
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold text-purple-300">Lock</span>
+                      </button>
+
+                      {/* 4. Reset Demo */}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={resettingDemo}
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          void handleResetDemo();
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
+                      >
+                        <div>
+                          <span className="block text-xs font-bold text-rose-200">
+                            {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
+                          </span>
+                          <span className="block text-[10px] text-purple-300/70">
+                            Clear tabs, 86s &amp; test tickets
+                          </span>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </header>
+
+            {/* Compact Return Bar When Viewing Secondary Screens (Tickets / Promoters / Owner) */}
+            {activeTab !== 'order' && (
+              <div className="relative z-20 shrink-0 px-4 pb-2 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  disabled={acknowledgingPageId === activeTablePage.id}
-                  onClick={() => void handleAcknowledgeTablePage(activeTablePage)}
-                  className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:brightness-110 active:scale-95 disabled:opacity-60 text-midnight font-display font-extrabold text-[11px] tracking-wide shadow-[0_4px_16px_rgba(52,211,153,0.35)] transition-all"
+                  onClick={() => setActiveTab('order')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-purple-400/25 text-xs font-bold text-purple-100 transition-colors"
                 >
-                  {acknowledgingPageId === activeTablePage.id ? '...' : 'On My Way'}
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.3"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                  <span>Floor Action Stage</span>
                 </button>
+                {activeTablePage && (
+                  <button
+                    type="button"
+                    disabled={acknowledgingPageId === activeTablePage.id}
+                    onClick={() => {
+                      setSelectedTableId(activeTablePage.table_code);
+                      void handleAcknowledgeTablePage(activeTablePage);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/55 text-[10px] font-extrabold text-fuchsia-100 animate-pulse"
+                  >
+                    {activeTablePage.table_code} • {activeTablePage.label}
+                  </button>
+                )}
               </div>
             )}
 
             {/* Offline Queue Banner when cached tickets exist */}
             {pendingOfflineCount > 0 && (
-              <div className="relative z-20 shrink-0 px-3.5 py-1.5 bg-amber-500/15 border-b border-amber-400/30 flex items-center justify-between gap-2 text-[11px] text-amber-200">
+              <div className="relative z-20 shrink-0 mx-4 mb-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-between gap-2 text-[11px] text-amber-200">
                 <span className="font-semibold">
-                  {pendingOfflineCount} ticket{pendingOfflineCount > 1 ? 's' : ''} cached in
-                  IndexedDB
+                  {pendingOfflineCount} ticket{pendingOfflineCount > 1 ? 's' : ''} cached offline
                 </span>
                 <button
                   type="button"
@@ -1738,405 +1802,53 @@ export function StaffPosApp() {
                   }}
                   className="px-2 py-0.5 rounded-md bg-amber-400/25 border border-amber-300/40 font-bold text-[10px] text-amber-100"
                 >
-                  {simulateOffline ? 'Reconnect & Sync' : 'Retry Now'}
+                  {simulateOffline ? 'Reconnect' : 'Retry'}
                 </button>
               </div>
             )}
 
             {/* =============================================================== */}
-            {/* TAB 1: ORDER ENTRY (VIP TABLES + CATALOG + CART DRAWER)         */}
+            {/* PRIMARY FLOOR VIEW: SINGLE HERO ACTION ORB + SWIPEABLE DRAWER   */}
             {/* =============================================================== */}
             {activeTab === 'order' && (
-              <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-                {/* VIP Table Selector with Min-Spend Progress Bars + Double-Tap Tab Trigger */}
-                <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-purple-500/15 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase tracking-wider font-bold text-purple-300/80">
-                      VIP Tables • <span className="normal-case text-purple-300/65">Double-tap booth for tab</span>
-                    </span>
-                    <span className="text-[11px] font-bold text-white tabular-nums shrink-0">
-                      <span className="text-purple-300">
-                        {formatPhpCurrency(activeTable.currentSpendPhp)}
-                      </span>{' '}
-                      / {formatPhpCurrency(activeTable.minSpendPhp)}
-                    </span>
-                  </div>
-
-                  {/* Active Booth Compact Tab Action Strip (Zero Clutter) */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[10px] font-bold text-purple-200/85 truncate">
-                        Booth {activeTable.code} • {activeTable.guestName}
-                      </span>
-                      {activeTable.pendingCompCount > 0 && !settledTabs[activeTable.code] && (
-                        <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9px] font-extrabold text-amber-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
-                          Pending Owner Approval
-                        </span>
-                      )}
-                      {activeTable.approvedCompPhp > 0 && activeTable.pendingCompCount === 0 && (
-                        <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[9px] font-bold text-emerald-200 tabular-nums">
-                          -{formatPhpCurrency(activeTable.approvedCompPhp)} Comp
-                        </span>
-                      )}
-                    </div>
-
-                    {!settledTabs[activeTable.code] && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCompModalState({
-                            open: true,
-                            tableCode: activeTable.code,
-                            allowTablePicker: false,
-                          })
-                        }
-                        className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-all active:scale-95 ${
-                          ownerUnlocked
-                            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
-                            : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
-                        }`}
-                      >
-                        {ownerUnlocked ? 'Comp / Discount' : 'Request Comp / Discount'}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                    {tablesWithLiveSpend.map((table) => {
-                      const selected = table.code === selectedTableId;
-                      const met = table.pct >= 100;
-                      const isSettled = Boolean(settledTabs[table.code]);
-                      const hasPendingComp = !isSettled && table.pendingCompCount > 0;
-                      return (
-                        <button
-                          key={table.code}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => handleBoothPillTap(table.code)}
-                          onDoubleClick={(e) => {
-                            e.preventDefault();
-                            setSelectedTableId(table.code);
-                            setCustomerTabTableCode(table.code);
-                          }}
-                          style={{ touchAction: 'manipulation' }}
-                          className={`shrink-0 w-[114px] rounded-2xl p-2 border text-left transition-all select-none ${
-                            isSettled
-                              ? selected
-                                ? 'bg-emerald-950/60 border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
-                                : 'bg-emerald-950/35 border-emerald-500/35 hover:border-emerald-400/60'
-                              : selected
-                                ? 'bg-purple-600/30 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.28)]'
-                                : hasPendingComp
-                                  ? 'bg-plum/85 border-amber-400/40 hover:border-amber-300/65'
-                                  : 'bg-plum/85 border-purple-500/20 hover:border-purple-400/40'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-display font-extrabold text-xs text-white flex items-center gap-1">
-                              <span>{table.code}</span>
-                              {selected && !isSettled && (
-                                <svg
-                                  className="w-3 h-3 text-purple-200/90"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2.2"
-                                  viewBox="0 0 24 24"
-                                  aria-hidden="true"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M9 12h6m-6 4h6m2 5l-3-2-3 2-3-2-3 2V5a2 2 0 012-2h10a2 2 0 012 2v16z"
-                                  />
-                                </svg>
-                              )}
-                            </span>
-                            {isSettled ? (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 text-[8px] font-extrabold uppercase text-emerald-200">
-                                Settled
-                              </span>
-                            ) : hasPendingComp ? (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[8px] font-extrabold uppercase text-amber-200">
-                                Pending
-                              </span>
-                            ) : (
-                              <span
-                                className={`text-[9px] font-extrabold tabular-nums ${
-                                  met ? 'text-emerald-300' : 'text-purple-300/80'
-                                }`}
-                              >
-                                {table.pct}%
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] text-purple-200/75 truncate mt-0.5">
-                            {table.guestName}
-                          </p>
-                          <div className="mt-1.5 w-full h-1.5 rounded-full bg-midnight overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                isSettled || met
-                                  ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                                  : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
-                              }`}
-                              style={{ width: `${isSettled ? 100 : table.pct}%` }}
-                            />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Category Filter Pills */}
-                <div className="shrink-0 px-3.5 py-2 flex items-center gap-1.5">
-                  {(
-                    [
-                      { id: 'all', label: 'All Menu' },
-                      { id: 'bottle', label: 'VIP Bottles' },
-                      { id: 'mixer', label: 'Mixers' },
-                      { id: 'chaser', label: 'Chasers' },
-                    ] as const
-                  ).map((cat) => {
-                    const active = selectedCategory === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelectedCategory(cat.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
-                          active
-                            ? 'bg-purple-500 text-white shadow'
-                            : 'bg-plum border border-purple-500/20 text-purple-300/80 hover:text-white'
-                        }`}
-                      >
-                        {cat.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* One-Tap Catalog Grid (Unified dark-studio photography for all bottles, mixers & chasers) */}
-                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 pb-4 grid grid-cols-2 gap-2 content-start">
-                  {filteredCatalog.map((item) => {
-                    const qty = cart[item.sku_id] ?? 0;
-                    const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
-                    const showProductPhoto = Boolean(
-                      item.imageUrl && !failedImageSkus[item.sku_id]
-                    );
-
-                    return (
-                      <button
-                        key={item.sku_id}
-                        type="button"
-                        disabled={isOutOfStock}
-                        aria-disabled={isOutOfStock}
-                        onClick={() => adjustCart(item.sku_id, 1)}
-                        className={`group relative overflow-hidden rounded-2xl p-3 border text-left transition-all flex flex-col justify-between ${
-                          showProductPhoto ? 'min-h-[112px] bg-[#090514]' : 'min-h-[88px] bg-plum/85'
-                        } ${
-                          isOutOfStock
-                            ? 'cursor-not-allowed border-rose-500/40 opacity-65'
-                            : qty > 0
-                              ? 'active:scale-[0.98] border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
-                              : 'active:scale-[0.98] border-purple-500/20 hover:border-purple-400/45'
-                        }`}
-                      >
-                        {/* Studio Product Photography Background + Legibility Gradient Scrim */}
-                        {showProductPhoto && (
-                          <>
-                            <img
-                              src={item.imageUrl}
-                              alt=""
-                              aria-hidden="true"
-                              loading="eager"
-                              onError={() =>
-                                setFailedImageSkus((prev) => ({ ...prev, [item.sku_id]: true }))
-                              }
-                              className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[66%] object-contain object-right-bottom transition-transform duration-300 ease-out ${
-                                isOutOfStock
-                                  ? 'opacity-35 grayscale'
-                                  : 'opacity-95 group-hover:scale-105 group-active:scale-105'
-                              }`}
-                            />
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0"
-                              style={{
-                                background: isOutOfStock
-                                  ? 'linear-gradient(135deg, rgba(24, 8, 22, 0.92) 35%, rgba(24, 8, 22, 0.72) 100%)'
-                                  : 'linear-gradient(135deg, rgba(18, 12, 32, 0.92) 35%, rgba(18, 12, 32, 0.45) 100%)',
-                              }}
-                            />
-                          </>
-                        )}
-
-                        <div className="relative z-10 flex items-start justify-between gap-1">
-                          <span
-                            className={`font-display font-bold text-xs leading-snug drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] pr-1 ${
-                              isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
-                            }`}
-                          >
-                            {item.shortName}
-                          </span>
-                          {!isOutOfStock && qty > 0 && (
-                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
-                              {qty}
-                            </span>
-                          )}
-                        </div>
-                        <div className="relative z-10 mt-2 flex items-center justify-between gap-1">
-                          {isOutOfStock ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-600/90 border border-rose-300/60 text-[9px] font-extrabold tracking-wider uppercase text-white shadow">
-                              86&apos;D / SOLD OUT
-                            </span>
-                          ) : (
-                            <>
-                              <span className="font-display font-extrabold text-xs text-purple-100 tabular-nums drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
-                                {formatPhpCurrency(item.unit_price_php)}
-                              </span>
-                              {item.badge && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-midnight/85 text-purple-200 border border-purple-400/35 truncate backdrop-blur-sm">
-                                  {item.badge}
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Pinned Compact Cart Action Bar */}
-                {cartCount > 0 && (
-                  <div className="shrink-0 px-3.5 py-2.5 border-t border-purple-500/20 bg-plum/95 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setCartOpen(true)}
-                      className="flex-1 py-3 px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white font-display font-bold text-xs flex items-center justify-between violet-glow-btn active:scale-[0.99] transition-all"
-                    >
-                      <span>
-                        {activeTable.code} • {cartCount} item{cartCount > 1 ? 's' : ''}
-                      </span>
-                      <span className="tabular-nums">
-                        {formatPhpCurrency(cartTotalPhp)} • Review &amp; Send →
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Slide-Up Cart Drawer */}
-                {cartOpen && (
-                  <>
-                    <div
-                      onClick={() => setCartOpen(false)}
-                      className="absolute inset-0 z-30 bg-black/65 backdrop-blur-[2px]"
-                      aria-hidden="true"
-                    />
-                    <div className="absolute bottom-0 inset-x-0 z-40 glass-plum rounded-t-3xl p-4 pb-5 shadow-[0_-16px_40px_rgba(0,0,0,0.85)] max-h-[82%] flex flex-col gap-3">
-                      <div className="w-10 h-1 rounded-full bg-purple-400/30 mx-auto" />
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h2 className="font-display font-extrabold text-base text-white">
-                            {activeTable.name} Ticket
-                          </h2>
-                          <p className="text-[11px] text-purple-300/75">
-                            {activeTable.guestName} •{' '}
-                            {isOnline ? 'Instant Bar Dispatch' : 'Offline IndexedDB Queue'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setCartOpen(false)}
-                          className="px-2.5 py-1 rounded-lg bg-white/5 text-xs text-purple-200 font-bold"
-                        >
-                          Close
-                        </button>
-                      </div>
-
-                      <div className="flex-1 min-h-0 overflow-y-auto thin-scroll space-y-2">
-                        {cartItems.map((item) => (
-                          <div
-                            key={item.sku_id}
-                            className="flex items-center justify-between rounded-xl bg-midnight/85 border border-purple-500/20 px-3 py-2"
-                          >
-                            <div className="min-w-0 pr-2">
-                              <p className="text-xs font-bold text-white truncate">{item.name}</p>
-                              <p className="text-[11px] text-purple-300 tabular-nums">
-                                {formatPhpCurrency(item.unit_price_php * item.qty)}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                aria-label={`Decrease ${item.name}`}
-                                onClick={() => adjustCart(item.sku_id, -1)}
-                                className="w-7 h-7 rounded-lg bg-plum border border-purple-500/30 text-white font-bold text-sm"
-                              >
-                                -
-                              </button>
-                              <span className="w-4 text-center text-xs font-extrabold text-white tabular-nums">
-                                {item.qty}
-                              </span>
-                              <button
-                                type="button"
-                                aria-label={`Increase ${item.name}`}
-                                onClick={() => adjustCart(item.sku_id, 1)}
-                                className="w-7 h-7 rounded-lg bg-purple-600/35 border border-purple-400/40 text-purple-100 font-bold text-sm"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Quick Bar Notes */}
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {QUICK_NOTES.map((chip) => (
-                            <button
-                              key={chip}
-                              type="button"
-                              onClick={() =>
-                                setOrderNotes((prev) =>
-                                  prev.includes(chip) ? prev : prev ? `${prev}, ${chip}` : chip
-                                )
-                              }
-                              className="px-2 py-1 rounded-lg bg-velvet border border-purple-500/25 text-[10px] font-semibold text-purple-200 hover:border-purple-400"
-                            >
-                              + {chip}
-                            </button>
-                          ))}
-                        </div>
-                        <input
-                          type="text"
-                          value={orderNotes}
-                          onChange={(e) => setOrderNotes(e.target.value)}
-                          placeholder="Optional bar prep note (sparklers, glasses...)"
-                          className="w-full px-3 py-2 rounded-xl bg-midnight border border-purple-500/25 text-xs text-white placeholder-purple-400/45"
-                        />
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => void handleSendToBar()}
-                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-display font-extrabold text-sm tracking-wide violet-glow-btn"
-                      >
-                        {submitting
-                          ? 'Dispatching...'
-                          : isOnline
-                            ? `Send to Bar • ${formatPhpCurrency(cartTotalPhp)}`
-                            : `Cache Offline • ${formatPhpCurrency(cartTotalPhp)}`}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
+              <StaffFloorStage
+                booths={activeBooths}
+                focusedBoothCode={activeTable.code}
+                onSelectBooth={setSelectedTableId}
+                tickets={tickets}
+                visiblePendingTablePages={visiblePendingTablePages}
+                settledTabs={settledTabs}
+                compRequests={compRequests}
+                outOfStockSkus={outOfStockSkus}
+                cart={cart}
+                orderNotes={orderNotes}
+                submitting={submitting}
+                isOnline={isOnline}
+                demoMode={demoMode}
+                ownerUnlocked={ownerUnlocked}
+                staffName={staffName}
+                acknowledgingPageId={acknowledgingPageId}
+                confirmingPickup={confirmingPickup}
+                onAcknowledgePage={handleAcknowledgeTablePage}
+                onConfirmPickup={handleConfirmPickup}
+                onMarkDelivered={handleMarkDelivered}
+                onSimBarReady={async (key) => {
+                  await markReady(key);
+                }}
+                onAdjustCart={adjustCart}
+                onChangeOrderNotes={setOrderNotes}
+                onSendToBar={handleSendToBar}
+                onSettleBooth={handleConfirmTabSettlement}
+                onOpenCompModal={(code) =>
+                  setCompModalState({
+                    open: true,
+                    tableCode: code,
+                    allowTablePicker: false,
+                  })
+                }
+                onOpenCustomerTabModal={(code) => setCustomerTabTableCode(code)}
+                onInspectTicket={(key) => setSelectedTicketKey(key)}
+              />
             )}
 
             {/* =============================================================== */}
@@ -2578,183 +2290,6 @@ export function StaffPosApp() {
               />
             )}
 
-            {/* Bottom 4-Tab Staff & Owner Navigation */}
-            <nav
-              aria-label="Staff POS navigation"
-              className="relative z-20 shrink-0 grid grid-cols-4 border-t border-purple-500/20 bg-plum"
-            >
-              {(
-                [
-                  { id: 'order', label: 'Order' },
-                  {
-                    id: 'tickets',
-                    label: 'Tickets',
-                    badge: activeSentCount + cachedCount + readyAtBarCount,
-                  },
-                  { id: 'promoters', label: 'Promoters' },
-                  {
-                    id: 'owner',
-                    label: 'Owner',
-                    isOwnerTab: true,
-                    badge: pendingCompRequestsCount,
-                  },
-                ] as const
-              ).map((tab) => {
-                const active = activeTab === tab.id;
-                const badgeCount = 'badge' in tab ? tab.badge : 0;
-                const isOwnerTab = 'isOwnerTab' in tab && tab.isOwnerTab;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => {
-                      if (isOwnerTab && !ownerUnlocked) {
-                        setOwnerPinModalOpen(true);
-                        return;
-                      }
-                      setActiveTab(tab.id);
-                    }}
-                    className={`py-2.5 px-1 text-[11px] border-t-2 flex items-center justify-center gap-1 transition-colors ${
-                      active
-                        ? isOwnerTab
-                          ? 'font-bold text-amber-100 bg-amber-500/15 border-amber-300'
-                          : 'font-bold text-white bg-purple-600/25 border-purple-400'
-                        : isOwnerTab
-                          ? 'font-semibold text-amber-200/75 hover:text-amber-100 border-transparent'
-                          : 'font-semibold text-purple-300/70 hover:text-white border-transparent'
-                    }`}
-                  >
-                    {isOwnerTab && (
-                      <svg
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          ownerUnlocked ? 'text-amber-300' : 'text-amber-300/75'
-                        }`}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.1"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
-                        />
-                        {ownerUnlocked && (
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M9.5 12l1.8 1.8 3.5-3.8"
-                          />
-                        )}
-                      </svg>
-                    )}
-                    <span className="truncate">{tab.label}</span>
-                    {badgeCount > 0 && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tabular-nums ${
-                          isOwnerTab
-                            ? 'bg-amber-500/30 text-amber-200 border border-amber-400/40'
-                            : readyAtBarCount > 0
-                              ? 'bg-emerald-500/35 text-emerald-100'
-                              : cachedCount > 0
-                                ? 'bg-amber-500/30 text-amber-200'
-                                : 'bg-purple-500/35 text-purple-100'
-                        }`}
-                      >
-                        {badgeCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* =============================================================== */}
-            {/* FULL-SCREEN BORDERLESS EMERALD PICKUP ALERT OVERLAY (3s WASH)   */}
-            {/* =============================================================== */}
-            {activePickupTicket && (
-              <div
-                role="alertdialog"
-                aria-modal="true"
-                aria-labelledby="pickup-alert-title"
-                className="fixed sm:absolute inset-0 z-50 pickup-emerald-flash flex flex-col justify-between p-5 text-white overflow-y-auto"
-              >
-                {/* Dedicated pointer-events-none radial edge vignette layer */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none fixed inset-0 z-0"
-                  style={{
-                    boxShadow: 'inset 0 0 90px 24px rgba(16, 185, 129, 0.45)',
-                    border: 'none',
-                  }}
-                />
-                <div className="relative z-10 space-y-2 text-center pt-3">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-300/20 text-[11px] font-extrabold uppercase tracking-[0.24em] text-emerald-100 shadow-[0_0_18px_rgba(52,211,153,0.3)]">
-                    <span className="w-2 h-2 rounded-full bg-emerald-200 animate-ping" />
-                    BAR DISPATCH READY
-                  </div>
-                  <h2
-                    id="pickup-alert-title"
-                    className="font-display font-extrabold text-3xl tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]"
-                  >
-                    PICKUP READY • {activePickupTicket.table_id}
-                  </h2>
-                  <p className="text-xs font-bold text-emerald-100/90 tabular-nums">
-                    Server: {activePickupTicket.staff_name} • Prep Time:{' '}
-                    {formatPrepElapsed(
-                      activePickupTicket.created_at,
-                      activePickupTicket.updated_at
-                        ? new Date(activePickupTicket.updated_at).getTime()
-                        : nowMs
-                    )}
-                  </p>
-                </div>
-
-                {/* Itemized Bottles & Mixers Ready for Runner */}
-                <div className="relative z-10 my-4 rounded-3xl bg-black/45 backdrop-blur-md p-4 space-y-2.5 shadow-[inset_0_0_28px_rgba(52,211,153,0.18)]">
-                  <span className="text-[10px] uppercase tracking-widest text-emerald-200 font-bold block">
-                    Collect From Main VIP Bar
-                  </span>
-                  <ul className="space-y-2">
-                    {activePickupTicket.items.map((item) => (
-                      <li
-                        key={item.sku_id}
-                        className="flex items-center gap-2.5 text-sm font-bold text-white"
-                      >
-                        <span className="shrink-0 min-w-[32px] h-8 px-2 rounded-xl bg-emerald-400 text-midnight font-display font-extrabold text-sm flex items-center justify-center tabular-nums">
-                          {item.qty}×
-                        </span>
-                        <span className="leading-snug">{item.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {activePickupTicket.notes && (
-                    <p className="text-xs font-semibold text-emerald-100 bg-emerald-950/70 rounded-xl px-3 py-2">
-                      Note: {activePickupTicket.notes}
-                    </p>
-                  )}
-                </div>
-
-                {/* Prominent Confirm Pickup Button */}
-                <div className="relative z-10 space-y-2 pb-2">
-                  <button
-                    type="button"
-                    disabled={confirmingPickup}
-                    onClick={() => void handleConfirmPickup(activePickupTicket)}
-                    className="w-full py-4 rounded-2xl bg-white hover:bg-emerald-50 active:scale-[0.98] disabled:opacity-60 text-emerald-950 font-display font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-all"
-                  >
-                    {confirmingPickup ? 'Confirming Pickup...' : 'Picked Up'}
-                  </button>
-                  {pickupAlertQueue.length > 1 && (
-                    <p className="text-center text-[11px] font-bold text-emerald-100/85">
-                      +{pickupAlertQueue.length - 1} more order ready after this
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
             {/* CUSTOMER TAB & SETTLEMENT MODAL (GCASH / CASH) */}
             <CustomerTabModal
               table={activeCustomerTabTable}

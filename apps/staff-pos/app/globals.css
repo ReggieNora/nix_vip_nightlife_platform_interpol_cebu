@@ -14,7 +14,7 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #04020a;
+  background-color: #090512;
   color: #f5f3ff;
 }
 
@@ -160,4 +160,236 @@ button:focus-visible,
 input:focus-visible {
   outline: 2px solid rgba(192, 132, 252, 0.85);
   outline-offset: 2px;
+}
+
+/* Unified Hero Orb Animations (Matching guest-web midnight-purple physics) */
+@keyframes nixStaffPagePulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.staff-page-sonar {
+  transform-origin: center;
+  animation: nixStaffPagePulse 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes nixStaffBellAlert {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  12% {
+    transform: rotate(16deg);
+  }
+  24% {
+    transform: rotate(-14deg);
+  }
+  36% {
+    transform: rotate(10deg);
+  }
+  48% {
+    transform: rotate(-8deg);
+  }
+  60% {
+    transform: rotate(4deg);
+  }
+  72% {
+    transform: rotate(0deg);
+  }
+}
+
+.staff-bell-alert {
+  transform-origin: top center;
+  animation: nixStaffBellAlert 1.9s ease-in-out infinite;
+}
+
+@keyframes nixEmeraldSonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.emerald-sonar-ring {
+  transform-origin: center;
+  animation: nixEmeraldSonar 1.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes arrowGlideLoop {
+  0% {
+    transform: translateX(-32px);
+    opacity: 0;
+  }
+  25% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  65% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  90% {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-32px);
+    opacity: 0;
+  }
+}
+
+.arrow-glide-loop {
+  animation: arrowGlideLoop 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes liquidPourLoop {
+  0% {
+    transform: translateY(100%);
+    opacity: 0.9;
+  }
+  65% {
+    transform: translateY(38%);
+    opacity: 1;
+  }
+  85% {
+    transform: translateY(38%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(38%);
+    opacity: 0;
+  }
+}
+
+.liquid-pour-loop {
+  animation: liquidPourLoop 4.5s ease-in-out infinite;
+}
+
+@keyframes nixConcaveSloshPrimary {
+  0% {
+    transform: translate3d(0%, 0, 0) rotate(-1.8deg);
+  }
+  50% {
+    transform: translate3d(-25%, 1px, 0) rotate(1.8deg);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0) rotate(-1.5deg);
+  }
+}
+
+@keyframes nixConcaveSloshSecondary {
+  0% {
+    transform: translate3d(-48%, 1px, 0) rotate(1.6deg);
+  }
+  50% {
+    transform: translate3d(-24%, -1px, 0) rotate(-1.6deg);
+  }
+  100% {
+    transform: translate3d(0%, 1px, 0) rotate(1.4deg);
+  }
+}
+
+@keyframes nixAmberHaloBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.liquid-slosh-primary {
+  transform-origin: 50% 25%;
+  animation: nixConcaveSloshPrimary 3.2s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.liquid-slosh-secondary {
+  transform-origin: 50% 25%;
+  animation: nixConcaveSloshSecondary 4.1s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.amber-halo-breathe {
+  transform-origin: center;
+  animation: nixAmberHaloBreathe 2.4s ease-in-out infinite;
+}
+
+@keyframes bubbleRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.65);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.82;
+  }
+  55% {
+    transform: translate3d(var(--bubble-drift, 3px), -54px, 0) scale(1);
+    opacity: 0.9;
+  }
+  88% {
+    transform: translate3d(calc(var(--bubble-drift, 3px) * -0.55), -98px, 0) scale(1.08);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(0, -116px, 0) scale(0.35);
+    opacity: 0;
+  }
+}
+
+@keyframes champagneFizzPop {
+  0%,
+  100% {
+    transform: scale(0.55);
+    opacity: 0.22;
+  }
+  45% {
+    transform: scale(1.25);
+    opacity: 0.92;
+  }
+  75% {
+    transform: scale(0.85);
+    opacity: 0.48;
+  }
+}
+
+.champagne-bubble {
+  animation-name: bubbleRise;
+  animation-timing-function: ease-in;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.champagne-fizz {
+  animation-name: champagneFizzPop;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staff-page-sonar,
+  .staff-bell-alert,
+  .emerald-sonar-ring,
+  .arrow-glide-loop,
+  .liquid-pour-loop,
+  .liquid-slosh-primary,
+  .liquid-slosh-secondary,
+  .amber-halo-breathe,
+  .champagne-bubble,
+  .champagne-fizz {
+    animation: none;
+  }
 }
