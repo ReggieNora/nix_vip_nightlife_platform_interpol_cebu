@@ -230,6 +230,8 @@ export function StaffFloorStage({
     axis: 'undecided' | 'vertical' | 'horizontal';
     moved: boolean;
   } | null>(null);
+  const suppressNextClickUntilRef = useRef<number>(0);
+  const wheelCooldownUntilRef = useRef<number>(0);
 
   const focusedIndex = useMemo(() => {
     const idx = booths.findIndex(
@@ -496,8 +498,9 @@ export function StaffFloorStage({
     return () => window.removeEventListener('keydown', handleKey);
   }, [cycleBooth, drawerSnap]);
 
-  // 2D Axis-locked Grab Handle & Booth Header Drag/Swipe Handlers
+  // Unified Pointer (mouse + touch) 2D Axis-Locked Drag & Horizontal Booth Swipe Handlers
   const handleDrawerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     if ((e.target as HTMLElement)?.closest('button[data-no-drawer-drag="true"]')) {
       return;
     }
@@ -527,8 +530,8 @@ export function StaffFloorStage({
     const dy = e.clientY - drag.startY;
 
     if (drag.axis === 'undecided') {
-      if (Math.hypot(dx, dy) < 8) return;
-      if (Math.abs(dx) > Math.abs(dy) * 1.15 && booths.length > 1) {
+      if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) return;
+      if (Math.abs(dx) > Math.abs(dy) && booths.length > 1) {
         drag.axis = 'horizontal';
       } else {
         drag.axis = 'vertical';
@@ -537,7 +540,7 @@ export function StaffFloorStage({
     }
 
     if (drag.axis === 'horizontal') {
-      const clampedX = Math.max(-88, Math.min(88, dx));
+      const clampedX = Math.max(-96, Math.min(96, dx));
       setHorizontalSwipeX(clampedX);
     } else if (drag.axis === 'vertical') {
       const nextY = Math.max(0, Math.min(drag.maxTranslateY, drag.baseTranslateY + dy));
@@ -551,9 +554,12 @@ export function StaffFloorStage({
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     const { axis, moved, maxTranslateY } = drag;
+    const isCancel = e.type === 'pointercancel';
     dragRef.current = null;
     try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
     } catch {
       // Ignore
     }
@@ -561,22 +567,24 @@ export function StaffFloorStage({
     setDrawerDragY(null);
     setHorizontalSwipeX(0);
 
+    if (moved) {
+      // Suppress any trailing desktop mouse click event after a drag release
+      suppressNextClickUntilRef.current = Date.now() + 260;
+    }
+
+    if (isCancel) {
+      return;
+    }
+
     if (!moved) {
-      // Pure tap on header/grab-handle toggles drawer; opening defaults to Live Tab
-      setDrawerSnap((prev) => {
-        if (prev === 'peek') {
-          setDrawerSubView('tab');
-          return 'expanded';
-        }
-        return 'peek';
-      });
+      // Pure tap/click handled via onClick so horizontal drags never accidentally expand
       return;
     }
 
     if (axis === 'horizontal') {
-      if (dx <= -36) {
+      if (dx < -40) {
         cycleBooth(1);
-      } else if (dx >= 36) {
+      } else if (dx > 40) {
         cycleBooth(-1);
       }
       return;
@@ -592,6 +600,42 @@ export function StaffFloorStage({
       } else {
         setDrawerSnap('peek');
       }
+    }
+  };
+
+  const handleDrawerHeaderClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest('button[data-no-drawer-drag="true"]')) {
+      return;
+    }
+    if (Date.now() < suppressNextClickUntilRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    setDrawerSnap((prev) => {
+      if (prev === 'peek') {
+        setDrawerSubView('tab');
+        return 'expanded';
+      }
+      return 'peek';
+    });
+  };
+
+  // macOS two-finger trackpad horizontal swipe support with 350ms cooldown
+  const handleDrawerWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (booths.length <= 1) return;
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if (Math.abs(e.deltaX) <= 25) return;
+
+    e.stopPropagation();
+    const now = Date.now();
+    if (now < wheelCooldownUntilRef.current) return;
+    wheelCooldownUntilRef.current = now + 350;
+
+    if (e.deltaX > 0) {
+      cycleBooth(1);
+    } else {
+      cycleBooth(-1);
     }
   };
 
@@ -1156,6 +1200,7 @@ export function StaffFloorStage({
       {/* =================================================================== */}
       <div
         style={{ transform: drawerTransform }}
+        onWheel={drawerSnap === 'peek' ? handleDrawerWheel : undefined}
         className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-t border-x border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)] overflow-hidden ${
           isDraggingVertical
             ? 'transition-none'
@@ -1170,8 +1215,11 @@ export function StaffFloorStage({
           onPointerMove={handleDrawerPointerMove}
           onPointerUp={handleDrawerPointerEnd}
           onPointerCancel={handleDrawerPointerEnd}
-          style={{ touchAction: 'none' }}
-          className="shrink-0 px-4 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none"
+          onClick={handleDrawerHeaderClick}
+          onWheel={handleDrawerWheel}
+          onDragStart={(e) => e.preventDefault()}
+          style={{ touchAction: 'none', userSelect: 'none' }}
+          className="shrink-0 px-4 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none overscroll-x-contain"
         >
           {/* Sleek Centered Pill Grab Handle */}
           <div className="flex justify-center pb-2.5">
