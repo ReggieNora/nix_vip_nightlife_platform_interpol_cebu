@@ -104,7 +104,15 @@ export function VipPassOverlay({
   const thankYouTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deliveredConfirmation, setDeliveredConfirmation] = useState<{
     summaryLabel: string;
+    ticketKeys: string[];
     fading: boolean;
+  } | null>(null);
+  const [deliveredStripIndex, setDeliveredStripIndex] = useState(0);
+  const deliveredStripRef = useRef<HTMLDivElement | null>(null);
+  const deliveredStripDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
   } | null>(null);
   const prevInFlightRef = useRef<{ keys: string[]; summaryLabel: string } | null>(null);
   const deliveredFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -180,6 +188,7 @@ export function VipPassOverlay({
       setSelectedStars(5);
       setSubmittingRating(false);
       setDeliveredConfirmation(null);
+      setDeliveredStripIndex(0);
       prevInFlightRef.current = null;
       hasSeenUnsettledRef.current = false;
       triggeredSettlementKeyRef.current = null;
@@ -479,7 +488,77 @@ export function VipPassOverlay({
     };
   }, [unsettledTickets]);
 
-  // Show brief 2.5-second "Delivered ✓" confirmation state when an in-flight order transitions to delivered
+  // Delivered order history for the current booth session (most-recent first)
+  const deliveredOrderHistory = useMemo(() => {
+    const delivered = unsettledTickets
+      .filter((t) => {
+        if (!t.items || t.items.length === 0) return false;
+        return String(t.status || '').toLowerCase() === 'delivered';
+      })
+      .sort((a, b) => {
+        const aMs = new Date(a.delivered_at || a.updated_at || a.created_at).getTime();
+        const bMs = new Date(b.delivered_at || b.updated_at || b.created_at).getTime();
+        return bMs - aMs;
+      });
+
+    return delivered.map((t) => {
+      const aggregated: Array<{ name: string; qty: number }> = [];
+      const byName = new Map<string, { name: string; qty: number }>();
+      for (const item of t.items) {
+        const cleanName = item.name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+        const key = item.sku_id || cleanName.toLowerCase();
+        const existing = byName.get(key);
+        if (existing) {
+          existing.qty += item.qty;
+        } else {
+          const entry = { name: cleanName, qty: item.qty };
+          byName.set(key, entry);
+          aggregated.push(entry);
+        }
+      }
+      const primary = aggregated[0];
+      const extraCount = Math.max(0, aggregated.length - 1);
+      const summaryLabel = primary
+        ? `${primary.qty}× ${primary.name}${extraCount > 0 ? ` • +${extraCount} more` : ''}`
+        : 'VIP Booth Order';
+
+      const tsIso = t.delivered_at || t.updated_at || t.created_at;
+      let timeLabel = '';
+      try {
+        timeLabel = new Date(tsIso).toLocaleTimeString('en-PH', {
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      } catch {
+        timeLabel = '';
+      }
+
+      return {
+        id: t.idempotency_key || t.id,
+        summaryLabel,
+        timeLabel,
+      };
+    });
+  }, [unsettledTickets]);
+
+  // Hide newly delivered ticket from the decayed strip until its ~1.5s "Delivered ✓" flash collapses into it
+  const visibleDeliveredHistory = useMemo(() => {
+    if (!deliveredConfirmation || activeOrderTracker) return deliveredOrderHistory;
+    const flashingSet = new Set(deliveredConfirmation.ticketKeys);
+    return deliveredOrderHistory.filter((item) => !flashingSet.has(item.id));
+  }, [deliveredOrderHistory, deliveredConfirmation, activeOrderTracker]);
+
+  const latestDeliveredId = visibleDeliveredHistory[0]?.id ?? null;
+
+  // Snap delivered history strip back to index 0 (most recent) whenever a new round lands in history
+  useEffect(() => {
+    setDeliveredStripIndex(0);
+    if (deliveredStripRef.current) {
+      deliveredStripRef.current.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+  }, [visibleDeliveredHistory.length, latestDeliveredId]);
+
+  // Briefly flash "Delivered ✓" (~1.5s), then smoothly decay into the compact muted bottom history strip
   useEffect(() => {
     if (!open || !booking || !isCheckedIn) return;
 
@@ -504,15 +583,18 @@ export function VipPassOverlay({
     if (!prevInFlight) return;
     prevInFlightRef.current = null;
 
-    const wasDelivered = unsettledTickets.some((t) => {
-      const key = t.idempotency_key || t.id;
-      return prevInFlight.keys.includes(key) && String(t.status || '').toLowerCase() === 'delivered';
-    });
+    const deliveredKeys = unsettledTickets
+      .filter((t) => {
+        const key = t.idempotency_key || t.id;
+        return prevInFlight.keys.includes(key) && String(t.status || '').toLowerCase() === 'delivered';
+      })
+      .map((t) => t.idempotency_key || t.id);
 
-    if (!wasDelivered) return;
+    if (deliveredKeys.length === 0) return;
 
     setDeliveredConfirmation({
       summaryLabel: prevInFlight.summaryLabel,
+      ticketKeys: deliveredKeys,
       fading: false,
     });
 
@@ -522,12 +604,12 @@ export function VipPassOverlay({
     deliveredFadeTimerRef.current = setTimeout(() => {
       setDeliveredConfirmation((prev) => (prev ? { ...prev, fading: true } : null));
       deliveredFadeTimerRef.current = null;
-    }, 2000);
+    }, 1150);
 
     deliveredClearTimerRef.current = setTimeout(() => {
       setDeliveredConfirmation(null);
       deliveredClearTimerRef.current = null;
-    }, 2500);
+    }, 1550);
   }, [open, booking, isCheckedIn, activeOrderTracker, unsettledTickets]);
 
   // Aggregate active unpaid items (pre-ordered bottles only before first settlement + unsettled POS tickets)
@@ -1098,13 +1180,15 @@ export function VipPassOverlay({
     <div className="absolute inset-0 z-40 bg-transparent flex flex-col overflow-hidden">
       {/* Zero-Scroll Two-Layer Interactive Stage */}
       <div ref={stageRef} className="relative flex-1 min-h-0 overflow-hidden bg-transparent">
-        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + LIVE ORDER TRACKER */}
+        {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — HERO CALL SERVER ORB + LIVE ORDER TRACKER + DELIVERED STRIP */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-6 px-5 pb-[124px] text-center bg-transparent"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-between px-5 pt-2 pb-[132px] text-center bg-transparent"
         >
-          {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
-          <div className="relative flex items-center justify-center">
+          {/* Main Centered Hero Orb + Active Order Tracker Stack */}
+          <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-5">
+            {/* Giant Thumb-Friendly Glowing Purple Call Server Orb */}
+            <div className="relative flex items-center justify-center">
             {ackCelebration ? (
               <>
                 <span
@@ -1245,54 +1329,33 @@ export function VipPassOverlay({
             </button>
           </div>
 
-          {/* Conditional Live 3-Stage Order Progress Tracker + Brief 2.5s "Delivered ✓" Fade-Out */}
+          {/* Conditional Live 3-Stage Order Progress Tracker + Brief 1.5s "Delivered ✓" Flash */}
           {(activeOrderTracker || deliveredConfirmation) && (
             <div
               role="status"
               aria-live="polite"
-              className={`w-full max-w-[330px] rounded-2xl bg-[#160e2a]/85 backdrop-blur-md px-3.5 py-3 space-y-2.5 text-left transition-all duration-500 ${
+              className={`w-full max-w-[330px] rounded-2xl bg-[#160e2a]/85 backdrop-blur-md px-3.5 py-3 space-y-2.5 text-left transition-all duration-400 ${
                 deliveredConfirmation && !activeOrderTracker
                   ? `border border-emerald-400/45 shadow-[0_12px_36px_rgba(0,0,0,0.55),0_0_24px_rgba(16,185,129,0.22)] ${
                       deliveredConfirmation.fading
-                        ? 'opacity-0 translate-y-1.5'
-                        : 'opacity-100 translate-y-0'
+                        ? 'opacity-0 scale-[0.97] translate-y-2'
+                        : 'opacity-100 scale-100 translate-y-0'
                     }`
                   : 'border border-purple-400/25 shadow-[0_12px_36px_rgba(0,0,0,0.55),0_0_24px_rgba(168,85,247,0.14)] opacity-100 translate-y-0'
               }`}
             >
-              {/* Top Row: Active Order Summary + Live Status Pill */}
+              {/* Top Row: Clean Order Summary (No Redundant Active Status Pill; Brief Delivered ✓ on Flash) */}
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11.5px] font-display font-bold text-white truncate">
                   {activeOrderTracker
                     ? activeOrderTracker.summaryLabel
                     : deliveredConfirmation?.summaryLabel}
                 </p>
-                {deliveredConfirmation && !activeOrderTracker ? (
+                {deliveredConfirmation && !activeOrderTracker && (
                   <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border bg-emerald-500/20 border-emerald-400/55 text-[9.5px] font-extrabold tracking-wide text-emerald-200">
                     Delivered ✓
                   </span>
-                ) : activeOrderTracker ? (
-                  <span
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[9.5px] font-extrabold tracking-wide ${
-                      activeOrderTracker.stageIndex === 2
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : activeOrderTracker.stageIndex === 1
-                          ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
-                          : 'bg-purple-500/20 border-purple-400/50 text-purple-200'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                        activeOrderTracker.stageIndex === 2
-                          ? 'bg-emerald-300'
-                          : activeOrderTracker.stageIndex === 1
-                            ? 'bg-fuchsia-300'
-                            : 'bg-purple-300'
-                      }`}
-                    />
-                    {activeOrderTracker.stageLabel}
-                  </span>
-                ) : null}
+                )}
               </div>
 
               {/* Horizontal 3-Node Step Track with Glowing Animated Connector */}
@@ -1397,6 +1460,129 @@ export function VipPassOverlay({
                 <p className="text-[10.5px] font-semibold text-emerald-200 text-center pt-0.5">
                   Delivered to {boothInfo.spaceLabel}
                 </p>
+              )}
+            </div>
+          )}
+          </div>
+
+          {/* Decayed Completed Orders Strip (Muted & Horizontally Swipeable Above Peeked Drawer) */}
+          {visibleDeliveredHistory.length > 0 && (
+            <div className="shrink-0 w-full max-w-[330px] pt-1 space-y-1.5">
+              <div
+                ref={deliveredStripRef}
+                role="region"
+                aria-label="Delivered orders history"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (el.clientWidth <= 0) return;
+                  const idx = Math.round(el.scrollLeft / el.clientWidth);
+                  setDeliveredStripIndex(
+                    Math.max(0, Math.min(visibleDeliveredHistory.length - 1, idx))
+                  );
+                }}
+                onPointerDown={(e) => {
+                  if (visibleDeliveredHistory.length <= 1) return;
+                  deliveredStripDragRef.current = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startScrollLeft: e.currentTarget.scrollLeft,
+                  };
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                onPointerMove={(e) => {
+                  const drag = deliveredStripDragRef.current;
+                  if (!drag || drag.pointerId !== e.pointerId) return;
+                  const dx = e.clientX - drag.startX;
+                  e.currentTarget.scrollLeft = drag.startScrollLeft - dx;
+                }}
+                onPointerUp={(e) => {
+                  const drag = deliveredStripDragRef.current;
+                  if (!drag || drag.pointerId !== e.pointerId) return;
+                  deliveredStripDragRef.current = null;
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  const el = e.currentTarget;
+                  if (el.clientWidth > 0) {
+                    const targetIdx = Math.max(
+                      0,
+                      Math.min(
+                        visibleDeliveredHistory.length - 1,
+                        Math.round(el.scrollLeft / el.clientWidth)
+                      )
+                    );
+                    el.scrollTo({ left: targetIdx * el.clientWidth, behavior: 'smooth' });
+                    setDeliveredStripIndex(targetIdx);
+                  }
+                }}
+                onPointerCancel={() => {
+                  deliveredStripDragRef.current = null;
+                }}
+                className={`flex w-full overflow-x-auto snap-x snap-mandatory no-scrollbar select-none ${
+                  visibleDeliveredHistory.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                }`}
+              >
+                {visibleDeliveredHistory.map((item) => (
+                  <div
+                    key={item.id}
+                    className="w-full shrink-0 snap-center bg-white/[0.03] border border-white/[0.07] text-purple-200/55 px-3.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="shrink-0 w-4 h-4 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-purple-200/50">
+                        <svg
+                          className="w-2.5 h-2.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.6"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </span>
+                      <span className="text-[11px] font-medium text-purple-200/60 truncate">
+                        {item.summaryLabel}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-medium text-purple-300/40 tabular-nums">
+                      {item.timeLabel ? `Delivered • ${item.timeLabel}` : 'Delivered'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {visibleDeliveredHistory.length > 1 && (
+                <div
+                  className="flex items-center justify-center gap-1.5"
+                  aria-label="Delivered order slides"
+                >
+                  {visibleDeliveredHistory.map((item, idx) => {
+                    const active = idx === deliveredStripIndex;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-label={`View delivered order ${idx + 1} of ${visibleDeliveredHistory.length}`}
+                        onClick={() => {
+                          setDeliveredStripIndex(idx);
+                          const el = deliveredStripRef.current;
+                          if (el && el.clientWidth > 0) {
+                            el.scrollTo({ left: idx * el.clientWidth, behavior: 'smooth' });
+                          }
+                        }}
+                        className={`h-1.5 rounded-full transition-all duration-200 ${
+                          active ? 'w-3.5 bg-purple-300/55' : 'w-1.5 bg-white/15 hover:bg-white/30'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
