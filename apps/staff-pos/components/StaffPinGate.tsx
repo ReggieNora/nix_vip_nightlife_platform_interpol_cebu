@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NIX_CAT_EMBLEM } from '@nix/ui';
-import { OWNER_DEMO_PIN } from './OwnerPinModal';
+import { OWNER_DEMO_PIN, OWNER_VALID_PINS } from './OwnerPinModal';
 import {
   evaluateClockInEligibility,
   type StaffAttendanceRecord,
@@ -19,7 +19,7 @@ const WHEEL_SLOTS: readonly WheelSlot[] = [
   { kind: 'staff', id: 'marco', name: 'Marco (VIP Lead)', isOwner: false },
   { kind: 'staff', id: 'ken', name: 'Ken (Floor)', isOwner: false },
   { kind: 'staff', id: 'bea', name: 'Bea (Runner)', isOwner: false },
-  { kind: 'owner', id: 'owner', name: 'Owner / GM', isOwner: true },
+  { kind: 'owner', id: 'owner', name: 'Owner / GM (Management)', isOwner: true },
 ] as const;
 
 const ITEM_HEIGHT = 40;
@@ -138,7 +138,8 @@ export function StaffPinGate({
     setPin(next);
 
     if (next.length === 4) {
-      if (next === expectedPin) {
+      const isValidPin = isOwnerSelected ? OWNER_VALID_PINS.has(next) : next === expectedPin;
+      if (isValidPin) {
         const targetName = selectedProfile.name;
         const targetIsOwner = selectedProfile.isOwner;
         setTimeout(() => onUnlock(targetName, { isOwner: targetIsOwner }), 120);

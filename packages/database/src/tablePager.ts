@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createNixSupabaseClient, isNixDemoMode } from './client';
+import { getAssignedServerForBooth } from './floorAssignments';
 import { isSupabaseMissingTableError } from './offlineQueue';
 import type { BoothZone } from './types';
 import type { SupabaseSyncStatus } from './useLiveTickets';
@@ -104,7 +105,9 @@ export function normalizeBoothCode(value: string | null | undefined): string {
 export function getBoothPilotInfo(
   tableCode: string,
   tableName?: string,
-  zone?: BoothZone
+  zone?: BoothZone,
+  assignmentOverrides?: Record<string, string> | null,
+  ratingOverrides?: Record<string, number> | null
 ): BoothPilotInfo {
   const code = normalizeBoothCode(tableCode) || 'V4';
   const inferredZone: BoothZone =
@@ -127,24 +130,19 @@ export function getBoothPilotInfo(
       ? `${code} • ${zoneLabel}`
       : `Booth ${code} • ${zoneLabel}`;
 
-  // Route flagship DJ skyboxes and VIP Couches V1–V4 to Marco (VIP Lead), V5–V6 & High-Tops to Ken (Floor)
-  const isKenSection =
-    code === 'V5' || code === 'V6' || code.startsWith('H') || code.startsWith('B');
-  const assignedServer: AssignedServerProfile = isKenSection
-    ? {
-        id: 'staff-ken',
-        name: 'Ken',
-        role: 'Floor',
-        avatarUrl: '/avatars/ken.jpg',
-        rating: 4.8,
-      }
-    : {
-        id: 'staff-marco',
-        name: 'Marco',
-        role: 'VIP Lead',
-        avatarUrl: '/avatars/marco.jpg',
-        rating: 4.9,
-      };
+  const serverProfile = getAssignedServerForBooth(code, assignmentOverrides);
+  const liveRating =
+    ratingOverrides?.[serverProfile.key] ??
+    ratingOverrides?.[serverProfile.name.toLowerCase()] ??
+    serverProfile.baseRating;
+
+  const assignedServer: AssignedServerProfile = {
+    id: serverProfile.id,
+    name: serverProfile.name,
+    role: serverProfile.role,
+    avatarUrl: serverProfile.avatarUrl,
+    rating: Math.round(liveRating * 10) / 10,
+  };
   const assignedHost = assignedServer.name;
   const assignedHostFull = `${assignedServer.name} (${assignedServer.role})`;
 
@@ -382,6 +380,7 @@ export interface SendTablePageInput {
   zone?: BoothZone;
   guestName: string;
   kind: TablePageKind;
+  assignedHostOverride?: string;
 }
 
 export interface UseTablePagesOptions {
@@ -662,7 +661,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         guest_name: input.guestName || 'VIP Guest',
         kind: option.kind,
         label: option.label,
-        assigned_host: info.assignedHost,
+        assigned_host: input.assignedHostOverride?.trim() || info.assignedHost,
         status: 'pending',
         created_at: nowIso,
         acknowledged_at: null,

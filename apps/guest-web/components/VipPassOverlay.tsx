@@ -4,10 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   getBoothPilotInfo,
+  INTERPOL_FLOOR_SERVERS,
   normalizeBoothCode,
   TABLE_PAGE_COOLDOWN_SECONDS,
   TABLE_PAGE_OPTIONS,
+  useFloorAssignments,
   useLiveTickets,
+  useServerRatings,
   useTablePages,
   type TablePageKind,
 } from '@nix/database';
@@ -18,7 +21,6 @@ const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
 
 const PAGER_ITEM_HEIGHT = 54;
 const DRAWER_PEEK_HEIGHT = 120;
-const SERVER_RATINGS_STORAGE_KEY = 'nix_interpol_server_ratings_v1';
 
 const STAR_RATING_LABELS: Record<number, string> = {
   5: '5.0 • Exceptional',
@@ -211,6 +213,16 @@ export function VipPassOverlay({
     enabled: open && Boolean(booking) && isCheckedIn,
   });
 
+  const { assignments: floorAssignments } = useFloorAssignments({
+    venueId,
+    enabled: open && Boolean(booking),
+  });
+
+  const { recordRating, getServerRatingSummary } = useServerRatings({
+    venueId,
+    enabled: open && Boolean(booking),
+  });
+
   // Reset modal overlay, bottom sheet snap state & pager wheel cleanly whenever pass closes or stage changes
   useEffect(() => {
     if (!open || !isCheckedIn) {
@@ -397,8 +409,18 @@ export function VipPassOverlay({
 
   const boothInfo = useMemo(() => {
     if (!booking) return null;
-    return getBoothPilotInfo(booking.tableId, booking.tableName, tableZone);
-  }, [booking, tableZone]);
+    const ratingOverrides: Record<string, number> = {};
+    for (const s of INTERPOL_FLOOR_SERVERS) {
+      ratingOverrides[s.key] = getServerRatingSummary(s.key).average;
+    }
+    return getBoothPilotInfo(
+      booking.tableId,
+      booking.tableName,
+      tableZone,
+      floorAssignments,
+      ratingOverrides
+    );
+  }, [booking, floorAssignments, getServerRatingSummary, tableZone]);
 
   // Split active/unsettled vs settled/paid/closed non-canceled drink tickets for this booth
   const { unsettledTickets, settledTickets } = useMemo(() => {
@@ -924,6 +946,7 @@ export function VipPassOverlay({
         zone: tableZone,
         guestName: booking.guestName,
         kind,
+        assignedHostOverride: boothInfo.assignedServer.name,
       });
       setNowMs(Date.now());
       scrollPagerWheelTo(0, 'auto');
@@ -939,30 +962,11 @@ export function VipPassOverlay({
 
     const createdAt = new Date().toISOString();
     if (rating !== null) {
-      const payload = {
+      void recordRating({
         booth_id: boothInfo.code,
         server_name: boothInfo.assignedServer.name,
         rating,
         created_at: createdAt,
-      };
-
-      // Persist rating locally immediately
-      try {
-        const raw = window.localStorage.getItem(SERVER_RATINGS_STORAGE_KEY);
-        const existing = raw ? (JSON.parse(raw) as unknown[]) : [];
-        const next = [payload, ...(Array.isArray(existing) ? existing.slice(0, 49) : [])];
-        window.localStorage.setItem(SERVER_RATINGS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota errors
-      }
-
-      // Safely sync to optional Supabase `server_ratings` via server route (zero 404/400 browser errors)
-      void fetch('/api/server-ratings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {
-        // Local persistence already succeeded
       });
     }
 

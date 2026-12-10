@@ -218,6 +218,18 @@ export const INTERPOL_VIP_TABLES: StaffTableSnapshot[] = [
     status: 'seated',
   },
   {
+    id: 'V7',
+    code: 'V7',
+    name: 'VIP Couch V7',
+    zone: 'vip',
+    guestName: 'Walk-In VIP',
+    minSpendPhp: 12000,
+    baseSpendPhp: 0,
+    depositPhp: 4000,
+    capacity: 6,
+    status: 'booked',
+  },
+  {
     id: 'H1',
     code: 'H1',
     name: 'High-Top H1',

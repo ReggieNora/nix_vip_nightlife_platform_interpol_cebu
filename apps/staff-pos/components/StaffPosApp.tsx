@@ -5,10 +5,14 @@ import {
   canStaffSeeTablePage,
   clearTablePagesPilotState,
   formatPhpCurrency,
+  getAssignedServerForBooth,
   INTERPOL_PROMOTERS,
   INTERPOL_VIP_TABLES,
+  resolveFloorServer,
   syncPilotApprovedComps,
+  useFloorAssignments,
   useLiveTickets,
+  useServerRatings,
   useTablePages,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
@@ -28,6 +32,7 @@ import {
   type CompDiscountRequest,
 } from './compRequests';
 import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
+import { GmCommandDeck } from './GmCommandDeck';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
 import { ShiftClockModal } from './ShiftClockModal';
@@ -53,9 +58,9 @@ const SETTLED_TABS_STORAGE_KEY = 'nix_interpol_settled_tabs_v1';
 const OUT_OF_STOCK_STORAGE_KEY = 'nix_interpol_86_skus_v1';
 const CUSTOM_MIN_SPENDS_STORAGE_KEY = 'nix_interpol_booth_mins_v1';
 
-type StaffNavTab = 'order' | 'tickets' | 'promoters' | 'owner';
+type StaffNavTab = 'order' | 'tickets' | 'promoters' | 'owner' | 'owner_ops';
 
-const BOOTH_PRIORITY_ORDER = ['DJ2', 'V4', 'DJ1', 'V1', 'V5', 'V6', 'H1', 'V2', 'H3'];
+const BOOTH_PRIORITY_ORDER = ['DJ2', 'V4', 'DJ1', 'V1', 'V5', 'V6', 'V7', 'H1', 'V2', 'H3'];
 
 function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
   return status === 'ready' || status === 'poured' || status === 'completed';
@@ -430,6 +435,21 @@ export function StaffPosApp() {
   const { pages: tablePages, acknowledgePage: acknowledgeTablePage } = useTablePages({
     venueId: INTERPOL_CEBU_BRAND.venueId,
     pollIntervalMs: 2500,
+    enabled: Boolean(staffName),
+  });
+
+  const {
+    assignments: floorAssignments,
+    assignBooth: handleAssignFloorBooth,
+    assignSection: handleAssignFloorSection,
+    resetAssignments: resetFloorAssignments,
+  } = useFloorAssignments({
+    venueId: INTERPOL_CEBU_BRAND.venueId,
+    enabled: Boolean(staffName),
+  });
+
+  const { getServerRatingSummary } = useServerRatings({
+    venueId: INTERPOL_CEBU_BRAND.venueId,
     enabled: Boolean(staffName),
   });
 
@@ -837,6 +857,7 @@ export function StaffPosApp() {
       setCompModalState({ open: false, tableCode: null, allowTablePicker: false });
       persistCompRequests([]);
       await clearTablePagesPilotState(INTERPOL_CEBU_BRAND.venueId);
+      await resetFloorAssignments();
       seenTablePageIdsRef.current.clear();
       setClockModalOpen(false);
       setWelcomeModalOpen(false);
@@ -1109,22 +1130,38 @@ export function StaffPosApp() {
     };
   }, [selectedDetailTicket, tablesWithLiveSpend]);
 
-  // Active swipeable VIP booths (prioritizing DJ2 & V4 first, plus selected booth & any booth with live tickets/pages)
+  // Active swipeable VIP booths: prioritize logged-in server's GM-assigned booths first, plus urgent/active booths
   const activeBooths = useMemo(() => {
     const ticketCodes = new Set(tickets.map((t) => t.table_id.trim().toUpperCase()));
     const pageCodes = new Set(
       visiblePendingTablePages.map((p) => p.table_code.trim().toUpperCase())
     );
     const selectedNorm = selectedTableId.trim().toUpperCase();
-    const filtered = tablesWithLiveSpend.filter(
-      (t) =>
+    const loggedInServerKey =
+      staffName && !ownerUnlocked ? resolveFloorServer(staffName).key : null;
+
+    const filtered = tablesWithLiveSpend.filter((t) => {
+      const code = t.code.toUpperCase();
+      const isAssignedToMe = Boolean(
+        loggedInServerKey &&
+          getAssignedServerForBooth(code, floorAssignments).key === loggedInServerKey
+      );
+      return (
+        isAssignedToMe ||
         t.status !== 'available' ||
-        t.code.toUpperCase() === selectedNorm ||
-        ticketCodes.has(t.code.toUpperCase()) ||
-        pageCodes.has(t.code.toUpperCase())
-    );
+        code === selectedNorm ||
+        ticketCodes.has(code) ||
+        pageCodes.has(code)
+      );
+    });
     const list = filtered.length > 0 ? filtered : tablesWithLiveSpend;
     return [...list].sort((a, b) => {
+      if (loggedInServerKey) {
+        const aMine = getAssignedServerForBooth(a.code, floorAssignments).key === loggedInServerKey;
+        const bMine = getAssignedServerForBooth(b.code, floorAssignments).key === loggedInServerKey;
+        if (aMine && !bMine) return -1;
+        if (!aMine && bMine) return 1;
+      }
       const aIdx = BOOTH_PRIORITY_ORDER.indexOf(a.code.toUpperCase());
       const bIdx = BOOTH_PRIORITY_ORDER.indexOf(b.code.toUpperCase());
       if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
@@ -1132,7 +1169,15 @@ export function StaffPosApp() {
       if (bIdx !== -1) return 1;
       return a.code.localeCompare(b.code);
     });
-  }, [selectedTableId, tablesWithLiveSpend, tickets, visiblePendingTablePages]);
+  }, [
+    floorAssignments,
+    ownerUnlocked,
+    selectedTableId,
+    staffName,
+    tablesWithLiveSpend,
+    tickets,
+    visiblePendingTablePages,
+  ]);
 
   const activeTable =
     activeBooths.find((t) => t.code === selectedTableId) ||
@@ -1269,7 +1314,7 @@ export function StaffPosApp() {
   const cachedCount = tickets.filter((t) => t.status === 'cached').length;
   const activeSentCount = tickets.filter((t) => t.status === 'sent').length;
   const readyAtBarCount = tickets.filter((t) => isPickupReadyStatus(t.status)).length;
-  const isOwnerView = activeTab === 'owner' && ownerUnlocked;
+  const isOwnerView = (activeTab === 'owner' || activeTab === 'owner_ops') && ownerUnlocked;
 
   return (
     <>
@@ -1312,13 +1357,21 @@ export function StaffPosApp() {
               if (options?.isOwner) {
                 setOwnerUnlocked(true);
                 setClockModalOpen(false);
+                setWelcomeModalOpen(false);
                 setActiveTab('owner');
               } else {
                 setOwnerUnlocked(false);
                 setClockModalOpen(false);
                 setActiveTab('order');
+                const serverKey = resolveFloorServer(name).key;
+                const firstAssigned = BOOTH_PRIORITY_ORDER.find(
+                  (code) => getAssignedServerForBooth(code, floorAssignments).key === serverKey
+                );
+                if (firstAssigned) {
+                  setSelectedTableId(firstAssigned);
+                }
+                setWelcomeModalOpen(true);
               }
-              setWelcomeModalOpen(true);
             }}
           />
         ) : (
@@ -1531,7 +1584,33 @@ export function StaffPosApp() {
                             role="menuitem"
                             onClick={() => {
                               setHeaderMenuOpen(false);
-                              setActiveTab('owner');
+                              setActiveTab('owner_ops');
+                            }}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
+                          >
+                            <div>
+                              <span className="block text-xs font-extrabold text-amber-200">
+                                Comps, 86 SKUs &amp; Audit
+                              </span>
+                              <span className="block text-[10px] text-amber-200/70">
+                                Approvals, min spends &amp; shift roster
+                              </span>
+                            </div>
+                            {pendingCompRequestsCount > 0 ? (
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/50 text-[9px] font-extrabold text-amber-100 tabular-nums">
+                                {pendingCompRequestsCount}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-amber-300">Ops</span>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setActiveTab('owner_ops');
                               setZReadOpen(true);
                             }}
                             className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
@@ -1750,12 +1829,12 @@ export function StaffPosApp() {
               </div>
             </header>
 
-            {/* Compact Return Bar When Viewing Secondary Screens (Tickets / Promoters / Owner) */}
-            {activeTab !== 'order' && (
+            {/* Compact Return Bar When Viewing Secondary Screens (Tickets / Promoters / Owner Ops) */}
+            {activeTab !== 'order' && activeTab !== 'owner' && (
               <div className="relative z-20 shrink-0 px-4 pb-2 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('order')}
+                  onClick={() => setActiveTab(activeTab === 'owner_ops' ? 'owner' : 'order')}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-purple-400/25 text-xs font-bold text-purple-100 transition-colors"
                 >
                   <svg
@@ -1768,7 +1847,9 @@ export function StaffPosApp() {
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
-                  <span>Floor Action Stage</span>
+                  <span>
+                    {activeTab === 'owner_ops' ? 'GM Command Deck' : 'Floor Action Stage'}
+                  </span>
                 </button>
                 {activeTablePage && (
                   <button
@@ -2260,9 +2341,28 @@ export function StaffPosApp() {
             )}
 
             {/* =============================================================== */}
-            {/* TAB 4: PIN-GATED OWNER / GM COMMAND CENTER                      */}
+            {/* TAB 4A: UNIFIED OWNER / GM FLOOR COMMAND DECK (100dvh STAGE)    */}
             {/* =============================================================== */}
             {activeTab === 'owner' && ownerUnlocked && (
+              <GmCommandDeck
+                tablesWithLiveSpend={tablesWithLiveSpend}
+                tickets={tickets}
+                visiblePendingTablePages={visiblePendingTablePages}
+                settledTabs={settledTabs}
+                floorAssignments={floorAssignments}
+                getServerRatingSummary={getServerRatingSummary}
+                pendingCompCount={pendingCompRequestsCount}
+                onAssignBooth={handleAssignFloorBooth}
+                onAssignSection={handleAssignFloorSection}
+                onOpenLegacyOps={() => setActiveTab('owner_ops')}
+                onToast={showToast}
+              />
+            )}
+
+            {/* =============================================================== */}
+            {/* TAB 4B: OWNER OPS, COMP APPROVALS, 86 SKUS & Z-READ             */}
+            {/* =============================================================== */}
+            {activeTab === 'owner_ops' && ownerUnlocked && (
               <OwnerDashboard
                 tickets={tickets}
                 tablesWithLiveSpend={tablesWithLiveSpend}

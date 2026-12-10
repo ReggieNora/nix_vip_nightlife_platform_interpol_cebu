@@ -1,0 +1,1091 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatPhpCurrency,
+  getAssignedServerForBooth,
+  INTERPOL_FLOOR_SECTIONS,
+  INTERPOL_FLOOR_SERVERS,
+  INTERPOL_GM_BOOTH_CODES,
+  normalizeBoothCode,
+  resolveFloorServer,
+  type DrinkTicket,
+  type FloorServerKey,
+  type FloorServerProfile,
+  type ServerRatingSummary,
+  type TablePageRequest,
+} from '@nix/database';
+import type { SettledTabRecord } from './CustomerTabModal';
+import type { StaffBoothViewModel } from './StaffFloorStage';
+
+interface GmCommandDeckProps {
+  tablesWithLiveSpend: StaffBoothViewModel[];
+  tickets: DrinkTicket[];
+  visiblePendingTablePages: TablePageRequest[];
+  settledTabs: Record<string, SettledTabRecord>;
+  floorAssignments: Record<string, FloorServerKey>;
+  getServerRatingSummary: (serverKey: FloorServerKey) => ServerRatingSummary;
+  pendingCompCount: number;
+  onAssignBooth: (boothCode: string, serverKey: FloorServerKey) => Promise<void>;
+  onAssignSection: (boothCodes: string[], serverKey: FloorServerKey) => Promise<void>;
+  onOpenLegacyOps: () => void;
+  onToast: (text: string, tone?: 'info' | 'success' | 'warn') => void;
+}
+
+type GmStageMode = 'volume' | 'map';
+type GmDrawerTab = 'assignments' | 'ratings';
+type AssignmentTarget =
+  | { kind: 'booth'; code: string; label: string }
+  | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
+
+const DRAWER_PEEK_HEIGHT = 148;
+const NIX_PLATFORM_FEE_RATE = 0.025;
+
+function ServerAvatar({
+  server,
+  size = 'md',
+  failedAvatars,
+  onAvatarError,
+}: {
+  server: FloorServerProfile;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  failedAvatars: Record<string, true>;
+  onAvatarError: (key: string) => void;
+}) {
+  const sizeClass =
+    size === 'xs'
+      ? 'w-5 h-5 text-[9px]'
+      : size === 'sm'
+        ? 'w-7 h-7 text-[10px]'
+        : size === 'lg'
+          ? 'w-11 h-11 text-xs'
+          : 'w-9 h-9 text-[11px]';
+
+  const showImg = Boolean(server.avatarUrl && !failedAvatars[server.key]);
+
+  return (
+    <span className="relative inline-flex shrink-0">
+      {showImg ? (
+        <img
+          src={server.avatarUrl!}
+          alt={server.name}
+          onError={() => onAvatarError(server.key)}
+          className={`${sizeClass} rounded-full object-cover ring-1 ring-amber-300/45 shadow-sm`}
+        />
+      ) : (
+        <span
+          className={`${sizeClass} rounded-full bg-gradient-to-br ${server.accentGradient} ring-1 ring-white/25 flex items-center justify-center font-display font-extrabold text-white shadow-sm`}
+        >
+          {server.initials}
+        </span>
+      )}
+      {size !== 'xs' && (
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#140b29]"
+        />
+      )}
+    </span>
+  );
+}
+
+export function GmCommandDeck({
+  tablesWithLiveSpend,
+  tickets,
+  visiblePendingTablePages,
+  settledTabs,
+  floorAssignments,
+  getServerRatingSummary,
+  pendingCompCount,
+  onAssignBooth,
+  onAssignSection,
+  onOpenLegacyOps,
+  onToast,
+}: GmCommandDeckProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageMode, setStageMode] = useState<GmStageMode>('volume');
+  const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
+  const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
+  const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
+  const [highlightedServerKey, setHighlightedServerKey] = useState<FloorServerKey | null>(null);
+  const [quickMapBoothCode, setQuickMapBoothCode] = useState<string | null>(null);
+  const [drawerAssignTarget, setDrawerAssignTarget] = useState<AssignmentTarget | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, true>>({});
+  const [volumePulseKey, setVolumePulseKey] = useState<number>(0);
+
+  const dragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    baseTranslateY: number;
+    maxTranslateY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef<number>(0);
+  const prevVolumeRef = useRef<number | null>(null);
+
+  const handleAvatarError = (key: string) => {
+    setFailedAvatars((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  };
+
+  // Map the 9 flagship VIP booths (DJ1, DJ2, V1..V7) with live status & revenue
+  const gmBooths = useMemo(() => {
+    const byCode = new Map(
+      tablesWithLiveSpend.map((t) => [normalizeBoothCode(t.code), t])
+    );
+
+    return INTERPOL_GM_BOOTH_CODES.map((code) => {
+      const table = byCode.get(code);
+      const boothTickets = tickets.filter(
+        (t) =>
+          normalizeBoothCode(t.table_id) === code &&
+          !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())
+      );
+      const hasPendingPage = visiblePendingTablePages.some(
+        (p) => normalizeBoothCode(p.table_code) === code
+      );
+      const hasReady = boothTickets.some((t) =>
+        ['ready', 'poured', 'completed'].includes(String(t.status || '').toLowerCase())
+      );
+      const hasPouring = boothTickets.some((t) =>
+        ['pending', 'sent', 'preparing', 'making', 'cached'].includes(
+          String(t.status || '').toLowerCase()
+        )
+      );
+      const settledTickets = boothTickets.filter((t) =>
+        ['settled', 'paid', 'closed'].includes(String(t.status || '').toLowerCase())
+      );
+      const unsettledTickets = boothTickets.filter(
+        (t) =>
+          !['settled', 'paid', 'closed'].includes(String(t.status || '').toLowerCase()) &&
+          t.items.length > 0
+      );
+      const isSettled =
+        Boolean(settledTabs[code]) ||
+        (settledTickets.length > 0 && unsettledTickets.length === 0);
+
+      const isActive =
+        Boolean(table && table.status !== 'available') ||
+        boothTickets.length > 0 ||
+        hasPendingPage ||
+        isSettled;
+
+      const assignedServer = getAssignedServerForBooth(code, floorAssignments);
+      const spendPhp = table?.currentSpendPhp ?? 0;
+      const depositPhp = isActive ? (table?.depositPhp ?? 5000) : 0;
+
+      let dotClass = 'bg-slate-400/50';
+      let statusLabel = 'OPEN';
+      if (hasPendingPage) {
+        dotClass = 'bg-fuchsia-400 animate-ping';
+        statusLabel = 'PAGE';
+      } else if (hasReady) {
+        dotClass = 'bg-emerald-300 animate-ping';
+        statusLabel = 'PICKUP';
+      } else if (hasPouring) {
+        dotClass = 'bg-amber-300 animate-pulse';
+        statusLabel = 'POURING';
+      } else if (isSettled) {
+        dotClass = 'bg-emerald-400';
+        statusLabel = 'SETTLED';
+      } else if (isActive) {
+        dotClass = 'bg-emerald-400';
+        statusLabel = 'ACTIVE';
+      }
+
+      return {
+        code,
+        guestName: table?.guestName ?? 'Walk-In VIP',
+        minSpendPhp: table?.minSpendPhp ?? 15000,
+        spendPhp,
+        depositPhp,
+        isActive,
+        isSettled,
+        hasPendingPage,
+        hasReady,
+        hasPouring,
+        assignedServer,
+        dotClass,
+        statusLabel,
+      };
+    });
+  }, [floorAssignments, settledTabs, tablesWithLiveSpend, tickets, visiblePendingTablePages]);
+
+  const activeBoothCount = useMemo(
+    () => gmBooths.filter((b) => b.isActive).length,
+    [gmBooths]
+  );
+
+  // Tonight's live VIP volume: settled + active drink tickets & booth spend + escrowed deposits
+  const nightTotalVolumePhp = useMemo(() => {
+    let total = 0;
+    for (const table of tablesWithLiveSpend) {
+      const code = normalizeBoothCode(table.code);
+      const settled = settledTabs[code];
+      const boothRevenue = Math.max(
+        table.currentSpendPhp,
+        settled ? settled.amountPaidPhp + table.depositPhp : 0,
+        table.status !== 'available' ? table.depositPhp : 0
+      );
+      total += boothRevenue;
+    }
+    return total;
+  }, [settledTabs, tablesWithLiveSpend]);
+
+  const nixFeeSplitPhp = Math.round(nightTotalVolumePhp * NIX_PLATFORM_FEE_RATE);
+
+  // Trigger champagne-gold shockwave pulse whenever tonight's volume increases
+  useEffect(() => {
+    if (prevVolumeRef.current === null) {
+      prevVolumeRef.current = nightTotalVolumePhp;
+      return;
+    }
+    if (nightTotalVolumePhp > prevVolumeRef.current) {
+      setVolumePulseKey((k) => k + 1);
+    }
+    prevVolumeRef.current = nightTotalVolumePhp;
+  }, [nightTotalVolumePhp]);
+
+  // Per-server stats (assigned booths, live ratings, closed booths, total VIP sales)
+  const serverRosterStats = useMemo(() => {
+    return INTERPOL_FLOOR_SERVERS.map((server) => {
+      const assignedCodes = INTERPOL_GM_BOOTH_CODES.filter(
+        (code) => getAssignedServerForBooth(code, floorAssignments).key === server.key
+      );
+
+      // Compute VIP sales attributed either by ticket.staff_name OR by booth assignment
+      const serverBoothSet = new Set(assignedCodes);
+      let salesPhp = 0;
+      const countedTicketKeys = new Set<string>();
+
+      for (const t of tickets) {
+        const statusLower = String(t.status || '').toLowerCase();
+        if (['canceled', 'cancelled', 'void'].includes(statusLower)) continue;
+        const staffMatch = resolveFloorServer(t.staff_name).key === server.key;
+        const boothMatch = serverBoothSet.has(normalizeBoothCode(t.table_id));
+        if (staffMatch || boothMatch) {
+          const key = t.idempotency_key || t.id;
+          if (!countedTicketKeys.has(key)) {
+            countedTicketKeys.add(key);
+            salesPhp += t.items.reduce((sum, item) => sum + item.qty * item.unit_price_php, 0);
+          }
+        }
+      }
+
+      // Include base booth spend for booths assigned to this server
+      for (const code of assignedCodes) {
+        const table = tablesWithLiveSpend.find((t) => normalizeBoothCode(t.code) === code);
+        if (table) {
+          salesPhp += table.baseSpendPhp;
+        }
+      }
+
+      const liveClosedCount = assignedCodes.filter((code) => {
+        if (settledTabs[code]) return true;
+        const boothTickets = tickets.filter(
+          (t) => normalizeBoothCode(t.table_id) === code
+        );
+        return (
+          boothTickets.length > 0 &&
+          boothTickets.every((t) =>
+            ['settled', 'paid', 'closed'].includes(String(t.status || '').toLowerCase())
+          )
+        );
+      }).length;
+
+      const ratingSummary = getServerRatingSummary(server.key);
+
+      return {
+        server,
+        assignedCodes,
+        salesPhp,
+        closedBoothsCount: server.baseClosedBooths + liveClosedCount,
+        ratingSummary,
+      };
+    }).sort(
+      (a, b) =>
+        b.salesPhp - a.salesPhp || b.ratingSummary.average - a.ratingSummary.average
+    );
+  }, [floorAssignments, getServerRatingSummary, settledTabs, tablesWithLiveSpend, tickets]);
+
+  // Drawer drag handlers
+  const handleDrawerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement)?.closest('[data-no-drawer-drag="true"]')) return;
+    const stageHeight = stageRef.current?.clientHeight || 580;
+    const maxTranslateY = Math.max(180, stageHeight - DRAWER_PEEK_HEIGHT);
+    const baseTranslateY = drawerSnap === 'peek' ? maxTranslateY : 0;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      baseTranslateY,
+      maxTranslateY,
+      moved: false,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleDrawerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dy) > 7) {
+      drag.moved = true;
+    }
+    if (drag.moved) {
+      const nextY = Math.max(0, Math.min(drag.maxTranslateY, drag.baseTranslateY + dy));
+      setDrawerDragY(nextY);
+    }
+  };
+
+  const handleDrawerPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dy = e.clientY - drag.startY;
+    const { moved, maxTranslateY } = drag;
+    const isCancel = e.type === 'pointercancel';
+    dragRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    setDrawerDragY(null);
+    if (moved) {
+      suppressClickUntilRef.current = Date.now() + 240;
+    }
+    if (isCancel || !moved) return;
+
+    const threshold = Math.min(60, maxTranslateY * 0.18);
+    if (drawerSnap === 'expanded') {
+      setDrawerSnap(dy > threshold ? 'peek' : 'expanded');
+    } else {
+      setDrawerSnap(dy < -threshold ? 'expanded' : 'peek');
+    }
+  };
+
+  const handleDrawerHandleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest('[data-no-drawer-drag="true"]')) return;
+    if (Date.now() < suppressClickUntilRef.current) return;
+    setDrawerSnap((prev) => (prev === 'peek' ? 'expanded' : 'peek'));
+  };
+
+  const handleQuickAssignFromMap = async (boothCode: string, serverKey: FloorServerKey) => {
+    const server = resolveFloorServer(serverKey);
+    await onAssignBooth(boothCode, serverKey);
+    setQuickMapBoothCode(null);
+    onToast(`Assigned ${boothCode} to ${server.name}`, 'success');
+  };
+
+  const handleAssignFromDrawer = async (serverKey: FloorServerKey) => {
+    if (!drawerAssignTarget) return;
+    const server = resolveFloorServer(serverKey);
+    if (drawerAssignTarget.kind === 'booth') {
+      await onAssignBooth(drawerAssignTarget.code, serverKey);
+      onToast(`Assigned ${drawerAssignTarget.code} to ${server.name}`, 'success');
+    } else {
+      await onAssignSection(drawerAssignTarget.boothCodes, serverKey);
+      onToast(`Assigned ${drawerAssignTarget.label} to ${server.name}`, 'success');
+    }
+    setDrawerAssignTarget(null);
+  };
+
+  const handlePeekStaffTap = (serverKey: FloorServerKey) => {
+    setQuickMapBoothCode(null);
+    setHighlightedServerKey((prev) => {
+      const next = prev === serverKey ? null : serverKey;
+      if (next) {
+        setStageMode('map');
+      }
+      return next;
+    });
+  };
+
+  const isDragging = drawerDragY !== null;
+  const drawerTransform = isDragging
+    ? `translate3d(0, ${drawerDragY.toFixed(1)}px, 0)`
+    : drawerSnap === 'peek'
+      ? `translate3d(0, calc(100% - ${DRAWER_PEEK_HEIGHT}px), 0)`
+      : 'translate3d(0, 0, 0)';
+
+  const djBooths = gmBooths.filter((b) => b.code.startsWith('DJ'));
+  const centerVipBooths = gmBooths.filter((b) => ['V1', 'V2', 'V3', 'V4'].includes(b.code));
+  const upperRailBooths = gmBooths.filter((b) => ['V5', 'V6', 'V7'].includes(b.code));
+
+  const renderFloorMapNode = (booth: (typeof gmBooths)[number]) => {
+    const isHighlighted =
+      highlightedServerKey !== null && booth.assignedServer.key === highlightedServerKey;
+    const isDimmed =
+      highlightedServerKey !== null && booth.assignedServer.key !== highlightedServerKey;
+    const isSelectedForAssign = quickMapBoothCode === booth.code;
+
+    return (
+      <button
+        key={booth.code}
+        type="button"
+        onClick={() =>
+          setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code))
+        }
+        className={`relative rounded-2xl px-2.5 py-2 border text-left transition-all duration-200 active:scale-95 ${
+          isSelectedForAssign
+            ? 'bg-amber-500/20 border-amber-300/80 shadow-[0_0_22px_rgba(251,191,36,0.38)] scale-[1.03]'
+            : isHighlighted
+              ? 'bg-purple-500/25 border-amber-300/75 shadow-[0_0_22px_rgba(251,191,36,0.3),0_0_16px_rgba(168,85,247,0.35)]'
+              : booth.hasPendingPage
+                ? 'bg-fuchsia-950/55 border-fuchsia-400/65 shadow-[0_0_16px_rgba(232,121,249,0.28)]'
+                : booth.isSettled
+                  ? 'bg-emerald-950/35 border-emerald-400/45'
+                  : booth.isActive
+                    ? 'bg-white/[0.06] border-purple-400/30 hover:border-amber-300/55'
+                    : 'bg-white/[0.025] border-white/[0.08] hover:border-purple-400/35'
+        } ${isDimmed ? 'opacity-35' : 'opacity-100'}`}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span className="font-display font-extrabold text-xs text-white leading-none">
+            {booth.code}
+          </span>
+          <span className={`w-2 h-2 rounded-full shrink-0 ${booth.dotClass}`} />
+        </div>
+        <div className="mt-1.5 flex items-center gap-1 min-w-0">
+          <ServerAvatar
+            server={booth.assignedServer}
+            size="xs"
+            failedAvatars={failedAvatars}
+            onAvatarError={handleAvatarError}
+          />
+          <span className="text-[10px] font-semibold text-purple-100/90 truncate">
+            {booth.assignedServer.name}
+          </span>
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div
+      ref={stageRef}
+      className="relative flex-1 min-h-0 overflow-hidden bg-transparent select-none"
+    >
+      {/* =================================================================== */}
+      {/* LAYER 1: CENTER STAGE — VOLUME ORB <-> INTERACTIVE FLOOR MAP        */}
+      {/* =================================================================== */}
+      <div
+        aria-hidden={drawerSnap === 'expanded' && !isDragging}
+        className="absolute inset-0 z-10 flex flex-col items-center justify-center px-4 pb-[154px] bg-transparent"
+      >
+        {/* MODE A: TONIGHT'S VOLUME HERO ORB */}
+        <div
+          className={`absolute inset-x-0 top-0 bottom-[154px] flex flex-col items-center justify-center px-5 text-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            stageMode === 'volume'
+              ? 'opacity-100 scale-100 pointer-events-auto'
+              : 'opacity-0 scale-90 pointer-events-none'
+          }`}
+        >
+          <div className="relative flex items-center justify-center">
+            {/* Champagne-Gold & Violet Ambient Breathing Halo */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute w-[226px] h-[226px] rounded-full border border-amber-300/40 shadow-[0_0_52px_rgba(251,191,36,0.28),0_0_88px_rgba(147,51,234,0.32)] amber-halo-breathe"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute w-[246px] h-[246px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.14)_0%,rgba(147,51,234,0.12)_52%,transparent_72%)] blur-md amber-halo-breathe"
+            />
+            {volumePulseKey > 0 && (
+              <span
+                key={`gm-pulse-${volumePulseKey}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.45)] gm-volume-shockwave"
+              />
+            )}
+
+            {/* Signature w-52 h-52 Circular GM Volume Orb */}
+            <button
+              type="button"
+              onClick={() => setStageMode('map')}
+              aria-label={`Tonight's VIP volume ${formatPhpCurrency(nightTotalVolumePhp)}, ${activeBoothCount} of 9 booths active. Tap to view floor map.`}
+              className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1 px-4 bg-gradient-to-br from-[#2d1659] via-[#1c0e3a] to-[#36154a] border border-amber-300/55 shadow-[0_0_62px_rgba(245,158,11,0.26),0_0_96px_rgba(139,92,246,0.36),inset_0_2px_22px_rgba(254,243,199,0.22)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+            >
+              {/* Subtle champagne sheen at top rim */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_12%,rgba(254,243,199,0.2)_0%,transparent_54%)]"
+              />
+
+              <span className="relative z-10 text-[9.5px] font-extrabold uppercase tracking-[0.22em] text-amber-200/90">
+                TONIGHT&apos;S VOLUME
+              </span>
+
+              <span className="relative z-10 font-display font-extrabold text-[30px] leading-none tracking-tight text-white tabular-nums drop-shadow-[0_2px_12px_rgba(7,4,15,0.85)] mt-0.5">
+                {formatPhpCurrency(nightTotalVolumePhp)}
+              </span>
+
+              <span className="relative z-10 mt-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-200/90 tabular-nums">
+                {activeBoothCount} / 9 BOOTHS ACTIVE
+              </span>
+
+              <span className="relative z-10 mt-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-amber-300/30 text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-100/90">
+                <span>Floor Map</span>
+                <svg
+                  className="w-2.5 h-2.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </span>
+            </button>
+          </div>
+
+          {/* Live Nix Platform Fee Split Ticker + Pending Comp Shortcut */}
+          <div className="mt-5 flex flex-col items-center gap-2">
+            <p className="text-[11px] font-semibold tracking-wide text-purple-200/75 tabular-nums">
+              Nix Platform Split (2.5%):{' '}
+              <span className="font-bold text-amber-300">
+                {formatPhpCurrency(nixFeeSplitPhp)}
+              </span>
+            </p>
+
+            {pendingCompCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenLegacyOps}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-[10px] font-extrabold text-amber-200 transition-colors"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+                <span>
+                  {pendingCompCount} Pending Comp Approval{pendingCompCount > 1 ? 's' : ''} →
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* MODE B: INTERACTIVE BORDERLESS INTERPOL VIP FLOOR MAP */}
+        <div
+          className={`absolute inset-x-0 top-0 bottom-[154px] flex flex-col justify-center px-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            stageMode === 'map'
+              ? 'opacity-100 scale-100 pointer-events-auto'
+              : 'opacity-0 scale-95 pointer-events-none'
+          }`}
+        >
+          {/* Compact Top Stage Switcher */}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="min-w-0">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
+                Interpol VIP Floor Map
+              </span>
+              <span className="text-[11px] text-purple-200/75 truncate block">
+                {highlightedServerKey
+                  ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s section`
+                  : 'Tap any booth to reassign server'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {highlightedServerKey && (
+                <button
+                  type="button"
+                  onClick={() => setHighlightedServerKey(null)}
+                  className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-purple-400/25 text-[10px] font-bold text-purple-200 hover:text-white"
+                >
+                  All
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickMapBoothCode(null);
+                  setHighlightedServerKey(null);
+                  setStageMode('volume');
+                }}
+                className="px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-300/40 text-[10px] font-extrabold text-amber-200 transition-colors"
+              >
+                Volume Orb
+              </button>
+            </div>
+          </div>
+
+          {/* Spatial Interpol Club Floor Layout (DJ1/DJ2 • V1–V4 • V5–V7) */}
+          <div className="space-y-2.5">
+            {/* Row 1: DJ Skyboxes flanking DJ Console */}
+            <div className="grid grid-cols-3 gap-2 items-center">
+              {djBooths[0] && renderFloorMapNode(djBooths[0])}
+              <div className="rounded-2xl py-2.5 px-2 bg-white/[0.03] border border-purple-500/20 text-center">
+                <span className="block text-[9px] font-extrabold uppercase tracking-[0.22em] text-purple-300/80">
+                  DJ BOOTH
+                </span>
+                <span className="block text-[9px] text-purple-300/50 mt-0.5">Main Stage</span>
+              </div>
+              {djBooths[1] && renderFloorMapNode(djBooths[1])}
+            </div>
+
+            {/* Row 2: Center VIP (V1–V4) */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {centerVipBooths.map((b) => renderFloorMapNode(b))}
+            </div>
+
+            {/* Row 3: Upper Rail (V5–V7) */}
+            <div className="grid grid-cols-3 gap-2">
+              {upperRailBooths.map((b) => renderFloorMapNode(b))}
+            </div>
+          </div>
+
+          {/* Quick Two-Tap Assign Server Pill Bar (Revealed Directly on Stage When Booth Tapped) */}
+          <div
+            className={`mt-3 overflow-hidden transition-all duration-200 ease-out ${
+              quickMapBoothCode ? 'max-h-[92px] opacity-100' : 'max-h-0 opacity-0'
+            }`}
+          >
+            {quickMapBoothCode && (
+              <div className="rounded-2xl bg-[#160d2d]/95 border border-amber-300/35 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] space-y-2">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-extrabold uppercase tracking-wider text-amber-200">
+                    Assign {quickMapBoothCode} Server
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuickMapBoothCode(null)}
+                    className="text-purple-300/75 hover:text-white font-semibold"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {INTERPOL_FLOOR_SERVERS.map((server) => {
+                    const current =
+                      getAssignedServerForBooth(quickMapBoothCode, floorAssignments).key ===
+                      server.key;
+                    return (
+                      <button
+                        key={server.key}
+                        type="button"
+                        onClick={() => void handleQuickAssignFromMap(quickMapBoothCode, server.key)}
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold transition-all active:scale-95 ${
+                          current
+                            ? 'bg-amber-400/20 border-amber-300/70 text-amber-100'
+                            : 'bg-white/[0.05] hover:bg-purple-500/25 border-purple-400/25 text-purple-100'
+                        }`}
+                      >
+                        <ServerAvatar
+                          server={server}
+                          size="xs"
+                          failedAvatars={failedAvatars}
+                          onAvatarError={handleAvatarError}
+                        />
+                        <span>{server.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* LAYER 2: GRAB-STYLE BOTTOM DRAWER (PEEK STAFF STRIP <-> EXPANDED)   */}
+      {/* =================================================================== */}
+      <div
+        style={{ transform: drawerTransform }}
+        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#1a0f33] via-plum to-midnight border-t border-x border-amber-300/30 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(245,158,11,0.14)] overflow-hidden ${
+          isDragging
+            ? 'transition-none'
+            : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+        }`}
+      >
+        {/* ALWAYS-VISIBLE GRAB HANDLE + HORIZONTAL ON-SHIFT STAFF STRIP */}
+        <div
+          role="region"
+          aria-label="GM roster and floor assignments drawer handle"
+          onPointerDown={handleDrawerPointerDown}
+          onPointerMove={handleDrawerPointerMove}
+          onPointerUp={handleDrawerPointerEnd}
+          onPointerCancel={handleDrawerPointerEnd}
+          onClick={handleDrawerHandleClick}
+          style={{ touchAction: 'none', userSelect: 'none' }}
+          className="shrink-0 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none"
+        >
+          {/* Centered Gold-Tinted Pill Grab Handle */}
+          <div className="flex justify-center pb-2.5">
+            <span className="w-10 h-1 rounded-full bg-amber-300/40" aria-hidden="true" />
+          </div>
+
+          <div className="px-4 flex items-center justify-between gap-2 mb-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
+              On-Shift Staff Roster
+            </span>
+            <span className="text-[10px] font-semibold text-amber-300/85">
+              {drawerSnap === 'expanded' ? 'Slide down for stage' : 'Slide up to assign'}
+            </span>
+          </div>
+
+          {/* Horizontal Scrollable On-Shift Staff Strip */}
+          <div
+            data-no-drawer-drag="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 pb-0.5"
+          >
+            {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
+              const isHighlighted = highlightedServerKey === server.key;
+              const visibleCodes = assignedCodes.slice(0, 2);
+              const extraCodes = Math.max(0, assignedCodes.length - visibleCodes.length);
+
+              return (
+                <button
+                  key={server.key}
+                  type="button"
+                  data-no-drawer-drag="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePeekStaffTap(server.key);
+                  }}
+                  className={`shrink-0 flex items-center gap-2.5 pl-2 pr-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
+                    isHighlighted
+                      ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
+                      : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
+                  }`}
+                >
+                  <ServerAvatar
+                    server={server}
+                    size="md"
+                    failedAvatars={failedAvatars}
+                    onAvatarError={handleAvatarError}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display font-extrabold text-xs text-white leading-none">
+                        {server.name}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-300 tabular-nums">
+                        ★ {ratingSummary.average.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-1">
+                      {visibleCodes.length > 0 ? (
+                        <>
+                          {visibleCodes.map((code) => (
+                            <span
+                              key={code}
+                              className="px-1.5 py-0.5 rounded-md bg-purple-500/25 border border-purple-400/30 text-[9px] font-extrabold text-purple-100 leading-none"
+                            >
+                              {code}
+                            </span>
+                          ))}
+                          {extraCodes > 0 && (
+                            <span className="text-[9px] font-bold text-purple-300/80 tabular-nums">
+                              +{extraCodes}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-[9px] font-semibold text-purple-300/60">
+                          Floating
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ================================================================= */}
+        {/* EXPANDED BODY: TWO CLEAN TABS (Assignments | Staff & Ratings)     */}
+        {/* ================================================================= */}
+        <div className="relative flex-1 min-h-0 flex flex-col bg-midnight/45 overflow-hidden">
+          {/* Compact Top Tab Toggle */}
+          <div className="shrink-0 px-4 pt-2 pb-2.5 flex items-center gap-2">
+            <div className="flex-1 grid grid-cols-2 p-1 rounded-2xl bg-midnight/90 border border-purple-500/20">
+              <button
+                type="button"
+                onClick={() => setDrawerTab('assignments')}
+                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
+                  drawerTab === 'assignments'
+                    ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
+                    : 'text-purple-200/75 hover:text-white'
+                }`}
+              >
+                Assignments
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab('ratings')}
+                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
+                  drawerTab === 'ratings'
+                    ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
+                    : 'text-purple-200/75 hover:text-white'
+                }`}
+              >
+                Staff &amp; Ratings
+              </button>
+            </div>
+          </div>
+
+          {/* --------------------------------------------------------------- */}
+          {/* TAB 1: FLOOR ASSIGNMENTS (BY SECTION OR INDIVIDUAL TABLE)       */}
+          {/* --------------------------------------------------------------- */}
+          {drawerTab === 'assignments' && (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-3">
+              {INTERPOL_FLOOR_SECTIONS.map((section) => {
+                const sectionServers = new Set(
+                  section.boothCodes.map(
+                    (code) => getAssignedServerForBooth(code, floorAssignments).name
+                  )
+                );
+                const unifiedHost =
+                  sectionServers.size === 1 ? Array.from(sectionServers)[0] : 'Mixed';
+
+                return (
+                  <div
+                    key={section.id}
+                    className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-display font-extrabold text-sm text-white leading-tight">
+                          {section.label}
+                        </h3>
+                        <p className="text-[10px] text-purple-300/75 mt-0.5">
+                          {section.subtitle} • {unifiedHost}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrawerAssignTarget({
+                            kind: 'section',
+                            sectionId: section.id,
+                            label: section.label,
+                            boothCodes: section.boothCodes,
+                          })
+                        }
+                        className="shrink-0 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-300/40 text-[10px] font-extrabold text-amber-200 transition-colors"
+                      >
+                        Assign Section
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {section.boothCodes.map((code) => {
+                        const server = getAssignedServerForBooth(code, floorAssignments);
+                        const boothInfo = gmBooths.find((b) => b.code === code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() =>
+                              setDrawerAssignTarget({
+                                kind: 'booth',
+                                code,
+                                label: `Booth ${code}`,
+                              })
+                            }
+                            className="rounded-xl px-2.5 py-2 bg-midnight/75 hover:bg-velvet/80 border border-purple-500/20 hover:border-amber-300/45 flex items-center justify-between gap-2 text-left transition-all active:scale-[0.98]"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <ServerAvatar
+                                server={server}
+                                size="sm"
+                                failedAvatars={failedAvatars}
+                                onAvatarError={handleAvatarError}
+                              />
+                              <div className="min-w-0">
+                                <span className="font-display font-extrabold text-xs text-white block leading-none">
+                                  {code}
+                                </span>
+                                <span className="text-[10px] text-purple-200/80 block mt-0.5 truncate">
+                                  {server.name}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                boothInfo?.dotClass ?? 'bg-emerald-400'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Quick Link to Full Ops / Comp Approval Queue & Z-Read */}
+              <button
+                type="button"
+                onClick={onOpenLegacyOps}
+                className="w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-purple-500/20 flex items-center justify-between text-xs font-bold text-purple-200 transition-colors"
+              >
+                <span>Comp Approvals, 86 SKUs &amp; Shift Z-Read</span>
+                <span className="text-amber-300 font-extrabold">
+                  {pendingCompCount > 0 ? `${pendingCompCount} Pending →` : 'Open →'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* --------------------------------------------------------------- */}
+          {/* TAB 2: STAFF & RATINGS LEADERBOARD (ZERO SPREADSHEET GRIDS)     */}
+          {/* --------------------------------------------------------------- */}
+          {drawerTab === 'ratings' && (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-2.5">
+              {serverRosterStats.map(
+                ({ server, assignedCodes, salesPhp, closedBoothsCount, ratingSummary }) => (
+                  <div
+                    key={server.key}
+                    className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ServerAvatar
+                        server={server}
+                        size="lg"
+                        failedAvatars={failedAvatars}
+                        onAvatarError={handleAvatarError}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-display font-extrabold text-sm text-white truncate">
+                            {server.name}
+                          </h3>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/12 border border-amber-400/30 text-[11px] font-extrabold text-amber-300 tabular-nums">
+                            ★ {ratingSummary.average.toFixed(2)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-purple-200/75 mt-0.5 truncate">
+                          {server.role} • {ratingSummary.count} ratings
+                          {ratingSummary.liveCount > 0 && (
+                            <span className="text-emerald-300 font-semibold">
+                              {' '}
+                              (+{ratingSummary.liveCount} tonight)
+                            </span>
+                          )}
+                        </p>
+                        <div className="mt-1.5 flex items-center flex-wrap gap-1">
+                          {assignedCodes.length > 0 ? (
+                            assignedCodes.map((code) => (
+                              <span
+                                key={code}
+                                className="px-1.5 py-0.5 rounded-md bg-purple-500/20 text-[9px] font-bold text-purple-200"
+                              >
+                                {code}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[10px] text-purple-300/55">No assigned tables</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 tabular-nums">
+                      <span className="font-display font-extrabold text-sm text-white block">
+                        {formatPhpCurrency(salesPhp)}
+                      </span>
+                      <span className="text-[10px] font-semibold text-emerald-300/90 block mt-0.5">
+                        {closedBoothsCount} closed tonight
+                      </span>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
+          {/* SLEEK SERVER SELECTOR SHEET OVERLAY (FOR SECTION / BOOTH ASSIGNMENT) */}
+          {drawerAssignTarget && (
+            <div className="absolute inset-0 z-30 bg-[#0c061a]/92 backdrop-blur-md flex flex-col justify-end p-4">
+              <div className="rounded-3xl bg-gradient-to-b from-[#1e123b] to-midnight border border-amber-300/35 p-4 space-y-3 shadow-[0_20px_54px_rgba(0,0,0,0.85)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300 block">
+                      Live Floor Assignment
+                    </span>
+                    <h3 className="font-display font-extrabold text-base text-white">
+                      Select Server for {drawerAssignTarget.label}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerAssignTarget(null)}
+                    className="px-2.5 py-1 rounded-full bg-white/[0.08] text-xs font-bold text-purple-200 hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {INTERPOL_FLOOR_SERVERS.map((server) => {
+                    const ratingSummary = getServerRatingSummary(server.key);
+                    const isCurrent =
+                      drawerAssignTarget.kind === 'booth'
+                        ? getAssignedServerForBooth(
+                            drawerAssignTarget.code,
+                            floorAssignments
+                          ).key === server.key
+                        : drawerAssignTarget.boothCodes.every(
+                            (code) =>
+                              getAssignedServerForBooth(code, floorAssignments).key === server.key
+                          );
+
+                    return (
+                      <button
+                        key={server.key}
+                        type="button"
+                        onClick={() => void handleAssignFromDrawer(server.key)}
+                        className={`w-full rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2 transition-all active:scale-[0.98] ${
+                          isCurrent
+                            ? 'bg-amber-500/18 border-amber-300/65 text-white'
+                            : 'bg-white/[0.04] hover:bg-purple-500/20 border-purple-400/20 text-purple-100'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ServerAvatar
+                            server={server}
+                            size="sm"
+                            failedAvatars={failedAvatars}
+                            onAvatarError={handleAvatarError}
+                          />
+                          <div className="text-left min-w-0">
+                            <span className="font-display font-extrabold text-xs text-white block leading-none">
+                              {server.name}
+                            </span>
+                            <span className="text-[10px] text-purple-300/80 block mt-0.5">
+                              {server.role}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-bold text-amber-300 tabular-nums">
+                            ★ {ratingSummary.average.toFixed(1)}
+                          </span>
+                          {isCurrent && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-400/25 text-[9px] font-extrabold uppercase text-amber-200">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

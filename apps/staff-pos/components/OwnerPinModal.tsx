@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 
-export const OWNER_DEMO_PIN = '1942';
+export const OWNER_DEMO_PIN = '0000';
+export const OWNER_VALID_PINS = new Set(['0000', '9999', '1942']);
 
 interface OwnerPinModalProps {
   open: boolean;
@@ -86,12 +87,12 @@ export function OwnerPinModal({ open, onClose, onUnlocked }: OwnerPinModalProps)
     setPin(next);
 
     if (next.length === 4) {
-      if (next === OWNER_DEMO_PIN) {
+      if (OWNER_VALID_PINS.has(next)) {
         setTimeout(() => {
           onUnlocked();
         }, 120);
       } else {
-        setErrorMsg('Invalid Owner PIN — try again');
+        setErrorMsg('Invalid Owner PIN — try 0000');
         setTimeout(() => setPin(''), 320);
       }
     }
