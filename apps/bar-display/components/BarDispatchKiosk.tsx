@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createNixSupabaseClient,
   INTERPOL_VIP_TABLES,
   useLiveTickets,
   VIP_DRINK_CATALOG,
@@ -9,6 +10,32 @@ import {
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
+
+const ARCHIVED_TICKETS_STORAGE_KEY = 'nix_bar_archived_tickets_v1';
+
+function readArchivedTicketMap(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(ARCHIVED_TICKETS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object') {
+      return parsed as Record<string, string>;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return {};
+}
+
+function writeArchivedTicketMap(map: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ARCHIVED_TICKETS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 const DEMO_SEED_TICKETS: DrinkTicket[] = [
   {
@@ -177,16 +204,6 @@ function isActiveBarTicket(status: DrinkTicket['status']): boolean {
   return isPendingOrderStatus(status) || isPreparingOrderStatus(status);
 }
 
-function isRecallableBumpedStatus(status: DrinkTicket['status']): boolean {
-  return (
-    status === 'ready' ||
-    status === 'picked_up' ||
-    status === 'poured' ||
-    status === 'completed' ||
-    status === 'fulfilled_bar'
-  );
-}
-
 function isBarCompletedStatus(status: DrinkTicket['status']): boolean {
   return (
     status === 'ready' ||
@@ -312,6 +329,11 @@ export function BarDispatchKiosk() {
   const [toastMsg, setToastMsg] = useState('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [archivedTicketMap, setArchivedTicketMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setArchivedTicketMap(readArchivedTicketMap());
+  }, []);
 
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -479,43 +501,25 @@ export function BarDispatchKiosk() {
     return activeTickets.find((t) => t.idempotency_key === focusedKey) || activeTickets[0];
   }, [activeTickets, focusedKey]);
 
-  // Live Pour Batch Summary aggregated across all active tickets
-  const batchPourSummary = useMemo(() => {
-    const counts = new Map<string, { label: string; qty: number; unitPrice: number }>();
-    for (const ticket of activeTickets) {
-      for (const item of ticket.items) {
-        const shortLabel = shortenDrinkName(item.name);
-        const key = (item.sku_id || shortLabel).toLowerCase();
-        const existing = counts.get(key);
-        if (existing) {
-          existing.qty += item.qty;
-        } else {
-          counts.set(key, {
-            label: shortLabel,
-            qty: item.qty,
-            unitPrice: item.unit_price_php || 0,
-          });
-        }
-      }
-    }
-    return Array.from(counts.values())
-      .sort((a, b) => b.unitPrice - a.unitPrice || b.qty - a.qty)
-      .slice(0, 6);
-  }, [activeTickets]);
-
-  // Bottom iPad Dock: last 5 bumped (ready / picked_up) tickets for one-tap Recall
+  // Bottom iPad Dock: persist ALL bumped tickets for the entire shift (ready / picked_up / delivered / settled) until Archive Night
   const recentlyBumpedTickets = useMemo(() => {
     return tickets
-      .filter((t) => t.items.length > 0 && isRecallableBumpedStatus(t.status))
+      .filter((t) => {
+        if (t.items.length === 0) return false;
+        if (!isBarCompletedStatus(t.status)) return false;
+        const archivedAt = (t as DrinkTicket & { archived_at?: string | null }).archived_at;
+        if (archivedAt || String(t.status || '').toLowerCase() === 'archived') return false;
+        if (archivedTicketMap[t.idempotency_key]) return false;
+        return true;
+      })
       .sort(
         (a, b) =>
           new Date(b.ready_at || b.updated_at || b.created_at).getTime() -
           new Date(a.ready_at || a.updated_at || a.created_at).getTime()
-      )
-      .slice(0, 5);
-  }, [tickets]);
+      );
+  }, [archivedTicketMap, tickets]);
 
-  // All cleared tickets for full history slide-over drawer
+  // All cleared tickets for full history slide-over drawer (keeps full historical data even after Archive Night)
   const allClearedTickets = useMemo(() => {
     return tickets
       .filter(
@@ -529,11 +533,6 @@ export function BarDispatchKiosk() {
           new Date(a.delivered_at || a.ready_at || a.updated_at || a.created_at).getTime()
       );
   }, [tickets]);
-
-  const completedBarCount = useMemo(
-    () => tickets.filter((t) => t.items.length > 0 && isBarCompletedStatus(t.status)).length,
-    [tickets]
-  );
 
   // Step 1 Action: Confirm receipt (pending/sent -> preparing) -> stops flash, flashes ORDER RECEIVED ✓, transitions into Step 2 POURING
   const handleAcceptTicket = useCallback(
@@ -622,6 +621,13 @@ export function BarDispatchKiosk() {
     async (ticket: DrinkTicket) => {
       seenActiveKeysRef.current.add(ticket.idempotency_key);
       setOrbFlash(null);
+      setArchivedTicketMap((prev) => {
+        if (!prev[ticket.idempotency_key]) return prev;
+        const next = { ...prev };
+        delete next[ticket.idempotency_key];
+        writeArchivedTicketMap(next);
+        return next;
+      });
       await recallTicket(ticket.idempotency_key);
       setFocusedKey(ticket.idempotency_key);
       setClearedDrawerOpen(false);
@@ -629,6 +635,39 @@ export function BarDispatchKiosk() {
     },
     [recallTicket, showToast]
   );
+
+  // End-of-Night Archive: stamps archived_at in Supabase (if column exists) & localStorage so board starts fresh without deleting history
+  const handleArchiveNight = useCallback(async () => {
+    const keysToArchive = recentlyBumpedTickets.map((t) => t.idempotency_key);
+    if (keysToArchive.length === 0) {
+      showToast('No bumped shift tickets to archive');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    setArchivedTicketMap((prev) => {
+      const next = { ...prev };
+      for (const key of keysToArchive) {
+        next[key] = nowIso;
+      }
+      writeArchivedTicketMap(next);
+      return next;
+    });
+
+    try {
+      const supabase = createNixSupabaseClient();
+      if (supabase) {
+        await supabase
+          .from('drink_tickets')
+          .update({ archived_at: nowIso, updated_at: nowIso })
+          .in('idempotency_key', keysToArchive);
+      }
+    } catch {
+      // Gracefully ignore if archived_at column has not been added yet; local archive still clears the dock
+    }
+
+    showToast(`Archived ${keysToArchive.length} shift ticket${keysToArchive.length === 1 ? '' : 's'} — Ready for next night`);
+  }, [recentlyBumpedTickets, showToast]);
 
   // Keyboard Space shortcut -> executes current step on focused ticket (Accept receipt -> Mark ready)
   useEffect(() => {
@@ -697,6 +736,8 @@ export function BarDispatchKiosk() {
     setFocusedKey(null);
     setOrbFlash(null);
     setClearedDrawerOpen(false);
+    setArchivedTicketMap({});
+    writeArchivedTicketMap({});
     seenActiveKeysRef.current.clear();
     showToast('Bar queue reset');
   }, [resetDemoSession, showToast]);
@@ -737,28 +778,8 @@ export function BarDispatchKiosk() {
       {/* =================================================================== */}
       {/* BORDERLESS INTERPOL BAR HEADER (iPadOS SAFE-AREA AWARE)             */}
       {/* =================================================================== */}
-      <header className="relative z-30 shrink-0 bg-transparent overflow-visible px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
-        <div className="relative flex items-center justify-between min-h-[78px]">
-          {/* Left Compact Live Queue + Sync Status Pill */}
-          <div className="relative z-10 flex items-center gap-2.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.045] backdrop-blur-md">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  supabaseSyncStatus === 'live_supabase' || supabaseSyncStatus === 'local_demo'
-                    ? 'bg-emerald-400 animate-pulse'
-                    : supabaseSyncStatus === 'table_missing'
-                      ? 'bg-rose-400 animate-pulse'
-                      : 'bg-amber-400 animate-pulse'
-                }`}
-              />
-              <span className="text-[11px] font-extrabold tracking-wide text-purple-100 tabular-nums">
-                {activeTickets.length} Active
-                <span className="text-purple-400/60 mx-1.5">•</span>
-                <span className="text-emerald-300">{completedBarCount} Ready</span>
-              </span>
-            </div>
-          </div>
-
+      <header className="relative z-30 shrink-0 bg-transparent overflow-visible px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-1">
+        <div className="relative flex items-center justify-end min-h-[78px]">
           {/* Centered Unclipped Interpol Black-Cat Emblem + INTERPOL BAR Lockup */}
           <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible">
             <div
@@ -935,6 +956,26 @@ export function BarDispatchKiosk() {
                     role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
+                      void handleArchiveNight();
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-purple-500/15 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-purple-100">Archive Night</span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        Clear bottom dock for next shift (keeps history)
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-extrabold text-purple-200 tabular-nums">
+                      {recentlyBumpedTickets.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
                       void handleSimulateIncoming();
                     }}
                     className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 transition-colors"
@@ -976,39 +1017,12 @@ export function BarDispatchKiosk() {
       {/* =================================================================== */}
       {/* LANDSCAPE iPadOS THUMB-ZONE SPLIT STAGE (12-COL ZERO-SCROLL GRID)   */}
       {/* =================================================================== */}
-      <section className="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-5 px-5 pt-1 pb-2 overflow-hidden">
-        {/* LEFT STAGE (7-8 COLS): LIVE POUR BATCH PILL + 2-COL ACTIVE TICKET RAIL */}
+      <section className="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-5 px-5 pb-2 overflow-hidden">
+        {/* LEFT STAGE (7-8 COLS): CLEAN 2-COL ACTIVE TICKET RAIL */}
         <div className="col-span-12 md:col-span-7 lg:col-span-8 flex flex-col min-h-0 overflow-hidden">
-          {/* Compact Borderless Live Pour Batch Summary Pill */}
-          <div className="shrink-0 mb-3.5 rounded-2xl bg-white/[0.04] backdrop-blur-md px-4 py-2.5 flex items-center gap-3 overflow-x-auto no-scrollbar">
-            <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90">
-              Batch Pour
-            </span>
-            <span className="h-3.5 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
-            {batchPourSummary.length === 0 ? (
-              <span className="text-xs font-medium text-purple-200/60 whitespace-nowrap">
-                All orders cleared • Service well ready
-              </span>
-            ) : (
-              <div className="flex items-center gap-2.5 text-xs font-semibold text-white whitespace-nowrap tabular-nums">
-                {batchPourSummary.map((entry, idx) => (
-                  <span key={entry.label} className="inline-flex items-center gap-1.5">
-                    {idx > 0 && (
-                      <span className="text-purple-400/45 mr-1" aria-hidden="true">
-                        •
-                      </span>
-                    )}
-                    <span className="text-amber-300 font-extrabold">{entry.qty}×</span>
-                    <span className="text-purple-50">{entry.label}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 2-Column iPad Active Ticket Grid */}
+          {/* 2-Column iPad Active Ticket Grid with Generous Unclipped Top Padding */}
           {activeTickets.length === 0 ? (
-            <div className="flex-1 min-h-0 rounded-3xl bg-white/[0.025] flex flex-col items-center justify-center text-center px-6">
+            <div className="flex-1 min-h-0 mt-4 rounded-3xl bg-white/[0.025] flex flex-col items-center justify-center text-center px-6">
               <div className="w-12 h-12 rounded-2xl bg-purple-500/15 flex items-center justify-center mb-3">
                 <svg
                   className="w-6 h-6 text-purple-300/80"
@@ -1029,7 +1043,7 @@ export function BarDispatchKiosk() {
               </p>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-1 pb-2">
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pt-4 px-1.5 pb-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
                 {activeTickets.map((ticket) => {
                   const isFocused = focusedTicket?.idempotency_key === ticket.idempotency_key;
@@ -1440,28 +1454,33 @@ export function BarDispatchKiosk() {
       </section>
 
       {/* =================================================================== */}
-      {/* BOTTOM iPad DOCK: RECENTLY BUMPED STRIP WITH ONE-TAP RECALL         */}
+      {/* BOTTOM iPad DOCK: PERSISTENT NIGHTLY RECENTLY BUMPED + RECALL       */}
       {/* =================================================================== */}
       <footer className="relative z-20 shrink-0 px-5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md px-3.5 py-2 flex items-center gap-3 overflow-x-auto no-scrollbar">
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md px-3.5 py-2 flex items-center gap-3">
           <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-300/70">
             Recently Bumped
           </span>
           <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
 
-          {recentlyBumpedTickets.length === 0 ? (
-            <span className="text-xs text-purple-300/50 whitespace-nowrap py-1">
-              Bumped tickets will appear here for one-tap recall
-            </span>
-          ) : (
-            <div className="flex items-center gap-2.5">
-              {recentlyBumpedTickets.map((ticket) => {
+          <div className="flex-1 min-w-0 flex items-center gap-2.5 overflow-x-auto no-scrollbar">
+            {recentlyBumpedTickets.length === 0 ? (
+              <span className="text-xs text-purple-300/50 whitespace-nowrap py-1">
+                Bumped tickets stay here all shift for one-tap recall
+              </span>
+            ) : (
+              recentlyBumpedTickets.map((ticket) => {
                 const serverShort = formatServerShortName(ticket.staff_name);
                 const ago = formatRelativeAgo(
                   ticket.ready_at || ticket.updated_at || ticket.created_at,
                   nowMs
                 );
                 const isPickedUp = ticket.status === 'picked_up';
+                const isDeliveredOrSettled =
+                  ticket.status === 'delivered' ||
+                  ticket.status === 'settled' ||
+                  ticket.status === 'paid' ||
+                  ticket.status === 'closed';
 
                 return (
                   <div
@@ -1470,7 +1489,11 @@ export function BarDispatchKiosk() {
                   >
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
-                        isPickedUp ? 'bg-cyan-400' : 'bg-emerald-400'
+                        isDeliveredOrSettled
+                          ? 'bg-purple-300/60'
+                          : isPickedUp
+                            ? 'bg-cyan-400'
+                            : 'bg-emerald-400'
                       }`}
                     />
                     <span className="text-xs font-bold text-white whitespace-nowrap tabular-nums">
@@ -1489,8 +1512,21 @@ export function BarDispatchKiosk() {
                     </button>
                   </div>
                 );
-              })}
-            </div>
+              })
+            )}
+          </div>
+
+          {recentlyBumpedTickets.length > 0 && (
+            <>
+              <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => void handleArchiveNight()}
+                className="shrink-0 min-h-[34px] px-3 rounded-xl bg-white/[0.05] hover:bg-purple-500/20 active:scale-95 border border-white/[0.1] text-[11px] font-bold tracking-wide text-purple-200/85 hover:text-white transition-all whitespace-nowrap"
+              >
+                Archive Night
+              </button>
+            </>
           )}
         </div>
       </footer>
