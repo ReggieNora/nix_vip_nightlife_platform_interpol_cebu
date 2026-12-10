@@ -40,7 +40,7 @@ type AssignmentTarget =
   | { kind: 'booth'; code: string; label: string }
   | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
 
-const DRAWER_PEEK_HEIGHT = 148;
+const DRAWER_PEEK_HEIGHT = 122;
 const NIX_PLATFORM_FEE_RATE = 0.025;
 
 function ServerAvatar({
@@ -112,10 +112,12 @@ export function GmCommandDeck({
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [highlightedServerKey, setHighlightedServerKey] = useState<FloorServerKey | null>(null);
+  const [assignBrushServerKey, setAssignBrushServerKey] = useState<FloorServerKey | null>(null);
   const [quickMapBoothCode, setQuickMapBoothCode] = useState<string | null>(null);
   const [drawerAssignTarget, setDrawerAssignTarget] = useState<AssignmentTarget | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, true>>({});
   const [volumePulseKey, setVolumePulseKey] = useState<number>(0);
+  const [orbDragOffsetX, setOrbDragOffsetX] = useState<number>(0);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -124,6 +126,14 @@ export function GmCommandDeck({
     maxTranslateY: number;
     moved: boolean;
   } | null>(null);
+  const orbDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const orbSuppressClickUntilRef = useRef<number>(0);
+  const orbWheelCooldownUntilRef = useRef<number>(0);
   const suppressClickUntilRef = useRef<number>(0);
   const prevVolumeRef = useRef<number | null>(null);
 
@@ -477,7 +487,12 @@ export function GmCommandDeck({
 
     const threshold = Math.min(60, maxTranslateY * 0.18);
     if (drawerSnap === 'expanded') {
-      setDrawerSnap(dy > threshold ? 'peek' : 'expanded');
+      if (dy > threshold) {
+        setAssignBrushServerKey(null);
+        setDrawerSnap('peek');
+      } else {
+        setDrawerSnap('expanded');
+      }
     } else {
       setDrawerSnap(dy < -threshold ? 'expanded' : 'peek');
     }
@@ -486,7 +501,101 @@ export function GmCommandDeck({
   const handleDrawerHandleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement)?.closest('[data-no-drawer-drag="true"]')) return;
     if (Date.now() < suppressClickUntilRef.current) return;
-    setDrawerSnap((prev) => (prev === 'peek' ? 'expanded' : 'peek'));
+    setDrawerSnap((prev) => {
+      const next = prev === 'peek' ? 'expanded' : 'peek';
+      if (next === 'peek') {
+        setAssignBrushServerKey(null);
+      }
+      return next;
+    });
+  };
+
+  // Swipeable Amber KPI Orb (unified mouse/touch pointer drag + Mac trackpad horizontal wheel)
+  const cycleKpi = (delta: number) => {
+    setKpiIndex((prev) => (prev + delta + ownerKpiSlides.length) % ownerKpiSlides.length);
+  };
+
+  const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (topPendingComp) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    orbDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+  };
+
+  const handleOrbPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = orbDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+      drag.moved = true;
+    }
+    if (drag.moved) {
+      setOrbDragOffsetX(Math.max(-28, Math.min(28, dx * 0.45)));
+    }
+  };
+
+  const handleOrbPointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = orbDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const wasMoved = drag.moved;
+    const isCancel = e.type === 'pointercancel';
+    orbDragRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    setOrbDragOffsetX(0);
+
+    if (wasMoved) {
+      orbSuppressClickUntilRef.current = Date.now() + 240;
+      if (!isCancel) {
+        if (dx < -32) {
+          cycleKpi(1);
+        } else if (dx > 32) {
+          cycleKpi(-1);
+        }
+      }
+    }
+  };
+
+  const handleOrbWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (topPendingComp) return;
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if (Math.abs(e.deltaX) <= 22) return;
+
+    e.stopPropagation();
+    const now = Date.now();
+    if (now < orbWheelCooldownUntilRef.current) return;
+    orbWheelCooldownUntilRef.current = now + 320;
+
+    if (e.deltaX > 0) {
+      cycleKpi(1);
+    } else {
+      cycleKpi(-1);
+    }
+  };
+
+  const handleOrbClick = () => {
+    if (Date.now() < orbSuppressClickUntilRef.current) return;
+    if (topPendingComp) {
+      onOpenLegacyOps();
+      return;
+    }
+    cycleKpi(1);
   };
 
   const handleQuickAssignFromMap = async (boothCode: string, serverKey: FloorServerKey) => {
@@ -509,7 +618,21 @@ export function GmCommandDeck({
     setDrawerAssignTarget(null);
   };
 
-  const handlePeekStaffTap = (serverKey: FloorServerKey) => {
+  const handleStaffStripTap = (serverKey: FloorServerKey) => {
+    if (drawerSnap === 'expanded') {
+      // One-tap paint-brush assignment mode inside expanded drawer
+      setDrawerAssignTarget(null);
+      setAssignBrushServerKey((prev) => {
+        const next = prev === serverKey ? null : serverKey;
+        if (next) {
+          setDrawerTab('assignments');
+        }
+        return next;
+      });
+      return;
+    }
+
+    // Peek mode: highlight server's tables on the Floor Map stage above
     setQuickMapBoothCode(null);
     setHighlightedServerKey((prev) => {
       const next = prev === serverKey ? null : serverKey;
@@ -520,7 +643,44 @@ export function GmCommandDeck({
     });
   };
 
+  const handleDrawerBoothTap = async (code: string) => {
+    if (assignBrushServerKey) {
+      const server = resolveFloorServer(assignBrushServerKey);
+      await onAssignBooth(code, assignBrushServerKey);
+      onToast(`Assigned ${code} to ${server.name}`, 'success');
+      return;
+    }
+    setDrawerAssignTarget({
+      kind: 'booth',
+      code,
+      label: `Booth ${code}`,
+    });
+  };
+
+  const handleDrawerSectionTap = async (
+    sectionId: string,
+    label: string,
+    boothCodes: string[]
+  ) => {
+    if (assignBrushServerKey) {
+      const server = resolveFloorServer(assignBrushServerKey);
+      await onAssignSection(boothCodes, assignBrushServerKey);
+      onToast(`Assigned ${label} to ${server.name}`, 'success');
+      return;
+    }
+    setDrawerAssignTarget({
+      kind: 'section',
+      sectionId,
+      label,
+      boothCodes,
+    });
+  };
+
+  const activeBrushServer = assignBrushServerKey
+    ? resolveFloorServer(assignBrushServerKey)
+    : null;
   const isDragging = drawerDragY !== null;
+  const isDrawerBodyVisible = drawerSnap === 'expanded' || isDragging;
   const drawerTransform = isDragging
     ? `translate3d(0, ${drawerDragY.toFixed(1)}px, 0)`
     : drawerSnap === 'peek'
@@ -592,9 +752,10 @@ export function GmCommandDeck({
         aria-hidden={drawerSnap === 'expanded' && !isDragging}
         className="absolute inset-0 z-10 flex flex-col items-center justify-center px-4 pb-[154px] bg-transparent"
       >
-        {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (OR PENDING COMP OVERRIDE) */}
+        {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
         <div
-          className={`absolute inset-x-0 top-0 bottom-[154px] flex flex-col items-center justify-center px-5 text-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          onWheel={handleOrbWheel}
+          className={`absolute inset-x-0 top-0 bottom-[128px] flex flex-col items-center justify-center px-5 text-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             stageMode === 'volume'
               ? 'opacity-100 scale-100 pointer-events-auto'
               : 'opacity-0 scale-90 pointer-events-none'
@@ -635,22 +796,22 @@ export function GmCommandDeck({
               />
             )}
 
-            {/* Signature w-52 h-52 Solid Amber-Gold Core Hero Orb */}
+            {/* Signature w-52 h-52 Solid Amber-Gold Core Hero Orb (Tap or Swipe Horizontally) */}
             <button
               type="button"
-              onClick={() => {
-                if (topPendingComp) {
-                  onOpenLegacyOps();
-                  return;
-                }
-                setKpiIndex((prev) => (prev + 1) % ownerKpiSlides.length);
-              }}
+              onPointerDown={handleOrbPointerDown}
+              onPointerMove={handleOrbPointerMove}
+              onPointerUp={handleOrbPointerEnd}
+              onPointerCancel={handleOrbPointerEnd}
+              onClick={handleOrbClick}
+              onDragStart={(e) => e.preventDefault()}
+              style={{ touchAction: 'none', userSelect: 'none' }}
               aria-label={
                 topPendingComp
                   ? `Pending comp request for Booth ${topPendingComp.tableCode} (${formatPhpCurrency(topPendingComp.discountAmountPhp)}). Tap to review.`
-                  : `${activeKpiSlide.eyebrow}: ${activeKpiSlide.value}, ${activeKpiSlide.sublabel}. Tap to cycle nightly KPI stats.`
+                  : `${activeKpiSlide.eyebrow}: ${activeKpiSlide.value}, ${activeKpiSlide.sublabel}. Tap or swipe left/right to cycle nightly KPI stats.`
               }
-              className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] hover:brightness-105 active:scale-95 transition-all duration-200 cursor-pointer"
+              className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] hover:brightness-105 active:scale-95 transition-all duration-200 cursor-grab active:cursor-grabbing select-none"
             >
               {/* Luminous Top Specular Dome Highlight */}
               <span
@@ -683,7 +844,15 @@ export function GmCommandDeck({
                 <>
                   <div
                     key={activeKpiSlide.id}
-                    className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1"
+                    style={{
+                      transform:
+                        orbDragOffsetX !== 0
+                          ? `translate3d(${orbDragOffsetX.toFixed(1)}px, 0, 0)`
+                          : undefined,
+                    }}
+                    className={`relative z-10 flex flex-col items-center justify-center gap-1 ${
+                      orbDragOffsetX !== 0 ? 'transition-none' : 'gm-kpi-fade'
+                    }`}
                   >
                     <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
                       {activeKpiSlide.eyebrow}
@@ -718,11 +887,34 @@ export function GmCommandDeck({
               )}
             </button>
           </div>
+
+          {/* Sleek Subtle Stage-Level Floor Map Toggle Pill Directly Beneath Orb */}
+          <button
+            type="button"
+            onClick={() => setStageMode('map')}
+            className="mt-6 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-amber-500/15 active:scale-95 border border-amber-300/30 text-[11px] font-bold tracking-wide text-amber-100/90 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-all"
+          >
+            <svg
+              className="w-3.5 h-3.5 text-amber-300/90"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
+              />
+            </svg>
+            <span>Floor Map</span>
+          </button>
         </div>
 
         {/* MODE B: INTERACTIVE BORDERLESS INTERPOL VIP FLOOR MAP */}
         <div
-          className={`absolute inset-x-0 top-0 bottom-[154px] flex flex-col justify-center px-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`absolute inset-x-0 top-0 bottom-[128px] flex flex-col justify-center px-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             stageMode === 'map'
               ? 'opacity-100 scale-100 pointer-events-auto'
               : 'opacity-0 scale-95 pointer-events-none'
@@ -760,7 +952,7 @@ export function GmCommandDeck({
                 }}
                 className="px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-300/40 text-[10px] font-extrabold text-amber-200 transition-colors"
               >
-                Volume Orb
+                KPI Orb
               </button>
             </div>
           </div>
@@ -864,51 +1056,52 @@ export function GmCommandDeck({
           onPointerCancel={handleDrawerPointerEnd}
           onClick={handleDrawerHandleClick}
           style={{ touchAction: 'none', userSelect: 'none' }}
-          className="shrink-0 pt-2.5 pb-3 cursor-grab active:cursor-grabbing select-none"
+          className="shrink-0 pt-2.5 pb-3.5 cursor-grab active:cursor-grabbing select-none"
         >
           {/* Centered Gold-Tinted Pill Grab Handle */}
-          <div className="flex justify-center pb-2.5">
+          <div className="flex justify-center pb-2">
             <span className="w-10 h-1 rounded-full bg-amber-300/40" aria-hidden="true" />
           </div>
 
           <div className="px-4 flex items-center justify-between gap-2 mb-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
-              On-Shift Staff Roster
-            </span>
-            <button
-              type="button"
-              data-no-drawer-drag="true"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setDrawerSnap('peek');
-                setStageMode((prev) => {
-                  const next = prev === 'volume' ? 'map' : 'volume';
-                  if (next === 'volume') {
-                    setQuickMapBoothCode(null);
-                    setHighlightedServerKey(null);
-                  }
-                  return next;
-                });
-              }}
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold tracking-wide transition-colors ${
-                stageMode === 'map'
-                  ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
-                  : 'bg-white/[0.06] hover:bg-amber-500/15 border-amber-300/35 text-amber-200/95'
-              }`}
-            >
-              <span>{stageMode === 'map' ? 'KPI Orb' : 'Floor Map'}</span>
-            </button>
+            {drawerSnap === 'expanded' && activeBrushServer ? (
+              <span className="text-[10px] font-extrabold tracking-wide text-amber-300 truncate">
+                Assigning {activeBrushServer.name} • Tap any booth or section
+              </span>
+            ) : (
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
+                On-Shift Staff Roster
+              </span>
+            )}
+
+            {drawerSnap === 'expanded' && activeBrushServer && (
+              <button
+                type="button"
+                data-no-drawer-drag="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAssignBrushServerKey(null);
+                }}
+                className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[9.5px] font-extrabold text-amber-200"
+              >
+                Done
+              </button>
+            )}
           </div>
 
           {/* Horizontal Scrollable On-Shift Staff Strip */}
           <div
             data-no-drawer-drag="true"
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 pb-0.5"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5"
           >
             {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
-              const isHighlighted = highlightedServerKey === server.key;
+              const isPaintActive =
+                drawerSnap === 'expanded' && assignBrushServerKey === server.key;
+              const isPeekHighlighted =
+                drawerSnap === 'peek' && highlightedServerKey === server.key;
+              const isSelected = isPaintActive || isPeekHighlighted;
               const visibleCodes = assignedCodes.slice(0, 2);
               const extraCodes = Math.max(0, assignedCodes.length - visibleCodes.length);
 
@@ -917,14 +1110,17 @@ export function GmCommandDeck({
                   key={server.key}
                   type="button"
                   data-no-drawer-drag="true"
+                  aria-pressed={isSelected}
                   onClick={(e) => {
                     e.stopPropagation();
-                    handlePeekStaffTap(server.key);
+                    handleStaffStripTap(server.key);
                   }}
                   className={`shrink-0 flex items-center gap-2.5 pl-2 pr-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
-                    isHighlighted
-                      ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
-                      : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
+                    isPaintActive
+                      ? 'ring-2 ring-amber-400 bg-amber-500/10 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
+                      : isPeekHighlighted
+                        ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
+                        : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
                   }`}
                 >
                   <ServerAvatar
@@ -973,9 +1169,16 @@ export function GmCommandDeck({
         </div>
 
         {/* ================================================================= */}
-        {/* EXPANDED BODY: TWO CLEAN TABS (Assignments | Staff & Ratings)     */}
+        {/* EXPANDED BODY: HIDDEN IN PEEK MODE SO ZERO TABS EVER CLIP         */}
         {/* ================================================================= */}
-        <div className="relative flex-1 min-h-0 flex flex-col bg-midnight/45 overflow-hidden">
+        <div
+          aria-hidden={!isDrawerBodyVisible}
+          className={`relative flex-1 min-h-0 flex flex-col bg-midnight/45 overflow-hidden transition-opacity duration-200 ${
+            isDrawerBodyVisible
+              ? 'opacity-100 pointer-events-auto'
+              : 'opacity-0 pointer-events-none'
+          }`}
+        >
           {/* Compact Top Tab Toggle */}
           <div className="shrink-0 px-4 pt-2 pb-2.5 flex items-center gap-2">
             <div className="flex-1 grid grid-cols-2 p-1 rounded-2xl bg-midnight/90 border border-purple-500/20">
@@ -992,7 +1195,10 @@ export function GmCommandDeck({
               </button>
               <button
                 type="button"
-                onClick={() => setDrawerTab('ratings')}
+                onClick={() => {
+                  setAssignBrushServerKey(null);
+                  setDrawerTab('ratings');
+                }}
                 className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
                   drawerTab === 'ratings'
                     ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
@@ -1005,7 +1211,7 @@ export function GmCommandDeck({
           </div>
 
           {/* --------------------------------------------------------------- */}
-          {/* TAB 1: FLOOR ASSIGNMENTS (BY SECTION OR INDIVIDUAL TABLE)       */}
+          {/* TAB 1: FLOOR ASSIGNMENTS (ONE-TAP PAINT BRUSH OR PICKER)        */}
           {/* --------------------------------------------------------------- */}
           {drawerTab === 'assignments' && (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-3">
@@ -1035,16 +1241,21 @@ export function GmCommandDeck({
                       <button
                         type="button"
                         onClick={() =>
-                          setDrawerAssignTarget({
-                            kind: 'section',
-                            sectionId: section.id,
-                            label: section.label,
-                            boothCodes: section.boothCodes,
-                          })
+                          void handleDrawerSectionTap(
+                            section.id,
+                            section.label,
+                            section.boothCodes
+                          )
                         }
-                        className="shrink-0 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-300/40 text-[10px] font-extrabold text-amber-200 transition-colors"
+                        className={`shrink-0 px-2.5 py-1 rounded-full border text-[10px] font-extrabold transition-all active:scale-95 ${
+                          activeBrushServer
+                            ? 'bg-amber-400/25 hover:bg-amber-400/35 border-amber-300/70 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+                            : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-300/40 text-amber-200'
+                        }`}
                       >
-                        Assign Section
+                        {activeBrushServer
+                          ? `Assign to ${activeBrushServer.name}`
+                          : 'Assign Section'}
                       </button>
                     </div>
 
@@ -1052,18 +1263,20 @@ export function GmCommandDeck({
                       {section.boothCodes.map((code) => {
                         const server = getAssignedServerForBooth(code, floorAssignments);
                         const boothInfo = gmBooths.find((b) => b.code === code);
+                        const belongsToBrush =
+                          activeBrushServer !== null && server.key === activeBrushServer.key;
                         return (
                           <button
                             key={code}
                             type="button"
-                            onClick={() =>
-                              setDrawerAssignTarget({
-                                kind: 'booth',
-                                code,
-                                label: `Booth ${code}`,
-                              })
-                            }
-                            className="rounded-xl px-2.5 py-2 bg-midnight/75 hover:bg-velvet/80 border border-purple-500/20 hover:border-amber-300/45 flex items-center justify-between gap-2 text-left transition-all active:scale-[0.98]"
+                            onClick={() => void handleDrawerBoothTap(code)}
+                            className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.97] ${
+                              belongsToBrush
+                                ? 'bg-amber-500/15 border-amber-300/65 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+                                : activeBrushServer
+                                  ? 'bg-midnight/75 hover:bg-amber-500/12 border-purple-500/25 hover:border-amber-300/60'
+                                  : 'bg-midnight/75 hover:bg-velvet/80 border-purple-500/20 hover:border-amber-300/45'
+                            }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <ServerAvatar
