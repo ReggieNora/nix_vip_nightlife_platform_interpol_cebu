@@ -750,289 +750,307 @@ export function GmCommandDeck({
       {/* =================================================================== */}
       <div
         aria-hidden={drawerSnap === 'expanded' && !isDragging}
-        className="absolute inset-0 z-10 flex flex-col items-center justify-center px-4 pb-[154px] bg-transparent"
+        className="absolute inset-x-0 top-0 bottom-[128px] z-10 flex flex-col items-center justify-center px-4 bg-transparent"
       >
-        {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
-        <div
-          onWheel={handleOrbWheel}
-          className={`absolute inset-x-0 top-0 bottom-[128px] flex flex-col items-center justify-center px-5 text-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            stageMode === 'volume'
-              ? 'opacity-100 scale-100 pointer-events-auto'
-              : 'opacity-0 scale-90 pointer-events-none'
-          }`}
-        >
-          <div className="relative flex items-center justify-center">
-            {/* Warm Amber Ambient Breathing Halo (+ Urgent Sonar When Comp Approval Pending) */}
-            {topPendingComp ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-300/85 shadow-[0_0_44px_rgba(245,158,11,0.55)] staff-page-sonar"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-52 h-52 rounded-full border border-amber-200/70 staff-page-sonar"
-                  style={{ animationDelay: '0.65s' }}
-                />
-              </>
-            ) : (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-amber-300/45 shadow-[0_0_54px_rgba(245,158,11,0.38)] amber-halo-breathe"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(217,119,6,0.08)_55%,transparent_74%)] blur-md amber-halo-breathe"
-                />
-              </>
-            )}
-
-            {volumePulseKey > 0 && (
-              <span
-                key={`gm-pulse-${volumePulseKey}`}
-                aria-hidden="true"
-                className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-200/85 shadow-[0_0_42px_rgba(251,191,36,0.55)] gm-volume-shockwave"
-              />
-            )}
-
-            {/* Signature w-52 h-52 Solid Amber-Gold Core Hero Orb (Tap or Swipe Horizontally) */}
-            <button
-              type="button"
-              onPointerDown={handleOrbPointerDown}
-              onPointerMove={handleOrbPointerMove}
-              onPointerUp={handleOrbPointerEnd}
-              onPointerCancel={handleOrbPointerEnd}
-              onClick={handleOrbClick}
-              onDragStart={(e) => e.preventDefault()}
-              style={{ touchAction: 'none', userSelect: 'none' }}
-              aria-label={
-                topPendingComp
-                  ? `Pending comp request for Booth ${topPendingComp.tableCode} (${formatPhpCurrency(topPendingComp.discountAmountPhp)}). Tap to review.`
-                  : `${activeKpiSlide.eyebrow}: ${activeKpiSlide.value}, ${activeKpiSlide.sublabel}. Tap or swipe left/right to cycle nightly KPI stats.`
-              }
-              className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] hover:brightness-105 active:scale-95 transition-all duration-200 cursor-grab active:cursor-grabbing select-none"
-            >
-              {/* Luminous Top Specular Dome Highlight */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_8%,rgba(255,255,255,0.34)_0%,rgba(254,243,199,0.08)_38%,transparent_64%)]"
-              />
-
+        {/* FIXED-HEIGHT STAGE VIEWPORT (LOCKS TOGGLE PILL TO IDENTICAL COORDINATES) */}
+        <div className="relative w-full h-[270px] min-h-[270px] flex items-center justify-center">
+          {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
+          <div
+            onWheel={handleOrbWheel}
+            className={`absolute inset-0 flex flex-col items-center justify-center px-1 text-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              stageMode === 'volume'
+                ? 'opacity-100 scale-100 pointer-events-auto'
+                : 'opacity-0 scale-90 pointer-events-none'
+            }`}
+          >
+            <div className="relative flex items-center justify-center">
+              {/* Warm Amber Ambient Breathing Halo (+ Urgent Sonar When Comp Approval Pending) */}
               {topPendingComp ? (
-                <div
-                  key={`pending-comp-${topPendingComp.id}`}
-                  className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1"
-                >
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-white drop-shadow-sm">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
-                    COMP • {topPendingComp.tableCode}
-                  </span>
-                  <span className="font-display font-extrabold text-[28px] leading-none tracking-tight text-white tabular-nums drop-shadow-sm mt-0.5">
-                    {formatPhpCurrency(topPendingComp.discountAmountPhp)}
-                  </span>
-                  <span className="max-w-[152px] text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-white/90 truncate drop-shadow-sm mt-0.5">
-                    {topPendingComp.requestedBy} • TAP TO REVIEW
-                  </span>
-                  {pendingCompCount > 1 && (
-                    <span className="mt-1 px-2 py-0.5 rounded-full bg-black/20 text-[9px] font-extrabold text-white tabular-nums">
-                      +{pendingCompCount - 1} more pending
-                    </span>
-                  )}
-                </div>
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-300/85 shadow-[0_0_44px_rgba(245,158,11,0.55)] staff-page-sonar"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-52 h-52 rounded-full border border-amber-200/70 staff-page-sonar"
+                    style={{ animationDelay: '0.65s' }}
+                  />
+                </>
               ) : (
                 <>
-                  <div
-                    key={activeKpiSlide.id}
-                    style={{
-                      transform:
-                        orbDragOffsetX !== 0
-                          ? `translate3d(${orbDragOffsetX.toFixed(1)}px, 0, 0)`
-                          : undefined,
-                    }}
-                    className={`relative z-10 flex flex-col items-center justify-center gap-1 ${
-                      orbDragOffsetX !== 0 ? 'transition-none' : 'gm-kpi-fade'
-                    }`}
-                  >
-                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
-                      {activeKpiSlide.eyebrow}
-                    </span>
-
-                    <span className="font-display font-extrabold text-[30px] leading-none tracking-tight text-white tabular-nums drop-shadow-sm mt-0.5">
-                      {activeKpiSlide.value}
-                    </span>
-
-                    <span className="mt-1 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white/90 tabular-nums drop-shadow-sm">
-                      {activeKpiSlide.sublabel}
-                    </span>
-                  </div>
-
-                  {/* 5 Compact KPI Indicator Dots Inside Bottom Edge of Orb */}
-                  <div
+                  <span
                     aria-hidden="true"
-                    className="absolute bottom-5 inset-x-0 z-10 flex items-center justify-center gap-1.5"
-                  >
-                    {ownerKpiSlides.map((slide, idx) => (
-                      <span
-                        key={slide.id}
-                        className={`h-1.5 rounded-full transition-all duration-200 ${
-                          idx === kpiIndex
-                            ? 'w-3.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]'
-                            : 'w-1.5 bg-white/40'
-                        }`}
-                      />
-                    ))}
-                  </div>
+                    className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-amber-300/45 shadow-[0_0_54px_rgba(245,158,11,0.38)] amber-halo-breathe"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(217,119,6,0.08)_55%,transparent_74%)] blur-md amber-halo-breathe"
+                  />
                 </>
               )}
-            </button>
-          </div>
 
-          {/* Sleek Subtle Stage-Level Floor Map Toggle Pill Directly Beneath Orb */}
-          <button
-            type="button"
-            onClick={() => setStageMode('map')}
-            className="mt-6 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-amber-500/15 active:scale-95 border border-amber-300/30 text-[11px] font-bold tracking-wide text-amber-100/90 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-all"
-          >
-            <svg
-              className="w-3.5 h-3.5 text-amber-300/90"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
-              />
-            </svg>
-            <span>Floor Map</span>
-          </button>
-        </div>
-
-        {/* MODE B: INTERACTIVE BORDERLESS INTERPOL VIP FLOOR MAP */}
-        <div
-          className={`absolute inset-x-0 top-0 bottom-[128px] flex flex-col justify-center px-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            stageMode === 'map'
-              ? 'opacity-100 scale-100 pointer-events-auto'
-              : 'opacity-0 scale-95 pointer-events-none'
-          }`}
-        >
-          {/* Compact Top Stage Switcher */}
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="min-w-0">
-              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
-                Interpol VIP Floor Map
-              </span>
-              <span className="text-[11px] text-purple-200/75 truncate block">
-                {highlightedServerKey
-                  ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s section`
-                  : 'Tap any booth to reassign server'}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {highlightedServerKey && (
-                <button
-                  type="button"
-                  onClick={() => setHighlightedServerKey(null)}
-                  className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-purple-400/25 text-[10px] font-bold text-purple-200 hover:text-white"
-                >
-                  All
-                </button>
+              {volumePulseKey > 0 && (
+                <span
+                  key={`gm-pulse-${volumePulseKey}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-200/85 shadow-[0_0_42px_rgba(251,191,36,0.55)] gm-volume-shockwave"
+                />
               )}
+
+              {/* Signature w-52 h-52 Solid Amber-Gold Core Hero Orb (Tap or Swipe Horizontally) */}
               <button
                 type="button"
-                onClick={() => {
-                  setQuickMapBoothCode(null);
-                  setHighlightedServerKey(null);
-                  setStageMode('volume');
-                }}
-                className="px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-300/40 text-[10px] font-extrabold text-amber-200 transition-colors"
+                onPointerDown={handleOrbPointerDown}
+                onPointerMove={handleOrbPointerMove}
+                onPointerUp={handleOrbPointerEnd}
+                onPointerCancel={handleOrbPointerEnd}
+                onClick={handleOrbClick}
+                onDragStart={(e) => e.preventDefault()}
+                style={{ touchAction: 'none', userSelect: 'none' }}
+                aria-label={
+                  topPendingComp
+                    ? `Pending comp request for Booth ${topPendingComp.tableCode} (${formatPhpCurrency(topPendingComp.discountAmountPhp)}). Tap to review.`
+                    : `${activeKpiSlide.eyebrow}: ${activeKpiSlide.value}, ${activeKpiSlide.sublabel}. Tap or swipe left/right to cycle nightly KPI stats.`
+                }
+                className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] hover:brightness-105 active:scale-95 transition-all duration-200 cursor-grab active:cursor-grabbing select-none"
               >
-                KPI Orb
+                {/* Luminous Top Specular Dome Highlight */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_8%,rgba(255,255,255,0.34)_0%,rgba(254,243,199,0.08)_38%,transparent_64%)]"
+                />
+
+                {topPendingComp ? (
+                  <div
+                    key={`pending-comp-${topPendingComp.id}`}
+                    className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-white drop-shadow-sm">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+                      COMP • {topPendingComp.tableCode}
+                    </span>
+                    <span className="font-display font-extrabold text-[28px] leading-none tracking-tight text-white tabular-nums drop-shadow-sm mt-0.5">
+                      {formatPhpCurrency(topPendingComp.discountAmountPhp)}
+                    </span>
+                    <span className="max-w-[152px] text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-white/90 truncate drop-shadow-sm mt-0.5">
+                      {topPendingComp.requestedBy} • TAP TO REVIEW
+                    </span>
+                    {pendingCompCount > 1 && (
+                      <span className="mt-1 px-2 py-0.5 rounded-full bg-black/20 text-[9px] font-extrabold text-white tabular-nums">
+                        +{pendingCompCount - 1} more pending
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      key={activeKpiSlide.id}
+                      style={{
+                        transform:
+                          orbDragOffsetX !== 0
+                            ? `translate3d(${orbDragOffsetX.toFixed(1)}px, 0, 0)`
+                            : undefined,
+                      }}
+                      className={`relative z-10 flex flex-col items-center justify-center gap-1 ${
+                        orbDragOffsetX !== 0 ? 'transition-none' : 'gm-kpi-fade'
+                      }`}
+                    >
+                      <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
+                        {activeKpiSlide.eyebrow}
+                      </span>
+
+                      <span className="font-display font-extrabold text-[30px] leading-none tracking-tight text-white tabular-nums drop-shadow-sm mt-0.5">
+                        {activeKpiSlide.value}
+                      </span>
+
+                      <span className="mt-1 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white/90 tabular-nums drop-shadow-sm">
+                        {activeKpiSlide.sublabel}
+                      </span>
+                    </div>
+
+                    {/* 5 Compact KPI Indicator Dots Inside Bottom Edge of Orb */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute bottom-5 inset-x-0 z-10 flex items-center justify-center gap-1.5"
+                    >
+                      {ownerKpiSlides.map((slide, idx) => (
+                        <span
+                          key={slide.id}
+                          className={`h-1.5 rounded-full transition-all duration-200 ${
+                            idx === kpiIndex
+                              ? 'w-3.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]'
+                              : 'w-1.5 bg-white/40'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
               </button>
             </div>
           </div>
 
-          {/* Spatial Interpol Club Floor Layout (DJ1/DJ2 • V1–V4 • V5–V7) */}
-          <div className="space-y-2.5">
-            {/* Row 1: DJ Skyboxes flanking DJ Console */}
-            <div className="grid grid-cols-3 gap-2 items-center">
-              {djBooths[0] && renderFloorMapNode(djBooths[0])}
-              <div className="rounded-2xl py-2.5 px-2 bg-white/[0.03] border border-purple-500/20 text-center">
-                <span className="block text-[9px] font-extrabold uppercase tracking-[0.22em] text-purple-300/80">
-                  DJ BOOTH
-                </span>
-                <span className="block text-[9px] text-purple-300/50 mt-0.5">Main Stage</span>
-              </div>
-              {djBooths[1] && renderFloorMapNode(djBooths[1])}
-            </div>
-
-            {/* Row 2: Center VIP (V1–V4) */}
-            <div className="grid grid-cols-4 gap-1.5">
-              {centerVipBooths.map((b) => renderFloorMapNode(b))}
-            </div>
-
-            {/* Row 3: Upper Rail (V5–V7) */}
-            <div className="grid grid-cols-3 gap-2">
-              {upperRailBooths.map((b) => renderFloorMapNode(b))}
-            </div>
-          </div>
-
-          {/* Quick Two-Tap Assign Server Pill Bar (Revealed Directly on Stage When Booth Tapped) */}
+          {/* MODE B: INTERACTIVE BORDERLESS INTERPOL VIP FLOOR MAP */}
           <div
-            className={`mt-3 overflow-hidden transition-all duration-200 ease-out ${
-              quickMapBoothCode ? 'max-h-[92px] opacity-100' : 'max-h-0 opacity-0'
+            className={`absolute inset-0 flex flex-col justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              stageMode === 'map'
+                ? 'opacity-100 scale-100 pointer-events-auto'
+                : 'opacity-0 scale-95 pointer-events-none'
             }`}
           >
-            {quickMapBoothCode && (
-              <div className="rounded-2xl bg-[#160d2d]/95 border border-amber-300/35 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] space-y-2">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-extrabold uppercase tracking-wider text-amber-200">
-                    Assign {quickMapBoothCode} Server
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setQuickMapBoothCode(null)}
-                    className="text-purple-300/75 hover:text-white font-semibold"
-                  >
-                    Close
-                  </button>
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  {INTERPOL_FLOOR_SERVERS.map((server) => {
-                    const current =
-                      getAssignedServerForBooth(quickMapBoothCode, floorAssignments).key ===
-                      server.key;
-                    return (
-                      <button
-                        key={server.key}
-                        type="button"
-                        onClick={() => void handleQuickAssignFromMap(quickMapBoothCode, server.key)}
-                        className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold transition-all active:scale-95 ${
-                          current
-                            ? 'bg-amber-400/20 border-amber-300/70 text-amber-100'
-                            : 'bg-white/[0.05] hover:bg-purple-500/25 border-purple-400/25 text-purple-100'
-                        }`}
-                      >
-                        <ServerAvatar
-                          server={server}
-                          size="xs"
-                          failedAvatars={failedAvatars}
-                          onAvatarError={handleAvatarError}
-                        />
-                        <span>{server.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Clean Floor Map Header (No KPI Orb Button — Persistent Toggle Sits Below) */}
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="min-w-0">
+                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
+                  Interpol VIP Floor Map
+                </span>
+                <span className="text-[11px] text-purple-200/75 truncate block">
+                  {highlightedServerKey
+                    ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s section`
+                    : 'Tap any booth to reassign server'}
+                </span>
               </div>
-            )}
+
+              {highlightedServerKey && (
+                <button
+                  type="button"
+                  onClick={() => setHighlightedServerKey(null)}
+                  className="shrink-0 px-2.5 py-1 rounded-full bg-white/[0.06] border border-purple-400/25 text-[10px] font-bold text-purple-200 hover:text-white"
+                >
+                  All
+                </button>
+              )}
+            </div>
+
+            {/* Spatial Interpol Club Floor Layout (DJ1/DJ2 • V1–V4 • V5–V7) */}
+            <div className="space-y-2">
+              {/* Row 1: DJ Skyboxes flanking DJ Console */}
+              <div className="grid grid-cols-3 gap-2 items-center">
+                {djBooths[0] && renderFloorMapNode(djBooths[0])}
+                <div className="rounded-2xl py-2.5 px-2 bg-white/[0.03] border border-purple-500/20 text-center">
+                  <span className="block text-[9px] font-extrabold uppercase tracking-[0.22em] text-purple-300/80">
+                    DJ BOOTH
+                  </span>
+                  <span className="block text-[9px] text-purple-300/50 mt-0.5">Main Stage</span>
+                </div>
+                {djBooths[1] && renderFloorMapNode(djBooths[1])}
+              </div>
+
+              {/* Row 2: Center VIP (V1–V4) */}
+              <div className="grid grid-cols-4 gap-1.5">
+                {centerVipBooths.map((b) => renderFloorMapNode(b))}
+              </div>
+
+              {/* Row 3: Upper Rail (V5–V7) */}
+              <div className="grid grid-cols-3 gap-2">
+                {upperRailBooths.map((b) => renderFloorMapNode(b))}
+              </div>
+            </div>
+
+            {/* Quick Two-Tap Assign Server Pill Bar (Anchored Overlay so Stage Height Stays Locked) */}
+            <div
+              className={`absolute inset-x-0 bottom-0 z-20 transition-all duration-200 ease-out ${
+                quickMapBoothCode
+                  ? 'opacity-100 translate-y-0 pointer-events-auto'
+                  : 'opacity-0 translate-y-2 pointer-events-none'
+              }`}
+            >
+              {quickMapBoothCode && (
+                <div className="rounded-2xl bg-[#160d2d]/95 border border-amber-300/35 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-extrabold uppercase tracking-wider text-amber-200">
+                      Assign {quickMapBoothCode} Server
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuickMapBoothCode(null)}
+                      className="text-purple-300/75 hover:text-white font-semibold"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {INTERPOL_FLOOR_SERVERS.map((server) => {
+                      const current =
+                        getAssignedServerForBooth(quickMapBoothCode, floorAssignments).key ===
+                        server.key;
+                      return (
+                        <button
+                          key={server.key}
+                          type="button"
+                          onClick={() => void handleQuickAssignFromMap(quickMapBoothCode, server.key)}
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold transition-all active:scale-95 ${
+                            current
+                              ? 'bg-amber-400/20 border-amber-300/70 text-amber-100'
+                              : 'bg-white/[0.05] hover:bg-purple-500/25 border-purple-400/25 text-purple-100'
+                          }`}
+                        >
+                          <ServerAvatar
+                            server={server}
+                            size="xs"
+                            failedAvatars={failedAvatars}
+                            onAvatarError={handleAvatarError}
+                          />
+                          <span>{server.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
+
+        {/* PERSISTENT FIXED-POSITION STAGE TOGGLE PILL (FLOOR MAP <-> RETURN) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (stageMode === 'volume') {
+              setStageMode('map');
+            } else {
+              setQuickMapBoothCode(null);
+              setHighlightedServerKey(null);
+              setStageMode('volume');
+            }
+          }}
+          className="mt-4 inline-flex items-center justify-center gap-1.5 min-w-[118px] px-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-amber-500/15 active:scale-95 border border-amber-300/30 text-[11px] font-bold tracking-wide text-amber-100/90 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-all"
+        >
+          {stageMode === 'volume' ? (
+            <>
+              <svg
+                className="w-3.5 h-3.5 text-amber-300/90"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
+                />
+              </svg>
+              <span>Floor Map</span>
+            </>
+          ) : (
+            <>
+              <svg
+                className="w-3.5 h-3.5 text-amber-300/90"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+              </svg>
+              <span>Return</span>
+            </>
+          )}
+        </button>
       </div>
 
       {/* =================================================================== */}
