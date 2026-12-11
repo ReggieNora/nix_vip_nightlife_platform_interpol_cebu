@@ -1370,7 +1370,8 @@ export function StaffPosApp() {
                 if (firstAssigned) {
                   setSelectedTableId(firstAssigned);
                 }
-                setWelcomeModalOpen(true);
+                // Morph directly from the login Hero Orb into the live Order / Booth Orb without an interrupting modal
+                setWelcomeModalOpen(false);
               }
             }}
           />
@@ -1794,10 +1795,10 @@ export function StaffPosApp() {
                       >
                         <div>
                           <span className="block text-xs font-bold text-white">
-                            Switch Staff / Lock
+                            Lock / Switch Staff
                           </span>
                           <span className="block text-[10px] text-purple-300/75">
-                            Marco • Ken • Bea • Owner PIN
+                            Marco • Ken • Elena • Bea • Owner
                           </span>
                         </div>
                         <span className="text-[10px] font-bold text-purple-300">Lock</span>

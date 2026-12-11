@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NIX_CAT_EMBLEM } from '@nix/ui';
 import { OWNER_DEMO_PIN, OWNER_VALID_PINS } from './OwnerPinModal';
 import {
@@ -9,32 +9,98 @@ import {
   type StaffProfileId,
 } from './staffAttendance';
 
-type WheelSlot =
-  | { kind: 'placeholder'; id: 'unselected'; label: string }
-  | { kind: 'staff'; id: StaffProfileId; name: string; isOwner: false }
-  | { kind: 'owner'; id: 'owner'; name: string; isOwner: true };
+type AuthStage = 'idle' | 'selecting' | 'pin' | 'authenticated';
 
-const WHEEL_SLOTS: readonly WheelSlot[] = [
-  { kind: 'placeholder', id: 'unselected', label: '— Roll to Select Staff —' },
-  { kind: 'staff', id: 'marco', name: 'Marco (VIP Lead)', isOwner: false },
-  { kind: 'staff', id: 'ken', name: 'Ken (Floor)', isOwner: false },
-  { kind: 'staff', id: 'bea', name: 'Bea (Runner)', isOwner: false },
-  { kind: 'owner', id: 'owner', name: 'Owner / GM (Management)', isOwner: true },
+interface OrbStaffProfile {
+  id: string;
+  staffProfileId?: StaffProfileId;
+  shortName: string;
+  fullName: string;
+  role: string;
+  avatarUrl: string | null;
+  initials: string;
+  accentGradient: string;
+  isOwner: boolean;
+  floatDurationSec: number;
+  floatDelaySec: number;
+}
+
+const ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
+  {
+    id: 'marco',
+    staffProfileId: 'marco',
+    shortName: 'Marco',
+    fullName: 'Marco (VIP Lead)',
+    role: 'VIP Lead',
+    avatarUrl: '/avatars/marco.jpg',
+    initials: 'MR',
+    accentGradient: 'from-violet-500 via-purple-500 to-fuchsia-500',
+    isOwner: false,
+    floatDurationSec: 3.8,
+    floatDelaySec: 0,
+  },
+  {
+    id: 'ken',
+    staffProfileId: 'ken',
+    shortName: 'Ken',
+    fullName: 'Ken (Floor)',
+    role: 'Floor',
+    avatarUrl: '/avatars/ken.jpg',
+    initials: 'KL',
+    accentGradient: 'from-cyan-500 via-sky-500 to-indigo-500',
+    isOwner: false,
+    floatDurationSec: 4.3,
+    floatDelaySec: -0.9,
+  },
+  {
+    id: 'elena',
+    shortName: 'Elena',
+    fullName: 'Elena (VIP Host)',
+    role: 'VIP Host',
+    avatarUrl: null,
+    initials: 'EV',
+    accentGradient: 'from-amber-400 via-orange-500 to-rose-500',
+    isOwner: false,
+    floatDurationSec: 4.1,
+    floatDelaySec: -1.7,
+  },
+  {
+    id: 'bea',
+    staffProfileId: 'bea',
+    shortName: 'Bea',
+    fullName: 'Bea (Runner)',
+    role: 'Runner',
+    avatarUrl: null,
+    initials: 'BR',
+    accentGradient: 'from-fuchsia-500 via-pink-500 to-rose-500',
+    isOwner: false,
+    floatDurationSec: 4.5,
+    floatDelaySec: -2.4,
+  },
+  {
+    id: 'owner',
+    shortName: 'Owner / GM',
+    fullName: 'Owner / GM (Management)',
+    role: 'Management',
+    avatarUrl: null,
+    initials: 'GM',
+    accentGradient: 'from-amber-400 via-amber-500 to-yellow-600',
+    isOwner: true,
+    floatDurationSec: 3.9,
+    floatDelaySec: -3.1,
+  },
 ] as const;
 
-const ITEM_HEIGHT = 40;
+const PROFILE_COUNT = ORB_STAFF_PROFILES.length;
+const STEP_DEG = 360 / PROFILE_COUNT;
+const ORBIT_RADIUS_PX = 132;
 const STAFF_PIN = '1234';
 
-const WHEEL_FADE_MASK_STYLE = {
-  WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)',
-  maskImage:
-    'linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)',
-  WebkitMaskRepeat: 'no-repeat',
-  maskRepeat: 'no-repeat',
-  WebkitMaskSize: '100% 100%',
-  maskSize: '100% 100%',
-} as const;
+function wrapAngleDelta(deltaDeg: number): number {
+  let d = ((deltaDeg + 180) % 360 + 360) % 360 - 180;
+  if (d === -180) d = 180;
+  return d;
+}
 
 interface StaffPinGateProps {
   attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
@@ -47,483 +113,836 @@ export function StaffPinGate({
   resetNonce = 0,
   onUnlock,
 }: StaffPinGateProps) {
-  const wheelRef = useRef<HTMLDivElement | null>(null);
-  const [activeIndex, setActiveIndex] = useState<number>(0);
-  const [scrollProgress, setScrollProgress] = useState<number>(0);
+  const [authStage, setAuthStage] = useState<AuthStage>('idle');
+  const [rotationDeg, setRotationDeg] = useState<number>(0);
+  const [isDraggingOrbit, setIsDraggingOrbit] = useState(false);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, true>>({});
   const [pin, setPin] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [pinShakeKey, setPinShakeKey] = useState(0);
+  const [unlockedName, setUnlockedName] = useState<string>('');
 
-  // Always start (and reset) cleanly on Slot 0 ("— Roll to Select Staff —")
-  useEffect(() => {
-    setActiveIndex(0);
-    setScrollProgress(0);
-    setPin('');
-    setErrorMsg('');
-    if (wheelRef.current) {
-      wheelRef.current.scrollTop = 0;
+  const orbitStageRef = useRef<HTMLDivElement | null>(null);
+  const rotationRef = useRef<number>(0);
+  const animRafRef = useRef<number | null>(null);
+  const wheelCooldownUntilRef = useRef<number>(0);
+  const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressBubbleClickUntilRef = useRef<number>(0);
+
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    lastAngleDeg: number;
+    lastTimestamp: number;
+    velocityDegPerMs: number;
+    moved: boolean;
+  } | null>(null);
+
+  const stopOrbitAnimation = useCallback(() => {
+    if (animRafRef.current !== null) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
     }
-  }, [resetNonce]);
+  }, []);
 
-  const activeSlot = WHEEL_SLOTS[activeIndex] ?? WHEEL_SLOTS[0];
-  const selectedProfile = activeSlot.kind === 'placeholder' ? null : activeSlot;
-  const isOwnerSelected = selectedProfile?.kind === 'owner';
+  const animateRotationTo = useCallback(
+    (targetDeg: number, durationMs = 360) => {
+      stopOrbitAnimation();
+      const startDeg = rotationRef.current;
+      const diff = targetDeg - startDeg;
+      if (Math.abs(diff) < 0.05) {
+        rotationRef.current = targetDeg;
+        setRotationDeg(targetDeg);
+        return;
+      }
 
-  const activeAttendance =
-    selectedProfile?.kind === 'staff' ? attendanceRecords[selectedProfile.id] : null;
-  const activeEligibility = activeAttendance
-    ? evaluateClockInEligibility(activeAttendance)
-    : null;
-  const isSelectedBlocked = Boolean(
-    activeAttendance &&
-      !activeAttendance.clockedIn &&
-      activeEligibility &&
-      !activeEligibility.canClockIn
+      const startTime = performance.now();
+      const tick = (now: number) => {
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / durationMs);
+        // Smooth cubic-bezier-like ease-out with gentle magnetic settle
+        const eased = 1 - Math.pow(1 - t, 3);
+        const current = startDeg + diff * eased;
+        rotationRef.current = current;
+        setRotationDeg(current);
+        if (t < 1) {
+          animRafRef.current = requestAnimationFrame(tick);
+        } else {
+          rotationRef.current = targetDeg;
+          setRotationDeg(targetDeg);
+          animRafRef.current = null;
+        }
+      };
+
+      animRafRef.current = requestAnimationFrame(tick);
+    },
+    [stopOrbitAnimation]
   );
 
-  const expectedPin = isOwnerSelected ? OWNER_DEMO_PIN : STAFF_PIN;
-
-  const scrollToIndex = useCallback((index: number) => {
-    const clamped = Math.max(0, Math.min(WHEEL_SLOTS.length - 1, index));
-    const el = wheelRef.current;
-    if (el) {
-      el.scrollTo({ top: clamped * ITEM_HEIGHT, behavior: 'smooth' });
+  // Reset cleanly back to closed resting Hero Orb whenever resetNonce increments
+  useEffect(() => {
+    stopOrbitAnimation();
+    if (unlockTimerRef.current) {
+      clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
     }
-    setActiveIndex((prev) => {
-      if (prev !== clamped) {
-        setPin('');
-        setErrorMsg('');
+    rotationRef.current = 0;
+    setRotationDeg(0);
+    setAuthStage('idle');
+    setIsDraggingOrbit(false);
+    setPin('');
+    setPinError('');
+    setUnlockedName('');
+  }, [resetNonce, stopOrbitAnimation]);
+
+  // Cleanup animation frames & timers on unmount
+  useEffect(() => {
+    return () => {
+      stopOrbitAnimation();
+      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+    };
+  }, [stopOrbitAnimation]);
+
+  const activeIndex = useMemo(() => {
+    const raw = Math.round(-rotationDeg / STEP_DEG);
+    return ((raw % PROFILE_COUNT) + PROFILE_COUNT) % PROFILE_COUNT;
+  }, [rotationDeg]);
+
+  const activeProfile = ORB_STAFF_PROFILES[activeIndex] ?? ORB_STAFF_PROFILES[0];
+  const isOwnerActive = activeProfile.isOwner;
+
+  const activeStatusLabel = useMemo(() => {
+    if (activeProfile.isOwner) return 'COMMAND';
+    if (activeProfile.staffProfileId) {
+      const rec = attendanceRecords[activeProfile.staffProfileId];
+      if (rec) {
+        if (rec.clockedIn) return 'ON SHIFT';
+        const elig = evaluateClockInEligibility(rec);
+        return elig.canClockIn ? 'ON SHIFT' : 'OFF SHIFT';
       }
-      return clamped;
-    });
-  }, []);
+    }
+    return 'ON SHIFT';
+  }, [activeProfile, attendanceRecords]);
 
-  const handleWheelScroll = useCallback(() => {
-    const el = wheelRef.current;
-    if (!el) return;
-    const rawProgress = el.scrollTop / ITEM_HEIGHT;
-    const clampedProgress = Math.max(0, Math.min(WHEEL_SLOTS.length - 1, rawProgress));
-    setScrollProgress(clampedProgress);
+  // Rotate shortest angular distance so profile `index` lands at 12 o'clock
+  const snapToProfileIndex = useCallback(
+    (index: number) => {
+      const currentPosOfIndex = (index * STEP_DEG + rotationRef.current) % 360;
+      const deltaToTop = wrapAngleDelta(-currentPosOfIndex);
+      const targetDeg = rotationRef.current + deltaToTop;
+      animateRotationTo(targetDeg, 380);
+    },
+    [animateRotationTo]
+  );
 
-    const nearest = Math.round(clampedProgress);
-    setActiveIndex((prev) => {
-      if (prev !== nearest) {
-        setPin('');
-        setErrorMsg('');
-      }
-      return nearest;
-    });
-  }, []);
+  const handleOrbitPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (authStage !== 'selecting') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement)?.closest('[data-center-hero-orb="true"]')) return;
 
-  const handleWheelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      scrollToIndex(activeIndex + 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      scrollToIndex(activeIndex - 1);
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      scrollToIndex(0);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      scrollToIndex(WHEEL_SLOTS.length - 1);
+    const stageEl = orbitStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const angleDeg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+
+    stopOrbitAnimation();
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      lastAngleDeg: angleDeg,
+      lastTimestamp: performance.now(),
+      velocityDegPerMs: 0,
+      moved: false,
+    };
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
     }
   };
 
-  const handleDigit = (digit: string) => {
-    if (!selectedProfile) return;
-    if (pin.length >= 4) return;
-    setErrorMsg('');
-    const next = pin + digit;
-    setPin(next);
+  const handleOrbitPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
 
-    if (next.length === 4) {
-      const isValidPin = isOwnerSelected ? OWNER_VALID_PINS.has(next) : next === expectedPin;
-      if (isValidPin) {
-        const targetName = selectedProfile.name;
-        const targetIsOwner = selectedProfile.isOwner;
-        setTimeout(() => onUnlock(targetName, { isOwner: targetIsOwner }), 120);
-      } else {
-        setErrorMsg(
-          isOwnerSelected
-            ? `Invalid Owner PIN — Demo PIN: ${OWNER_DEMO_PIN}`
-            : 'Invalid PIN — use 1234 or Demo Server below'
-        );
-        setTimeout(() => setPin(''), 300);
+    const stageEl = orbitStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    const distMoved = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
+    if (!drag.moved && distMoved > 7) {
+      drag.moved = true;
+      setIsDraggingOrbit(true);
+    }
+
+    if (!drag.moved) return;
+
+    const angleDeg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+    const deltaDeg = wrapAngleDelta(angleDeg - drag.lastAngleDeg);
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastTimestamp);
+
+    drag.lastAngleDeg = angleDeg;
+    drag.lastTimestamp = now;
+    // Exponentially smoothed angular velocity for silky inertia
+    const instantVel = deltaDeg / dt;
+    drag.velocityDegPerMs = drag.velocityDegPerMs * 0.55 + instantVel * 0.45;
+
+    const nextRot = rotationRef.current + deltaDeg;
+    rotationRef.current = nextRot;
+    setRotationDeg(nextRot);
+  };
+
+  const handleOrbitPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const { moved, velocityDegPerMs } = drag;
+    dragStateRef.current = null;
+    setIsDraggingOrbit(false);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
       }
+    } catch {
+      // Ignore
+    }
+
+    if (moved) {
+      suppressBubbleClickUntilRef.current = Date.now() + 220;
+      // Project rotational inertia and magnetically snap to nearest profile detent
+      const inertiaDeg = Math.max(-160, Math.min(160, velocityDegPerMs * 165));
+      const projected = rotationRef.current + inertiaDeg;
+      const snappedDeg = Math.round(projected / STEP_DEG) * STEP_DEG;
+      animateRotationTo(snappedDeg, 360);
     }
   };
 
-  const isSelected = Boolean(selectedProfile);
+  const handleOrbitWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (authStage !== 'selecting') return;
+    const dominant = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(dominant) < 18) return;
 
-  return (
-    <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-center px-5 py-4 overflow-y-auto no-scrollbar">
-      {/* UPPER GROUP: Interpol Brand Lockup + Role Wheel Picker (Centered when idle, glides up smoothly on selection) */}
-      <div
-        className={`shrink-0 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isSelected ? 'space-y-3' : 'space-y-6'
-        }`}
-      >
-        {/* Top Brand Lockup */}
-        <div className="text-center">
+    const now = Date.now();
+    if (now < wheelCooldownUntilRef.current) return;
+    wheelCooldownUntilRef.current = now + 260;
+
+    const direction = dominant > 0 ? -1 : 1;
+    const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
+    animateRotationTo(currentDetent + direction * STEP_DEG, 320);
+  };
+
+  const handleCenterOrbPress = () => {
+    if (authStage === 'idle') {
+      setAuthStage('selecting');
+      return;
+    }
+    if (authStage === 'selecting') {
+      setPin('');
+      setPinError('');
+      setAuthStage('pin');
+    }
+  };
+
+  const handlePinDigit = useCallback(
+    (digit: string) => {
+      if (authStage !== 'pin') return;
+      if (pin.length >= 4) return;
+
+      setPinError('');
+      const next = pin + digit;
+      setPin(next);
+
+      if (next.length === 4) {
+        const isValid = activeProfile.isOwner
+          ? OWNER_VALID_PINS.has(next)
+          : next === STAFF_PIN;
+
+        if (isValid) {
+          setUnlockedName(activeProfile.shortName);
+          setAuthStage('authenticated');
+          const targetFullName = activeProfile.fullName;
+          const targetIsOwner = activeProfile.isOwner;
+          if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+          unlockTimerRef.current = setTimeout(() => {
+            onUnlock(targetFullName, { isOwner: targetIsOwner });
+          }, 760);
+        } else {
+          setPinShakeKey((k) => k + 1);
+          setPinError(
+            activeProfile.isOwner
+              ? `Invalid Owner PIN • Try ${OWNER_DEMO_PIN}`
+              : `Invalid PIN • Try ${STAFF_PIN}`
+          );
+          setTimeout(() => setPin(''), 420);
+        }
+      }
+    },
+    [activeProfile, authStage, onUnlock, pin]
+  );
+
+  // Keyboard support for PIN pad (0-9, Backspace, Escape) and orbital arrow keys
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (authStage === 'pin') {
+        if (e.key >= '0' && e.key <= '9') {
+          e.preventDefault();
+          handlePinDigit(e.key);
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          setPin((prev) => prev.slice(0, -1));
+          setPinError('');
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          setPin('');
+          setPinError('');
+          setAuthStage('selecting');
+        }
+        return;
+      }
+
+      if (authStage === 'selecting') {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
+          animateRotationTo(currentDetent - STEP_DEG, 320);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
+          animateRotationTo(currentDetent + STEP_DEG, 320);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setPin('');
+          setPinError('');
+          setAuthStage('pin');
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          setAuthStage('idle');
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [animateRotationTo, authStage, handlePinDigit]);
+
+  const markAvatarFailed = (id: string) => {
+    setFailedAvatars((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  };
+
+  const renderProfileAvatar = (profile: OrbStaffProfile, sizeClass: string, textClass: string) => {
+    const showPhoto = Boolean(profile.avatarUrl && !failedAvatars[profile.id]);
+    if (showPhoto && profile.avatarUrl) {
+      return (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={profile.avatarUrl}
+          alt={profile.shortName}
+          onError={() => markAvatarFailed(profile.id)}
+          className={`${sizeClass} rounded-full object-cover shrink-0`}
+        />
+      );
+    }
+
+    if (profile.isOwner) {
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-600 flex items-center justify-center shrink-0 text-midnight shadow-inner`}
+        >
           <svg
-            className={`mx-auto transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              isSelected ? 'w-10 h-10' : 'w-12 h-12'
-            } ${
-              isOwnerSelected
-                ? 'text-amber-300 drop-shadow-[0_0_18px_rgba(245,158,11,0.52)]'
-                : 'text-purple-300 drop-shadow-[0_0_18px_rgba(168,85,247,0.48)]'
-            }`}
-            viewBox={NIX_CAT_EMBLEM.viewBox}
+            className="w-1/2 h-1/2"
             fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            viewBox="0 0 24 24"
             aria-hidden="true"
           >
             <path
-              d={NIX_CAT_EMBLEM.silhouettePath}
-              fill="currentColor"
-              stroke={isOwnerSelected ? 'rgba(253, 224, 71, 0.45)' : NIX_CAT_EMBLEM.strokeColor}
-              strokeWidth="1.2"
+              strokeLinecap="round"
               strokeLinejoin="round"
+              d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
             />
-            <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-            <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
           </svg>
+        </span>
+      );
+    }
 
-          <h1 className="font-display font-extrabold text-[20px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] mt-2.5 drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
-            INTERPOL
-          </h1>
-          <p
-            className={`text-[10px] font-bold tracking-[0.36em] uppercase mt-1 pl-[0.36em] transition-colors duration-300 ${
-              isOwnerSelected
-                ? 'text-amber-400 drop-shadow-[0_0_10px_rgba(245,158,11,0.55)]'
-                : 'text-purple-200 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
-            }`}
-          >
-            {isOwnerSelected ? 'OWNER' : 'STAFF'}
-          </p>
-        </div>
+    return (
+      <span
+        className={`${sizeClass} rounded-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center shrink-0 font-display font-extrabold text-white ${textClass}`}
+      >
+        {profile.initials}
+      </span>
+    );
+  };
 
-        {/* Tactile Frameless Vertical Wheel / Drum Role Picker */}
-        <div>
-          <span className="block text-[10px] uppercase tracking-[0.18em] text-purple-300/75 font-bold text-center mb-1.5">
-            Select Active Role
-          </span>
+  const bubblesBloomed = authStage === 'selecting' || authStage === 'pin';
+  const isAuthenticatedFlash = authStage === 'authenticated';
 
-          {/* Frameless iOS-Style 3D Perspective Vertical Scroll-Snap Drum Picker */}
+  return (
+    <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden select-none touch-manipulation">
+      {/* =================================================================== */}
+      {/* MINIMAL SEAMLESS INTERPOL STAFF HEADER                              */}
+      {/* =================================================================== */}
+      <header className="relative z-20 shrink-0 bg-transparent overflow-visible px-4 pt-5 pb-2 min-h-[112px]">
+        <div className="relative flex items-center justify-center overflow-visible min-h-[90px]">
           <div
-            role="listbox"
-            aria-label="Select active staff or owner role"
-            aria-activedescendant={`role-wheel-slot-${activeSlot.id}`}
-            tabIndex={0}
-            onKeyDown={handleWheelKeyDown}
-            className="h-[108px] w-full max-w-[300px] mx-auto relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 rounded-xl"
+            className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible"
+            aria-hidden="true"
           >
-            {/* Centered Active Slot Glass Highlight Pill */}
             <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 h-[40px] rounded-xl border-y transition-all duration-200 z-10 flex items-center justify-end pr-3 ${
-                isOwnerSelected
-                  ? 'border-amber-400/50 bg-amber-500/12 shadow-[0_0_18px_rgba(245,158,11,0.2)]'
-                  : isSelectedBlocked
-                    ? 'border-rose-400/45 bg-rose-500/12 shadow-[0_0_16px_rgba(244,63,94,0.18)]'
-                    : 'border-purple-500/40 bg-purple-500/10 shadow-[0_0_16px_rgba(168,85,247,0.16)]'
+              className={`pointer-events-none absolute w-44 h-44 rounded-full transition-all duration-500 ${
+                bubblesBloomed && isOwnerActive
+                  ? 'bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(180,83,9,0.08)_42%,transparent_68%)]'
+                  : 'bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)]'
+              }`}
+            />
+            <svg
+              className={`relative w-[90px] h-[90px] overflow-visible opacity-[0.28] transition-all duration-300 ${
+                bubblesBloomed && isOwnerActive
+                  ? 'text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.52)]'
+                  : 'text-purple-400 drop-shadow-[0_0_16px_rgba(168,85,247,0.45)]'
+              }`}
+              viewBox={NIX_CAT_EMBLEM.viewBox}
+              fill="none"
+            >
+              <path
+                d={NIX_CAT_EMBLEM.silhouettePath}
+                fill="currentColor"
+                stroke={bubblesBloomed && isOwnerActive ? '#FBBF24' : NIX_CAT_EMBLEM.strokeColor}
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+              <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+              <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
+            </svg>
+          </div>
+
+          <div className="relative z-10 flex flex-col items-center justify-center text-center">
+            <h1 className="font-display font-bold text-[19px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]">
+              INTERPOL
+            </h1>
+            <span
+              className={`text-xs font-semibold tracking-[0.35em] uppercase mt-1 pl-[0.35em] transition-colors duration-300 ${
+                bubblesBloomed && isOwnerActive
+                  ? 'text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
+                  : 'text-purple-200/90 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
               }`}
             >
-              {/* Subtle vertical roll cue */}
-              <svg
-                className={`w-3 h-3 transition-opacity duration-200 ${
-                  selectedProfile
-                    ? isOwnerSelected
-                      ? 'text-amber-300/45'
-                      : 'text-purple-300/35'
-                    : 'text-purple-300/65'
+              {bubblesBloomed && isOwnerActive ? 'OWNER' : 'STAFF'}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* =================================================================== */}
+      {/* FREE-FLOATING SINGLE-ORB LOGIN STAGE (ZERO ORBITAL TRACK LINES)     */}
+      {/* =================================================================== */}
+      <div
+        ref={orbitStageRef}
+        onPointerDown={handleOrbitPointerDown}
+        onPointerMove={handleOrbitPointerMove}
+        onPointerUp={handleOrbitPointerEnd}
+        onPointerCancel={handleOrbitPointerEnd}
+        onWheel={handleOrbitWheel}
+        style={{ touchAction: 'none' }}
+        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-visible pb-12 ${
+          authStage === 'selecting'
+            ? isDraggingOrbit
+              ? 'cursor-grabbing'
+              : 'cursor-grab'
+            : ''
+        }`}
+      >
+        {/* FREE-FLOATING STAFF PROFILE BUBBLES (Bloom from (0,0) & collapse cleanly back inside) */}
+        <div
+          aria-hidden={!bubblesBloomed}
+          className={`pointer-events-none absolute inset-0 flex items-center justify-center pb-12 ${
+            bubblesBloomed ? 'z-10' : 'z-0'
+          }`}
+        >
+          {ORB_STAFF_PROFILES.map((profile, idx) => {
+            const angleDeg = idx * STEP_DEG + rotationDeg - 90;
+            const rad = (angleDeg * Math.PI) / 180;
+            const x = Math.cos(rad) * ORBIT_RADIUS_PX;
+            const y = Math.sin(rad) * ORBIT_RADIUS_PX;
+            const isActive = idx === activeIndex;
+
+            const tx = bubblesBloomed ? x : 0;
+            const ty = bubblesBloomed ? y : 0;
+            const scale = bubblesBloomed ? (isActive ? 1.12 : 0.92) : 0;
+            const opacity = bubblesBloomed ? (isActive ? 1 : 0.84) : 0;
+
+            return (
+              <div
+                key={profile.id}
+                style={{
+                  transform: `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`,
+                  opacity,
+                  transition: isDraggingOrbit
+                    ? 'opacity 180ms ease'
+                    : bubblesBloomed
+                      ? `transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) ${idx * 24}ms, opacity 320ms ease ${idx * 20}ms`
+                      : 'transform 360ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease',
+                  willChange: 'transform, opacity',
+                }}
+                className={`absolute flex items-center justify-center ${
+                  isActive ? 'z-20' : 'z-10'
                 }`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                viewBox="0 0 24 24"
               >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 9l4-4 4 4M16 15l-4 4-4-4" />
-              </svg>
-            </div>
-
-            {/* Scrollable Snap-Mandatory Drum Track */}
-            <div
-              ref={wheelRef}
-              onScroll={handleWheelScroll}
-              className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar relative z-20"
-              style={{
-                ...WHEEL_FADE_MASK_STYLE,
-                perspective: '420px',
-                scrollSnapType: 'y mandatory',
-                WebkitOverflowScrolling: 'touch',
-              }}
-            >
-              {/* Top 34px spacer so 40px Slot 0 starts dead-center inside 108px viewport */}
-              <div className="h-[34px] shrink-0" aria-hidden="true" />
-
-              {WHEEL_SLOTS.map((slot, idx) => {
-                const distance = idx - scrollProgress;
-                const clampedDist = Math.max(-2, Math.min(2, distance));
-                const rotateX = clampedDist * -24;
-                const scale = 1 - Math.abs(clampedDist) * 0.1;
-                const opacity = Math.max(0.28, 1 - Math.abs(clampedDist) * 0.42);
-                const isCentered = activeIndex === idx;
-
-                const staffRec =
-                  slot.kind === 'staff' ? attendanceRecords[slot.id] : null;
-                const staffElig = staffRec ? evaluateClockInEligibility(staffRec) : null;
-                const slotClockedIn = Boolean(staffRec?.clockedIn);
-                const slotBlocked = Boolean(
-                  staffRec && !staffRec.clockedIn && staffElig && !staffElig.canClockIn
-                );
-
-                return (
+                <div
+                  className={bubblesBloomed && !isDraggingOrbit ? 'staff-bubble-float' : ''}
+                  style={{
+                    animationDuration: `${profile.floatDurationSec}s`,
+                    animationDelay: `${profile.floatDelaySec}s`,
+                  }}
+                >
                   <button
-                    key={slot.id}
-                    id={`role-wheel-slot-${slot.id}`}
                     type="button"
-                    role="option"
-                    aria-selected={isCentered}
-                    onClick={() => scrollToIndex(idx)}
-                    className="h-[40px] w-full shrink-0 snap-center flex items-center justify-center gap-2 px-4 cursor-pointer select-none focus:outline-none"
-                    style={{
-                      transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
-                      opacity,
-                      transformOrigin: 'center center',
-                      willChange: 'transform, opacity',
+                    tabIndex={authStage === 'selecting' ? 0 : -1}
+                    aria-label={`Select ${profile.shortName}, ${profile.role}`}
+                    aria-pressed={isActive}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (Date.now() < suppressBubbleClickUntilRef.current) return;
+                      if (authStage !== 'selecting') return;
+                      if (isActive) {
+                        setPin('');
+                        setPinError('');
+                        setAuthStage('pin');
+                      } else {
+                        snapToProfileIndex(idx);
+                      }
                     }}
+                    className={`pointer-events-auto group flex flex-col items-center gap-1 focus:outline-none cursor-pointer ${
+                      bubblesBloomed ? '' : 'pointer-events-none'
+                    }`}
                   >
-                    {slot.kind === 'placeholder' ? (
-                      <span className="text-[12px] font-medium italic tracking-wide text-purple-300/75">
-                        {slot.label}
-                      </span>
-                    ) : slot.kind === 'owner' ? (
-                      <>
-                        <svg
-                          className="w-3.5 h-3.5 text-amber-300 shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.55)]"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.2"
-                          viewBox="0 0 24 24"
+                    <div
+                      className={`relative p-1 rounded-full backdrop-blur-md transition-all duration-300 ${
+                        isActive
+                          ? 'bg-amber-400/20 ring-2 ring-amber-300/90 shadow-[0_0_28px_rgba(251,191,36,0.55),0_0_16px_rgba(168,85,247,0.35)]'
+                          : 'bg-white/[0.06] ring-1 ring-purple-300/25 hover:ring-purple-300/55 shadow-[0_10px_26px_rgba(0,0,0,0.6)]'
+                      }`}
+                    >
+                      {renderProfileAvatar(profile, 'w-12 h-12', 'text-sm')}
+                      {!profile.isOwner && (
+                        <span
                           aria-hidden="true"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
-                          />
-                        </svg>
-                        <span
-                          className={`text-[13px] font-display font-extrabold tracking-wide ${
-                            isCentered ? 'text-amber-200' : 'text-amber-300/80'
-                          }`}
-                        >
-                          {slot.name}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            slotClockedIn
-                              ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
-                              : slotBlocked
-                                ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.75)]'
-                                : 'bg-cyan-300 shadow-[0_0_8px_rgba(103,232,249,0.7)]'
+                          className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#090512] ${
+                            profile.staffProfileId &&
+                            attendanceRecords[profile.staffProfileId] &&
+                            !attendanceRecords[profile.staffProfileId].clockedIn &&
+                            !evaluateClockInEligibility(attendanceRecords[profile.staffProfileId])
+                              .canClockIn
+                              ? 'bg-rose-400'
+                              : 'bg-emerald-400'
                           }`}
                         />
-                        <span
-                          className={`text-[13px] font-display font-bold tracking-wide ${
-                            isCentered
-                              ? slotBlocked
-                                ? 'text-rose-100'
-                                : 'text-white'
-                              : 'text-purple-200/85'
-                          }`}
-                        >
-                          {slot.name}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
+                      )}
+                    </div>
 
-              {/* Bottom 34px spacer so last 40px slot centers cleanly */}
-              <div className="h-[34px] shrink-0" aria-hidden="true" />
-            </div>
-          </div>
+                    <div className="px-2 py-0.5 rounded-full bg-[#090512]/80 backdrop-blur-md text-center leading-tight">
+                      <span
+                        className={`block text-[10.5px] font-display font-extrabold whitespace-nowrap transition-colors ${
+                          isActive
+                            ? 'text-amber-100'
+                            : 'text-purple-100/85 group-hover:text-white'
+                        }`}
+                      >
+                        {profile.shortName}
+                      </span>
+                      <span
+                        className={`block text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap ${
+                          isActive ? 'text-amber-300/90' : 'text-purple-300/60'
+                        }`}
+                      >
+                        {profile.role}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* ================================================================= */}
+        {/* CENTER NIX HERO ORB (z-20) — RESTING -> PROFILE -> UNLOCK MORPH   */}
+        {/* ================================================================= */}
+        <div className="relative z-20 flex items-center justify-center">
+          {/* Dynamic Outer Ambient Halos */}
+          {isAuthenticatedFlash ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/85 shadow-[0_0_46px_rgba(52,211,153,0.52)] emerald-sonar-ring"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/75 emerald-sonar-ring"
+                style={{ animationDelay: '0.35s' }}
+              />
+            </>
+          ) : authStage === 'selecting' ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[208px] h-[208px] rounded-full border border-amber-300/45 shadow-[0_0_50px_rgba(251,191,36,0.28)] amber-halo-breathe"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[228px] h-[228px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.16)_0%,rgba(168,85,247,0.1)_50%,transparent_72%)] blur-md amber-halo-breathe"
+              />
+            </>
+          ) : (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-56 h-56 rounded-full bg-purple-500/12 animate-ping"
+                style={{ animationDuration: '3.2s' }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[208px] h-[208px] rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.32)]"
+              />
+            </>
+          )}
+
+          {/* Core 192px (w-48 h-48) Interactive Hero Orb */}
+          <button
+            type="button"
+            data-center-hero-orb="true"
+            disabled={isAuthenticatedFlash}
+            onClick={handleCenterOrbPress}
+            aria-label={
+              authStage === 'idle'
+                ? 'Tap to login and select staff member'
+                : authStage === 'selecting'
+                  ? `Enter PIN for ${activeProfile.shortName}, ${activeProfile.role}`
+                  : `Unlocked ${unlockedName}`
+            }
+            className={`relative z-20 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white transition-all duration-300 active:scale-95 cursor-pointer select-none ${
+              isAuthenticatedFlash
+                ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
+                : authStage === 'selecting'
+                  ? isOwnerActive
+                    ? 'bg-gradient-to-b from-[#2f1a0a] via-[#1f120b] to-[#12091d] border-2 border-amber-300/75 shadow-[0_0_52px_rgba(245,158,11,0.38),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
+                    : 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/55 shadow-[0_0_50px_rgba(168,85,247,0.4),0_0_26px_rgba(251,191,36,0.22),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
+                  : 'bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
+            }`}
+          >
+            {/* Specular Glass Top Highlight */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_10%,rgba(255,255,255,0.28)_0%,rgba(255,255,255,0.04)_42%,transparent_68%)]"
+            />
+
+            {isAuthenticatedFlash ? (
+              <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+                <svg
+                  className="w-9 h-9 text-white drop-shadow-sm"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+                <span className="font-display font-extrabold text-[15px] tracking-wider uppercase leading-tight text-white drop-shadow-sm">
+                  UNLOCKED • {unlockedName.toUpperCase()} ✓
+                </span>
+                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90">
+                  READY FOR SERVICE
+                </span>
+              </div>
+            ) : authStage === 'selecting' ? (
+              <div
+                key={activeProfile.id}
+                className="relative z-10 flex flex-col items-center justify-center gap-1 gm-kpi-fade"
+              >
+                <div className="p-0.5 rounded-full ring-2 ring-amber-300/75 shadow-[0_0_16px_rgba(251,191,36,0.4)]">
+                  {renderProfileAvatar(activeProfile, 'w-12 h-12', 'text-sm')}
+                </div>
+                <span className="font-display font-extrabold text-[16px] leading-tight text-white mt-0.5 truncate max-w-[152px]">
+                  {activeProfile.shortName}
+                </span>
+                <span className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85 truncate max-w-[158px]">
+                  {activeProfile.role} • {activeStatusLabel}
+                </span>
+                <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400/25 via-amber-300/30 to-amber-500/25 border border-amber-300/70 text-[9px] font-extrabold uppercase tracking-[0.14em] text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+                  TAP TO ENTER PIN
+                </span>
+              </div>
+            ) : (
+              <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                <svg
+                  className="w-8 h-8 text-white/95 drop-shadow-sm"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M12 11c0-1.1.9-2 2-2s2 .9 2 2v3a4 4 0 0 1-8 0v-4a6 6 0 0 1 12 0v2" />
+                  <path d="M8 11V9a4 4 0 0 1 7.6-1.7" />
+                  <path d="M12 14v2" />
+                </svg>
+                <span className="font-display font-extrabold text-[17px] tracking-[0.14em] uppercase leading-none text-white drop-shadow-sm mt-0.5">
+                  TAP TO LOGIN
+                </span>
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-purple-100/85">
+                  TOUCH ORB TO CLOCK IN
+                </span>
+              </div>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* COORDINATED SLIDE-UP PIN SECTION (Completely collapsed/hidden until a staff profile is selected) */}
+      {/* =================================================================== */}
+      {/* STATE 3: FULL-SCREEN DARK-VIOLET & CHAMPAGNE-AMBER PIN TAKEOVER     */}
+      {/* =================================================================== */}
       <div
-        aria-hidden={!isSelected}
-        className={`grid transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isSelected
-            ? 'grid-rows-[1fr] opacity-100 translate-y-0 mt-2.5 pointer-events-auto'
-            : 'grid-rows-[0fr] opacity-0 translate-y-10 mt-0 pointer-events-none'
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Enter PIN for ${activeProfile.shortName}`}
+        aria-hidden={authStage !== 'pin'}
+        className={`fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#090512]/92 backdrop-blur-2xl px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          authStage === 'pin'
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-95 pointer-events-none'
         }`}
       >
-        <div className="overflow-hidden">
-          <div className="space-y-3 pt-0.5 pb-1">
-            {/* Contextual Shift / Owner Status Card */}
-            <div aria-live="polite">
-              {activeAttendance && activeEligibility ? (
-                <div
-                  className={`mx-auto max-w-[300px] rounded-xl px-3 py-2 border text-[10px] flex items-center justify-between gap-2 ${
-                    activeAttendance.clockedIn
-                      ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
-                      : activeEligibility.canClockIn
-                        ? 'bg-plum/90 border-cyan-400/35 text-cyan-100'
-                        : 'bg-rose-950/40 border-rose-500/40 text-rose-200'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p className="font-bold truncate">Shift: {activeAttendance.shiftWindow}</p>
-                    <p className="text-[9px] opacity-85 truncate">
-                      {activeAttendance.locationLabel}
-                    </p>
-                  </div>
+        <div className="w-full max-w-[380px] flex flex-col flex-1 justify-between">
+          {/* Top Bar: ← Back Button */}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              tabIndex={authStage === 'pin' ? 0 : -1}
+              onClick={() => {
+                setPin('');
+                setPinError('');
+                setAuthStage('selecting');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] active:scale-95 border border-purple-300/25 text-xs font-bold text-purple-100 transition-all"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Back</span>
+            </button>
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-300/80">
+              {activeProfile.isOwner ? 'GM ACCESS' : 'STAFF PIN'}
+            </span>
+          </div>
+
+          {/* Selected Profile Identity + 4 Glowing Circular PIN Dots */}
+          <div className="flex flex-col items-center text-center my-4">
+            <div className="p-1 rounded-full ring-2 ring-amber-300/75 shadow-[0_0_28px_rgba(251,191,36,0.35)]">
+              {renderProfileAvatar(activeProfile, 'w-16 h-16', 'text-lg')}
+            </div>
+
+            <h2 className="mt-3 font-display font-extrabold text-xl text-white tracking-wide">
+              {activeProfile.shortName}
+            </h2>
+            <span className="mt-1 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400/12 border border-amber-300/35 text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-200">
+              {activeProfile.role} • {activeStatusLabel}
+            </span>
+
+            {/* 4 Glowing Circular PIN Dots (Crimson Shake on Wrong PIN) */}
+            <div
+              key={pinShakeKey}
+              className={`mt-6 flex items-center justify-center gap-4 ${
+                pinError ? 'pin-shake' : ''
+              }`}
+              aria-label="4-digit PIN progress"
+            >
+              {[0, 1, 2, 3].map((dotIdx) => {
+                const filled = dotIdx < pin.length;
+                return (
                   <span
-                    className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase border ${
-                      activeAttendance.clockedIn
-                        ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                        : activeEligibility.canClockIn
-                          ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-100'
-                          : 'bg-rose-500/25 border-rose-400/50 text-rose-100'
+                    key={dotIdx}
+                    className={`w-4 h-4 rounded-full transition-all duration-150 ${
+                      pinError
+                        ? 'bg-rose-500 border border-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.85)]'
+                        : filled
+                          ? 'bg-amber-300 border border-amber-100 scale-110 shadow-[0_0_18px_rgba(251,191,36,0.85)]'
+                          : 'bg-white/[0.06] border border-purple-300/40'
                     }`}
-                  >
-                    {activeAttendance.clockedIn
-                      ? 'Clocked In'
-                      : activeEligibility.canClockIn
-                        ? 'Ready'
-                        : 'Blocked'}
-                  </span>
-                </div>
-              ) : isOwnerSelected ? (
-                <div className="mx-auto max-w-[300px] rounded-xl px-3 py-2 border bg-amber-950/35 border-amber-400/40 text-amber-200 flex items-center justify-center gap-2 shadow-[0_0_16px_rgba(245,158,11,0.14)]">
-                  <svg
-                    className="w-3.5 h-3.5 text-amber-300 shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
-                    />
-                  </svg>
-                  <span className="text-[10px] font-extrabold tracking-wide text-amber-100 truncate">
-                    Owner / GM Command • Full Club &amp; Audit Access
-                  </span>
-                </div>
-              ) : null}
-            </div>
-
-            {/* 4-Digit PIN Dots & Active Prompt */}
-            <div className="text-center">
-              <div
-                className="flex items-center justify-center gap-3.5 py-1"
-                aria-label="PIN entry progress"
-              >
-                {[0, 1, 2, 3].map((i) => (
-                  <span
-                    key={i}
-                    className={
-                      i < pin.length
-                        ? isOwnerSelected
-                          ? 'w-3.5 h-3.5 rounded-full bg-amber-300 shadow-[0_0_10px_#fcd34d] transition-all'
-                          : 'w-3.5 h-3.5 rounded-full bg-purple-400 shadow-[0_0_10px_#a855f7] transition-all'
-                        : 'w-3.5 h-3.5 rounded-full border border-purple-400/50 bg-midnight transition-all'
-                    }
                   />
-                ))}
-              </div>
-              <p
-                role="alert"
-                className={`min-h-[16px] text-[11px] font-medium mt-1 transition-colors duration-200 ${
-                  errorMsg ? 'text-rose-300' : 'text-amber-300'
-                }`}
-              >
-                {errorMsg ||
-                  (isOwnerSelected
-                    ? `Enter 4-digit Owner PIN (Demo PIN: ${OWNER_DEMO_PIN})`
-                    : 'Enter 4-digit Staff PIN (1234)')}
-              </p>
+                );
+              })}
             </div>
 
-            {/* Active Numeric Keypad */}
-            <div className="grid grid-cols-3 gap-2 max-w-[270px] mx-auto">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                <button
-                  key={digit}
-                  type="button"
-                  disabled={!isSelected}
-                  tabIndex={isSelected ? 0 : -1}
-                  onClick={() => handleDigit(digit)}
-                  className="py-2.5 rounded-2xl bg-plum/90 hover:bg-velvet active:scale-95 border border-purple-500/25 font-display font-bold text-base text-white transition-all"
-                >
-                  {digit}
-                </button>
-              ))}
-              <button
-                type="button"
-                disabled={!isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => {
-                  setPin('');
-                  setErrorMsg('');
-                }}
-                className="py-2.5 rounded-2xl bg-plum/60 hover:bg-velvet border border-purple-500/20 text-xs font-bold text-purple-300"
-              >
-                Clear
-              </button>
-              <button
-                type="button"
-                disabled={!isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => handleDigit('0')}
-                className="py-2.5 rounded-2xl bg-plum/90 hover:bg-velvet active:scale-95 border border-purple-500/25 font-display font-bold text-base text-white transition-all"
-              >
-                0
-              </button>
-              <button
-                type="button"
-                disabled={!isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => setPin((prev) => prev.slice(0, -1))}
-                className="py-2.5 rounded-2xl bg-plum/60 hover:bg-velvet border border-purple-500/20 text-xs font-bold text-purple-300"
-              >
-                Del
-              </button>
-            </div>
+            <p
+              role="alert"
+              className={`mt-3 min-h-[18px] text-xs font-semibold tracking-wide transition-colors ${
+                pinError ? 'text-rose-300' : 'text-purple-200/70'
+              }`}
+            >
+              {pinError ||
+                (activeProfile.isOwner
+                  ? `Enter 4-digit Owner PIN (${OWNER_DEMO_PIN})`
+                  : `Enter 4-digit Staff PIN (${STAFF_PIN})`)}
+            </p>
+          </div>
 
-            {/* Active Unlock / Instant Pitch Bypass CTA */}
-            <div className="pt-1 max-w-[300px] mx-auto">
+          {/* Oversized Thumb-Friendly Frosted Glass Keypad (Auto-Submits on 4th Digit) */}
+          <div className="grid grid-cols-3 gap-3 pb-2">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
               <button
+                key={digit}
                 type="button"
-                disabled={!isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => {
-                  if (!selectedProfile) return;
-                  onUnlock(selectedProfile.name, { isOwner: selectedProfile.isOwner });
-                }}
-                className={`w-full py-3 rounded-2xl font-display font-bold text-sm tracking-wide transition-all ${
-                  isOwnerSelected
-                    ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 text-midnight hover:brightness-110 active:scale-[0.99] shadow-[0_6px_24px_rgba(245,158,11,0.38)]'
-                    : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] text-white violet-glow-btn'
-                }`}
+                tabIndex={authStage === 'pin' ? 0 : -1}
+                onClick={() => handlePinDigit(digit)}
+                className="h-16 rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] active:scale-95 active:bg-amber-400/20 border border-purple-300/20 hover:border-amber-300/40 backdrop-blur-xl font-display font-bold text-2xl text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-all"
               >
-                {isOwnerSelected
-                  ? 'Owner Command — Instant Pitch Bypass'
-                  : 'Demo Server — Instant Pitch Bypass'}
+                {digit}
               </button>
-            </div>
+            ))}
+
+            <button
+              type="button"
+              tabIndex={authStage === 'pin' ? 0 : -1}
+              onClick={() => {
+                setPin('');
+                setPinError('');
+              }}
+              className="h-16 rounded-2xl bg-white/[0.035] hover:bg-white/[0.08] active:scale-95 border border-purple-300/15 backdrop-blur-xl text-xs font-extrabold uppercase tracking-wider text-purple-200/80 hover:text-white transition-all"
+            >
+              Clear
+            </button>
+
+            <button
+              type="button"
+              tabIndex={authStage === 'pin' ? 0 : -1}
+              onClick={() => handlePinDigit('0')}
+              className="h-16 rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] active:scale-95 active:bg-amber-400/20 border border-purple-300/20 hover:border-amber-300/40 backdrop-blur-xl font-display font-bold text-2xl text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-all"
+            >
+              0
+            </button>
+
+            <button
+              type="button"
+              tabIndex={authStage === 'pin' ? 0 : -1}
+              aria-label="Backspace"
+              onClick={() => {
+                setPin((prev) => prev.slice(0, -1));
+                setPinError('');
+              }}
+              className="h-16 rounded-2xl bg-white/[0.035] hover:bg-white/[0.08] active:scale-95 border border-purple-300/15 backdrop-blur-xl text-lg font-bold text-purple-200/85 hover:text-white transition-all"
+            >
+              ⌫
+            </button>
           </div>
         </div>
       </div>
