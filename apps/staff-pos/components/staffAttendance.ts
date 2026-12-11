@@ -1,4 +1,4 @@
-export type StaffProfileId = 'marco' | 'ken' | 'bea';
+export type StaffProfileId = 'marco' | 'ken' | 'elena' | 'bea';
 
 export const INTERPOL_CEBU_COORDS = {
   lat: 10.3324,
@@ -108,6 +108,35 @@ export function formatClockDuration(startIso: string | null, nowMs: number): str
   return `${remSec}s`;
 }
 
+export function formatShiftHHMM(startIso: string | null, nowMs: number): string {
+  if (!startIso) return '00:00';
+  const totalSec = Math.max(0, Math.floor((nowMs - new Date(startIso).getTime()) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+export async function syncStaffShiftSafely(payload: {
+  staffId: StaffProfileId;
+  staffName: string;
+  event: 'clock_in' | 'clock_out';
+  timestampIso: string;
+}): Promise<void> {
+  if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel('nix_interpol_staff_shifts_sync_v1');
+      channel.postMessage({ type: 'shift_event', ...payload });
+      channel.close();
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+  }
+  // Optional remote Postgres sync only when explicitly provisioned via env flag (prevents console 404s)
+  if (process.env.NEXT_PUBLIC_ENABLE_SHIFT_SUPABASE_SYNC !== 'true') {
+    return;
+  }
+}
+
 export function formatClockTime(iso: string | null): string {
   if (!iso) return '—';
   try {
@@ -171,6 +200,26 @@ export function createDefaultAttendanceRecords(
       scheduleNote: 'Active Shift',
       distanceMeters: 24,
       locationLabel: 'On-Site • 24m from Interpol Cebu',
+      clockedIn: false,
+      clockedInAt: null,
+      clockedOutAt: null,
+      gpsVerified: true,
+      gpsSource: 'demo',
+      ownerShiftOverride: false,
+      blockedAttemptCount: 0,
+      lastBlockedAttemptAt: null,
+      lastBlockedReason: null,
+    },
+    elena: {
+      id: 'elena',
+      name: 'Elena (VIP Host)',
+      shortName: 'Elena',
+      roleLabel: 'VIP Host',
+      shiftWindow: '9:00 PM – 4:00 AM',
+      inSchedule: true,
+      scheduleNote: 'Active Shift',
+      distanceMeters: 18,
+      locationLabel: 'On-Site • 18m from Interpol Cebu',
       clockedIn: false,
       clockedInAt: null,
       clockedOutAt: null,

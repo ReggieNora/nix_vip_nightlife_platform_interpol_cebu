@@ -9,7 +9,17 @@ import {
   type StaffProfileId,
 } from './staffAttendance';
 
-type AuthStage = 'idle' | 'selecting' | 'pin' | 'authenticated';
+type AuthStage =
+  | 'idle'
+  | 'selecting'
+  | 'pin'
+  | 'clock_in'
+  | 'clocked_in_flash'
+  | 'authenticated';
+
+const CLOCK_IN_HOLD_MS = 1500;
+const HOLD_RING_RADIUS = 102;
+const HOLD_RING_CIRCUMFERENCE = 2 * Math.PI * HOLD_RING_RADIUS;
 
 interface OrbStaffProfile {
   id: string;
@@ -54,6 +64,7 @@ const ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
   },
   {
     id: 'elena',
+    staffProfileId: 'elena',
     shortName: 'Elena',
     fullName: 'Elena (VIP Host)',
     role: 'VIP Host',
@@ -105,12 +116,14 @@ function wrapAngleDelta(deltaDeg: number): number {
 interface StaffPinGateProps {
   attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
   resetNonce?: number;
+  onOrbClockIn: (id: StaffProfileId, timestampIso: string) => void;
   onUnlock: (staffName: string, options?: { isOwner?: boolean }) => void;
 }
 
 export function StaffPinGate({
   attendanceRecords,
   resetNonce = 0,
+  onOrbClockIn,
   onUnlock,
 }: StaffPinGateProps) {
   const [authStage, setAuthStage] = useState<AuthStage>('idle');
@@ -121,10 +134,15 @@ export function StaffPinGate({
   const [pinError, setPinError] = useState('');
   const [pinShakeKey, setPinShakeKey] = useState(0);
   const [unlockedName, setUnlockedName] = useState<string>('');
+  const [isHoldingClockIn, setIsHoldingClockIn] = useState(false);
+  const [clockInProgress, setClockInProgress] = useState(0);
 
   const orbitStageRef = useRef<HTMLDivElement | null>(null);
   const rotationRef = useRef<number>(0);
   const animRafRef = useRef<number | null>(null);
+  const holdRafRef = useRef<number | null>(null);
+  const holdStartRef = useRef<number | null>(null);
+  const holdCompletedRef = useRef(false);
   const wheelCooldownUntilRef = useRef<number>(0);
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressBubbleClickUntilRef = useRef<number>(0);
@@ -180,13 +198,27 @@ export function StaffPinGate({
     [stopOrbitAnimation]
   );
 
+  const cancelClockInHold = useCallback(() => {
+    if (holdRafRef.current !== null) {
+      cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    holdStartRef.current = null;
+    setIsHoldingClockIn(false);
+    if (!holdCompletedRef.current) {
+      setClockInProgress(0);
+    }
+  }, []);
+
   // Reset cleanly back to closed resting Hero Orb whenever resetNonce increments
   useEffect(() => {
     stopOrbitAnimation();
+    cancelClockInHold();
     if (unlockTimerRef.current) {
       clearTimeout(unlockTimerRef.current);
       unlockTimerRef.current = null;
     }
+    holdCompletedRef.current = false;
     rotationRef.current = 0;
     setRotationDeg(0);
     setAuthStage('idle');
@@ -194,12 +226,14 @@ export function StaffPinGate({
     setPin('');
     setPinError('');
     setUnlockedName('');
-  }, [resetNonce, stopOrbitAnimation]);
+    setClockInProgress(0);
+  }, [cancelClockInHold, resetNonce, stopOrbitAnimation]);
 
   // Cleanup animation frames & timers on unmount
   useEffect(() => {
     return () => {
       stopOrbitAnimation();
+      if (holdRafRef.current !== null) cancelAnimationFrame(holdRafRef.current);
       if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
     };
   }, [stopOrbitAnimation]);
@@ -367,13 +401,26 @@ export function StaffPinGate({
 
         if (isValid) {
           setUnlockedName(activeProfile.shortName);
-          setAuthStage('authenticated');
           const targetFullName = activeProfile.fullName;
           const targetIsOwner = activeProfile.isOwner;
-          if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
-          unlockTimerRef.current = setTimeout(() => {
-            onUnlock(targetFullName, { isOwner: targetIsOwner });
-          }, 760);
+          const activeAttendance = activeProfile.staffProfileId
+            ? attendanceRecords[activeProfile.staffProfileId]
+            : null;
+          const alreadyClockedIn = targetIsOwner || Boolean(activeAttendance?.clockedIn);
+
+          if (!alreadyClockedIn && activeProfile.staffProfileId) {
+            // Bubbles collapse back inside (0,0) and orb enters tactile 1.5s Press-and-Hold Clock In
+            holdCompletedRef.current = false;
+            setClockInProgress(0);
+            setIsHoldingClockIn(false);
+            setAuthStage('clock_in');
+          } else {
+            setAuthStage('authenticated');
+            if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+            unlockTimerRef.current = setTimeout(() => {
+              onUnlock(targetFullName, { isOwner: targetIsOwner });
+            }, 760);
+          }
         } else {
           setPinShakeKey((k) => k + 1);
           setPinError(
@@ -385,8 +432,69 @@ export function StaffPinGate({
         }
       }
     },
-    [activeProfile, authStage, onUnlock, pin]
+    [activeProfile, attendanceRecords, authStage, onUnlock, pin]
   );
+
+  // Tactile 1.5-second Press-and-Hold Clock-In gesture handlers
+  const handleClockInHoldStart = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (authStage !== 'clock_in') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    holdCompletedRef.current = false;
+    setIsHoldingClockIn(true);
+    holdStartRef.current = performance.now();
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+
+    const tick = (now: number) => {
+      if (holdStartRef.current === null) return;
+      const elapsed = now - holdStartRef.current;
+      const progress = Math.min(1, elapsed / CLOCK_IN_HOLD_MS);
+      setClockInProgress(progress);
+
+      if (progress >= 1) {
+        holdCompletedRef.current = true;
+        holdRafRef.current = null;
+        holdStartRef.current = null;
+        setIsHoldingClockIn(false);
+
+        const nowIso = new Date().toISOString();
+        if (activeProfile.staffProfileId) {
+          onOrbClockIn(activeProfile.staffProfileId, nowIso);
+        }
+        setAuthStage('clocked_in_flash');
+
+        const targetFullName = activeProfile.fullName;
+        if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+        unlockTimerRef.current = setTimeout(() => {
+          onUnlock(targetFullName, { isOwner: false });
+        }, 900);
+        return;
+      }
+
+      holdRafRef.current = requestAnimationFrame(tick);
+    };
+
+    holdRafRef.current = requestAnimationFrame(tick);
+  };
+
+  const handleClockInHoldEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (authStage !== 'clock_in') return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    if (!holdCompletedRef.current) {
+      cancelClockInHold();
+    }
+  };
 
   // Keyboard support for PIN pad (0-9, Backspace, Escape) and orbital arrow keys
   useEffect(() => {
@@ -484,7 +592,11 @@ export function StaffPinGate({
   };
 
   const bubblesBloomed = authStage === 'selecting' || authStage === 'pin';
+  const isClockInReady = authStage === 'clock_in';
+  const isClockedInFlash = authStage === 'clocked_in_flash';
   const isAuthenticatedFlash = authStage === 'authenticated';
+  const isSuccessFlash = isAuthenticatedFlash || isClockedInFlash;
+  const clockInDashOffset = HOLD_RING_CIRCUMFERENCE * (1 - clockInProgress);
 
   return (
     <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden select-none touch-manipulation">
@@ -675,138 +787,263 @@ export function StaffPinGate({
         </div>
 
         {/* ================================================================= */}
-        {/* CENTER NIX HERO ORB (z-20) — RESTING -> PROFILE -> UNLOCK MORPH   */}
+        {/* CENTER NIX HERO ORB (z-20) — RESTING -> PROFILE -> CLOCK IN/MORPH */}
         {/* ================================================================= */}
-        <div className="relative z-20 flex items-center justify-center">
-          {/* Dynamic Outer Ambient Halos */}
-          {isAuthenticatedFlash ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/85 shadow-[0_0_46px_rgba(52,211,153,0.52)] emerald-sonar-ring"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/75 emerald-sonar-ring"
-                style={{ animationDelay: '0.35s' }}
-              />
-            </>
-          ) : authStage === 'selecting' ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute w-[208px] h-[208px] rounded-full border border-amber-300/45 shadow-[0_0_50px_rgba(251,191,36,0.28)] amber-halo-breathe"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute w-[228px] h-[228px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.16)_0%,rgba(168,85,247,0.1)_50%,transparent_72%)] blur-md amber-halo-breathe"
-              />
-            </>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute w-56 h-56 rounded-full bg-purple-500/12 animate-ping"
-                style={{ animationDuration: '3.2s' }}
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute w-[208px] h-[208px] rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.32)]"
-              />
-            </>
-          )}
-
-          {/* Core 192px (w-48 h-48) Interactive Hero Orb */}
-          <button
-            type="button"
-            data-center-hero-orb="true"
-            disabled={isAuthenticatedFlash}
-            onClick={handleCenterOrbPress}
-            aria-label={
-              authStage === 'idle'
-                ? 'Tap to login and select staff member'
-                : authStage === 'selecting'
-                  ? `Enter PIN for ${activeProfile.shortName}, ${activeProfile.role}`
-                  : `Unlocked ${unlockedName}`
-            }
-            className={`relative z-20 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white transition-all duration-300 active:scale-95 cursor-pointer select-none ${
-              isAuthenticatedFlash
-                ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
-                : authStage === 'selecting'
-                  ? isOwnerActive
-                    ? 'bg-gradient-to-b from-[#2f1a0a] via-[#1f120b] to-[#12091d] border-2 border-amber-300/75 shadow-[0_0_52px_rgba(245,158,11,0.38),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
-                    : 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/55 shadow-[0_0_50px_rgba(168,85,247,0.4),0_0_26px_rgba(251,191,36,0.22),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
-                  : 'bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
-            }`}
-          >
-            {/* Specular Glass Top Highlight */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_10%,rgba(255,255,255,0.28)_0%,rgba(255,255,255,0.04)_42%,transparent_68%)]"
-            />
-
-            {isAuthenticatedFlash ? (
-              <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+        <div className="relative z-20 flex flex-col items-center justify-center">
+          <div className="relative flex items-center justify-center">
+            {/* Dynamic Outer Ambient Halos */}
+            {isSuccessFlash ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/85 shadow-[0_0_46px_rgba(52,211,153,0.52)] emerald-sonar-ring"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/75 emerald-sonar-ring"
+                  style={{ animationDelay: '0.35s' }}
+                />
+              </>
+            ) : isClockInReady ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute w-[228px] h-[228px] rounded-full blur-md transition-all duration-300 ${
+                    isHoldingClockIn
+                      ? 'bg-[radial-gradient(circle,rgba(251,191,36,0.36)_0%,rgba(168,85,247,0.14)_52%,transparent_74%)] scale-105'
+                      : 'bg-[radial-gradient(circle,rgba(251,191,36,0.18)_0%,rgba(168,85,247,0.12)_52%,transparent_74%)] amber-halo-breathe'
+                  }`}
+                />
+                {/* Glowing Champagne-Amber 1.5s SVG Radial Progress Ring */}
                 <svg
-                  className="w-9 h-9 text-white drop-shadow-sm"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  viewBox="0 0 24 24"
+                  className="pointer-events-none absolute w-[220px] h-[220px] -rotate-90 z-30 overflow-visible"
+                  viewBox="0 0 220 220"
                   aria-hidden="true"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  <defs>
+                    <linearGradient id="login-clockin-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#fef3c7" />
+                      <stop offset="50%" stopColor="#fbbf24" />
+                      <stop offset="100%" stopColor="#f59e0b" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r={HOLD_RING_RADIUS}
+                    fill="none"
+                    stroke="rgba(251, 191, 36, 0.2)"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r={HOLD_RING_RADIUS}
+                    fill="none"
+                    stroke="url(#login-clockin-amber)"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={HOLD_RING_CIRCUMFERENCE}
+                    strokeDashoffset={clockInDashOffset}
+                    style={{
+                      transition: isHoldingClockIn ? 'none' : 'stroke-dashoffset 220ms ease-out',
+                      filter: 'drop-shadow(0 0 10px rgba(251, 191, 36, 0.78))',
+                    }}
+                  />
                 </svg>
-                <span className="font-display font-extrabold text-[15px] tracking-wider uppercase leading-tight text-white drop-shadow-sm">
-                  UNLOCKED • {unlockedName.toUpperCase()} ✓
-                </span>
-                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90">
-                  READY FOR SERVICE
-                </span>
-              </div>
+              </>
             ) : authStage === 'selecting' ? (
-              <div
-                key={activeProfile.id}
-                className="relative z-10 flex flex-col items-center justify-center gap-1 gm-kpi-fade"
-              >
-                <div className="p-0.5 rounded-full ring-2 ring-amber-300/75 shadow-[0_0_16px_rgba(251,191,36,0.4)]">
-                  {renderProfileAvatar(activeProfile, 'w-12 h-12', 'text-sm')}
-                </div>
-                <span className="font-display font-extrabold text-[16px] leading-tight text-white mt-0.5 truncate max-w-[152px]">
-                  {activeProfile.shortName}
-                </span>
-                <span className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85 truncate max-w-[158px]">
-                  {activeProfile.role} • {activeStatusLabel}
-                </span>
-                <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400/25 via-amber-300/30 to-amber-500/25 border border-amber-300/70 text-[9px] font-extrabold uppercase tracking-[0.14em] text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
-                  TAP TO ENTER PIN
-                </span>
-              </div>
-            ) : (
-              <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
-                <svg
-                  className="w-8 h-8 text-white/95 drop-shadow-sm"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  viewBox="0 0 24 24"
+              <>
+                <span
                   aria-hidden="true"
-                >
-                  <path d="M12 11c0-1.1.9-2 2-2s2 .9 2 2v3a4 4 0 0 1-8 0v-4a6 6 0 0 1 12 0v2" />
-                  <path d="M8 11V9a4 4 0 0 1 7.6-1.7" />
-                  <path d="M12 14v2" />
-                </svg>
-                <span className="font-display font-extrabold text-[17px] tracking-[0.14em] uppercase leading-none text-white drop-shadow-sm mt-0.5">
-                  TAP TO LOGIN
-                </span>
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-purple-100/85">
-                  TOUCH ORB TO CLOCK IN
-                </span>
-              </div>
+                  className="pointer-events-none absolute w-[208px] h-[208px] rounded-full border border-amber-300/45 shadow-[0_0_50px_rgba(251,191,36,0.28)] amber-halo-breathe"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[228px] h-[228px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.16)_0%,rgba(168,85,247,0.1)_50%,transparent_72%)] blur-md amber-halo-breathe"
+                />
+              </>
+            ) : (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-56 h-56 rounded-full bg-purple-500/12 animate-ping"
+                  style={{ animationDuration: '3.2s' }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[208px] h-[208px] rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.32)]"
+                />
+              </>
             )}
-          </button>
+
+            {/* Core 192px (w-48 h-48) Interactive Hero Orb */}
+            <button
+              type="button"
+              data-center-hero-orb="true"
+              disabled={isSuccessFlash}
+              onClick={isClockInReady ? undefined : handleCenterOrbPress}
+              onPointerDown={isClockInReady ? handleClockInHoldStart : undefined}
+              onPointerUp={isClockInReady ? handleClockInHoldEnd : undefined}
+              onPointerLeave={isClockInReady ? handleClockInHoldEnd : undefined}
+              onPointerCancel={isClockInReady ? handleClockInHoldEnd : undefined}
+              onContextMenu={(e) => e.preventDefault()}
+              style={{ touchAction: 'none', userSelect: 'none' }}
+              aria-label={
+                authStage === 'idle'
+                  ? 'Tap to login and select staff member'
+                  : authStage === 'selecting'
+                    ? `Enter PIN for ${activeProfile.shortName}, ${activeProfile.role}`
+                    : isClockInReady
+                      ? `Welcome ${activeProfile.shortName}. Press and hold for 1.5 seconds to clock in.`
+                      : isClockedInFlash
+                        ? 'Clocked in. Ready for service.'
+                        : `Unlocked ${unlockedName}`
+              }
+              className={`relative z-20 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white transition-all duration-300 cursor-pointer select-none ${
+                isSuccessFlash
+                  ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
+                  : isClockInReady
+                    ? isHoldingClockIn
+                      ? 'scale-[0.96] bg-gradient-to-br from-amber-500 via-amber-600 to-violet-700 border-2 border-amber-200/85 shadow-[0_0_56px_rgba(251,191,36,0.52),inset_0_2px_20px_rgba(255,255,255,0.3)]'
+                      : 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/60 shadow-[0_0_50px_rgba(251,191,36,0.3),inset_0_2px_18px_rgba(255,255,255,0.2)]'
+                    : authStage === 'selecting'
+                      ? isOwnerActive
+                        ? 'active:scale-95 bg-gradient-to-b from-[#2f1a0a] via-[#1f120b] to-[#12091d] border-2 border-amber-300/75 shadow-[0_0_52px_rgba(245,158,11,0.38),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
+                        : 'active:scale-95 bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/55 shadow-[0_0_50px_rgba(168,85,247,0.4),0_0_26px_rgba(251,191,36,0.22),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
+                      : 'active:scale-95 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
+              }`}
+            >
+              {/* Specular Glass Top Highlight */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_10%,rgba(255,255,255,0.28)_0%,rgba(255,255,255,0.04)_42%,transparent_68%)]"
+              />
+
+              {isClockedInFlash ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+                  <svg
+                    className="w-9 h-9 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.6"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span className="font-display font-extrabold text-[16px] tracking-wider uppercase leading-tight text-white drop-shadow-sm">
+                    CLOCKED IN ✓
+                  </span>
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90">
+                    READY FOR SERVICE
+                  </span>
+                </div>
+              ) : isAuthenticatedFlash ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+                  <svg
+                    className="w-9 h-9 text-white drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.6"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span className="font-display font-extrabold text-[15px] tracking-wider uppercase leading-tight text-white drop-shadow-sm">
+                    UNLOCKED • {unlockedName.toUpperCase()} ✓
+                  </span>
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90">
+                    READY FOR SERVICE
+                  </span>
+                </div>
+              ) : isClockInReady ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+                  <div className="p-0.5 rounded-full ring-2 ring-amber-300/80 shadow-[0_0_16px_rgba(251,191,36,0.42)]">
+                    {renderProfileAvatar(activeProfile, 'w-11 h-11', 'text-xs')}
+                  </div>
+                  <span className="font-display font-extrabold text-[16px] tracking-wide uppercase leading-tight text-white drop-shadow-sm mt-0.5">
+                    WELCOME, {activeProfile.shortName.toUpperCase()}
+                  </span>
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-amber-200/95 leading-snug max-w-[152px]">
+                    {isHoldingClockIn
+                      ? `CLOCKING IN • ${Math.round(clockInProgress * 100)}%`
+                      : 'PRESS & HOLD TO CLOCK IN'}
+                  </span>
+                </div>
+              ) : authStage === 'selecting' ? (
+                <div
+                  key={activeProfile.id}
+                  className="relative z-10 flex flex-col items-center justify-center gap-1 gm-kpi-fade"
+                >
+                  <div className="p-0.5 rounded-full ring-2 ring-amber-300/75 shadow-[0_0_16px_rgba(251,191,36,0.4)]">
+                    {renderProfileAvatar(activeProfile, 'w-12 h-12', 'text-sm')}
+                  </div>
+                  <span className="font-display font-extrabold text-[16px] leading-tight text-white mt-0.5 truncate max-w-[152px]">
+                    {activeProfile.shortName}
+                  </span>
+                  <span className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85 truncate max-w-[158px]">
+                    {activeProfile.role} • {activeStatusLabel}
+                  </span>
+                  <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400/25 via-amber-300/30 to-amber-500/25 border border-amber-300/70 text-[9px] font-extrabold uppercase tracking-[0.14em] text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+                    TAP TO ENTER PIN
+                  </span>
+                </div>
+              ) : (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <svg
+                    className="w-8 h-8 text-white/95 drop-shadow-sm"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 11c0-1.1.9-2 2-2s2 .9 2 2v3a4 4 0 0 1-8 0v-4a6 6 0 0 1 12 0v2" />
+                    <path d="M8 11V9a4 4 0 0 1 7.6-1.7" />
+                    <path d="M12 14v2" />
+                  </svg>
+                  <span className="font-display font-extrabold text-[17px] tracking-[0.14em] uppercase leading-none text-white drop-shadow-sm mt-0.5">
+                    TAP TO LOGIN
+                  </span>
+                  <span className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-purple-100/85">
+                    TOUCH ORB TO CLOCK IN
+                  </span>
+                </div>
+              )}
+            </button>
+          </div>
+
+          {/* Secondary Subtle Escape Links Below Orb During Post-PIN Clock-In Step */}
+          {isClockInReady && (
+            <div className="mt-7 flex flex-col items-center gap-2 gm-kpi-fade">
+              <button
+                type="button"
+                onClick={() => {
+                  cancelClockInHold();
+                  onUnlock(activeProfile.fullName, { isOwner: false });
+                }}
+                className="text-xs font-semibold text-purple-200/75 hover:text-white underline decoration-purple-400/40 underline-offset-4 transition-colors"
+              >
+                Continue without clocking in
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelClockInHold();
+                  setPin('');
+                  setPinError('');
+                  setAuthStage('selecting');
+                }}
+                className="text-[11px] font-semibold text-purple-300/60 hover:text-purple-100 transition-colors"
+              >
+                ← Switch Staff
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
