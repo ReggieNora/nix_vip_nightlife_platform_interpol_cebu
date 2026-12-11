@@ -1028,7 +1028,7 @@ export function StaffPinGate({
                 }}
                 className="text-xs font-semibold text-purple-200/75 hover:text-white underline decoration-purple-400/40 underline-offset-4 transition-colors"
               >
-                Continue without clocking in
+                Skip Clock-In
               </button>
               <button
                 type="button"

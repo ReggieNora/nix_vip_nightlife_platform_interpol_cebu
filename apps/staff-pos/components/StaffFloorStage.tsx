@@ -40,6 +40,8 @@ interface StaffFloorStageProps {
   demoMode: boolean;
   ownerUnlocked: boolean;
   staffName: string;
+  isClockedIn?: boolean;
+  onUniversalOrbClockOut?: (timestampIso: string) => void;
   acknowledgingPageId: string | null;
   confirmingPickup: boolean;
   onAcknowledgePage: (page: TablePageRequest) => Promise<void>;
@@ -56,6 +58,10 @@ interface StaffFloorStageProps {
 }
 
 const DRAWER_PEEK_HEIGHT = 144;
+const LONG_PRESS_THRESHOLD_MS = 350;
+const CLOCK_OUT_COUNTDOWN_MS = 3000;
+const CLOCK_OUT_RING_RADIUS = 102;
+const CLOCK_OUT_RING_CIRCUMFERENCE = 2 * Math.PI * CLOCK_OUT_RING_RADIUS;
 const QUICK_NOTES = ['With Sparklers', 'Extra Ice', 'Rush VIP', 'Chilled Glasses'];
 
 const CHAMPAGNE_BUBBLES: Array<{
@@ -306,6 +312,8 @@ export function StaffFloorStage({
   isOnline,
   demoMode,
   ownerUnlocked,
+  isClockedIn = false,
+  onUniversalOrbClockOut,
   acknowledgingPageId,
   confirmingPickup,
   onAcknowledgePage,
@@ -329,6 +337,16 @@ export function StaffFloorStage({
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
 
+  // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
+  const [clockOutPhase, setClockOutPhase] = useState<'idle' | 'holding' | 'done_flash'>('idle');
+  const [clockOutProgress, setClockOutProgress] = useState<number>(0);
+  const longPressThresholdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clockOutRafRef = useRef<number | null>(null);
+  const clockOutStartMsRef = useRef<number | null>(null);
+  const clockOutFinishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clockOutCompletedRef = useRef<boolean>(false);
+  const suppressOrbTapUntilRef = useRef<number>(0);
+
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -348,12 +366,24 @@ export function StaffFloorStage({
     [allBooths, booths]
   );
 
-  // Clean up any pending single-tap timer on unmount
+  // Clean up any pending timers / animation frames on unmount
   useEffect(() => {
     return () => {
       if (singleTapTimerRef.current) {
         clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
+      }
+      if (longPressThresholdTimerRef.current) {
+        clearTimeout(longPressThresholdTimerRef.current);
+        longPressThresholdTimerRef.current = null;
+      }
+      if (clockOutRafRef.current !== null) {
+        cancelAnimationFrame(clockOutRafRef.current);
+        clockOutRafRef.current = null;
+      }
+      if (clockOutFinishTimerRef.current) {
+        clearTimeout(clockOutFinishTimerRef.current);
+        clockOutFinishTimerRef.current = null;
       }
     };
   }, []);
@@ -906,7 +936,96 @@ export function StaffFloorStage({
     }
   };
 
+  const cancelClockOutHold = useCallback(() => {
+    if (longPressThresholdTimerRef.current) {
+      clearTimeout(longPressThresholdTimerRef.current);
+      longPressThresholdTimerRef.current = null;
+    }
+    if (clockOutRafRef.current !== null) {
+      cancelAnimationFrame(clockOutRafRef.current);
+      clockOutRafRef.current = null;
+    }
+    clockOutStartMsRef.current = null;
+    if (!clockOutCompletedRef.current) {
+      setClockOutPhase('idle');
+      setClockOutProgress(0);
+    }
+  }, []);
+
+  const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!isClockedIn || !onUniversalOrbClockOut || clockOutPhase === 'done_flash' || isOrbBusy) {
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    clockOutCompletedRef.current = false;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+
+    if (longPressThresholdTimerRef.current) {
+      clearTimeout(longPressThresholdTimerRef.current);
+    }
+
+    // Differentiate Quick Tap (< 350ms) vs. Long-Press Clock Out (>= 350ms)
+    longPressThresholdTimerRef.current = setTimeout(() => {
+      longPressThresholdTimerRef.current = null;
+      suppressOrbTapUntilRef.current = Date.now() + 6000;
+      setClockOutPhase('holding');
+      clockOutStartMsRef.current = performance.now();
+
+      const tick = (now: number) => {
+        if (clockOutStartMsRef.current === null) return;
+        const elapsed = now - clockOutStartMsRef.current;
+        const progress = Math.min(1, elapsed / CLOCK_OUT_COUNTDOWN_MS);
+        setClockOutProgress(progress);
+
+        if (progress >= 1) {
+          clockOutCompletedRef.current = true;
+          clockOutRafRef.current = null;
+          clockOutStartMsRef.current = null;
+          setClockOutPhase('done_flash');
+
+          const nowIso = new Date().toISOString();
+          if (clockOutFinishTimerRef.current) clearTimeout(clockOutFinishTimerRef.current);
+          clockOutFinishTimerRef.current = setTimeout(() => {
+            onUniversalOrbClockOut(nowIso);
+          }, 1250);
+          return;
+        }
+
+        clockOutRafRef.current = requestAnimationFrame(tick);
+      };
+
+      clockOutRafRef.current = requestAnimationFrame(tick);
+    }, LONG_PRESS_THRESHOLD_MS);
+  };
+
+  const handleOrbPointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+
+    const wasHoldingClockOut = clockOutPhase === 'holding';
+    if (!clockOutCompletedRef.current) {
+      cancelClockOutHold();
+      if (wasHoldingClockOut) {
+        // Suppress trailing click event after releasing a long-press hold early
+        suppressOrbTapUntilRef.current = Date.now() + 260;
+      }
+    }
+  };
+
   const handleOrbPress = async () => {
+    if (clockOutPhase !== 'idle' || Date.now() < suppressOrbTapUntilRef.current) {
+      return;
+    }
     if (heroAction.kind === 'guest_page') {
       onSelectBooth(heroAction.boothCode);
       await onAcknowledgePage(heroAction.page);
@@ -1003,7 +1122,15 @@ export function StaffFloorStage({
     return 'ADD DRINK';
   }, [heroAction]);
 
-  const isPouringOrb = heroAction.kind === 'pouring';
+  const isClockOutHolding = clockOutPhase === 'holding';
+  const isClockOutDone = clockOutPhase === 'done_flash';
+  const isClockOutOverride = isClockOutHolding || isClockOutDone;
+  const clockOutCountdownDigit = Math.max(
+    1,
+    Math.min(3, Math.ceil((1 - clockOutProgress) * 3))
+  );
+  const clockOutDashOffset = CLOCK_OUT_RING_CIRCUMFERENCE * (1 - clockOutProgress);
+  const isPouringOrb = heroAction.kind === 'pouring' && !isClockOutOverride;
 
   // Count any other booths with urgent pages or ready pickups so the server has peripheral awareness
   const otherUrgentCount = useMemo(() => {
@@ -1035,8 +1162,66 @@ export function StaffFloorStage({
         className="absolute inset-0 z-10 flex flex-col items-center justify-center px-5 pb-[148px] text-center bg-transparent"
       >
         <div className="relative flex items-center justify-center">
-          {/* Outer Contextual Rings / Halos */}
-          {heroAction.kind === 'guest_page' && (
+          {/* Universal Long-Press Clock-Out Perimeter Halos & 3.0s Crimson-Amber SVG Ring */}
+          {isClockOutDone ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/85 shadow-[0_0_48px_rgba(52,211,153,0.52)] emerald-sonar-ring"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/75 emerald-sonar-ring"
+                style={{ animationDelay: '0.35s' }}
+              />
+            </>
+          ) : isClockOutHolding ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[228px] h-[228px] rounded-full bg-[radial-gradient(circle,rgba(244,63,94,0.34)_0%,rgba(245,158,11,0.18)_52%,transparent_74%)] blur-md scale-105 transition-all duration-200"
+              />
+              <svg
+                className="pointer-events-none absolute w-[220px] h-[220px] -rotate-90 z-30 overflow-visible"
+                viewBox="0 0 220 220"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="floor-orb-clockout-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fbbf24" />
+                    <stop offset="55%" stopColor="#fb7185" />
+                    <stop offset="100%" stopColor="#f43f5e" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx="110"
+                  cy="110"
+                  r={CLOCK_OUT_RING_RADIUS}
+                  fill="none"
+                  stroke="rgba(244, 63, 94, 0.24)"
+                  strokeWidth="4"
+                />
+                <circle
+                  cx="110"
+                  cy="110"
+                  r={CLOCK_OUT_RING_RADIUS}
+                  fill="none"
+                  stroke="url(#floor-orb-clockout-ring)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={CLOCK_OUT_RING_CIRCUMFERENCE}
+                  strokeDashoffset={clockOutDashOffset}
+                  style={{
+                    transition: isClockOutHolding ? 'none' : 'stroke-dashoffset 220ms ease-out',
+                    filter: 'drop-shadow(0 0 10px rgba(244, 63, 94, 0.78))',
+                  }}
+                />
+              </svg>
+            </>
+          ) : null}
+
+          {/* Outer Contextual Rings / Halos (Hidden while Long-Press Clock-Out is active) */}
+          {!isClockOutOverride && heroAction.kind === 'guest_page' && (
             <>
               <span
                 aria-hidden="true"
@@ -1072,7 +1257,7 @@ export function StaffFloorStage({
             </>
           )}
 
-          {heroAction.kind === 'pickup_ready' && (
+          {!isClockOutOverride && heroAction.kind === 'pickup_ready' && (
             <>
               <span
                 aria-hidden="true"
@@ -1090,7 +1275,7 @@ export function StaffFloorStage({
             </>
           )}
 
-          {heroAction.kind === 'in_transit' && (
+          {!isClockOutOverride && heroAction.kind === 'in_transit' && (
             <>
               <span
                 aria-hidden="true"
@@ -1103,7 +1288,7 @@ export function StaffFloorStage({
             </>
           )}
 
-          {heroAction.kind === 'pouring' && (
+          {!isClockOutOverride && heroAction.kind === 'pouring' && (
             <>
               <span
                 aria-hidden="true"
@@ -1116,7 +1301,7 @@ export function StaffFloorStage({
             </>
           )}
 
-          {heroAction.kind === 'order_sent' && (
+          {!isClockOutOverride && heroAction.kind === 'order_sent' && (
             <>
               <span
                 aria-hidden="true"
@@ -1129,7 +1314,7 @@ export function StaffFloorStage({
             </>
           )}
 
-          {heroAction.kind === 'idle_add_drink' && (
+          {!isClockOutOverride && heroAction.kind === 'idle_add_drink' && (
             <>
               <span
                 aria-hidden="true"
@@ -1143,28 +1328,44 @@ export function StaffFloorStage({
             </>
           )}
 
-          {/* Hero 192px (w-48 h-48) Circular Action Orb */}
+          {/* Hero 192px (w-48 h-48) Circular Action Orb (Tap = Floor Action, Long-Press >= 350ms = Clock Out) */}
           <button
             type="button"
-            disabled={isOrbBusy}
+            disabled={isOrbBusy || isClockOutDone}
+            onPointerDown={handleOrbPointerDown}
+            onPointerUp={handleOrbPointerEnd}
+            onPointerLeave={handleOrbPointerEnd}
+            onPointerCancel={handleOrbPointerEnd}
+            onContextMenu={(e) => e.preventDefault()}
             onClick={() => void handleOrbPress()}
-            aria-label={`${orbHeadline} — ${orbSubText}`}
-            className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white active:scale-95 disabled:opacity-75 cursor-pointer ${
-              heroAction.kind === 'guest_page'
-                ? isPageBillOut
-                  ? 'bg-gradient-to-br from-amber-500 via-orange-600 to-fuchsia-700 border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.5),inset_0_2px_18px_rgba(255,255,255,0.28)]'
-                  : isPageIce
-                    ? 'bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-700 border-2 border-cyan-300/80 shadow-[0_0_54px_rgba(34,211,238,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
-                    : 'bg-gradient-to-br from-fuchsia-500 via-purple-600 to-rose-600 border-2 border-fuchsia-300/85 shadow-[0_0_58px_rgba(232,121,249,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
-                : heroAction.kind === 'pickup_ready'
-                  ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_56px_rgba(16,185,129,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
-                  : heroAction.kind === 'in_transit'
-                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-400/85 shadow-[0_0_48px_rgba(52,211,153,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
-                    : heroAction.kind === 'pouring'
-                      ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/65 shadow-[0_0_40px_rgba(251,191,36,0.36),inset_0_2px_18px_rgba(255,255,255,0.25)]'
-                      : heroAction.kind === 'order_sent'
-                        ? 'bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-2 border-violet-300/65 shadow-[0_0_44px_rgba(139,92,246,0.45),inset_0_2px_18px_rgba(255,255,255,0.25)]'
-                        : 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
+            style={{ touchAction: 'none', userSelect: 'none' }}
+            aria-label={
+              isClockOutDone
+                ? 'Clocked out. Good night.'
+                : isClockOutHolding
+                  ? `Hold to clock out ${clockOutCountdownDigit}. Release to cancel.`
+                  : `${orbHeadline} — ${orbSubText}`
+            }
+            className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white disabled:opacity-90 cursor-pointer ${
+              isClockOutDone
+                ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
+                : isClockOutHolding
+                  ? 'scale-[0.96] bg-gradient-to-br from-rose-600 via-rose-700 to-amber-700 border-2 border-rose-300/85 shadow-[0_0_56px_rgba(244,63,94,0.52),inset_0_2px_20px_rgba(255,255,255,0.28)]'
+                  : heroAction.kind === 'guest_page'
+                    ? isPageBillOut
+                      ? 'active:scale-95 bg-gradient-to-br from-amber-500 via-orange-600 to-fuchsia-700 border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.5),inset_0_2px_18px_rgba(255,255,255,0.28)]'
+                      : isPageIce
+                        ? 'active:scale-95 bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-700 border-2 border-cyan-300/80 shadow-[0_0_54px_rgba(34,211,238,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
+                        : 'active:scale-95 bg-gradient-to-br from-fuchsia-500 via-purple-600 to-rose-600 border-2 border-fuchsia-300/85 shadow-[0_0_58px_rgba(232,121,249,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
+                    : heroAction.kind === 'pickup_ready'
+                      ? 'active:scale-95 bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_56px_rgba(16,185,129,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
+                      : heroAction.kind === 'in_transit'
+                        ? 'active:scale-95 bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-400/85 shadow-[0_0_48px_rgba(52,211,153,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
+                        : heroAction.kind === 'pouring'
+                          ? 'active:scale-95 bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/65 shadow-[0_0_40px_rgba(251,191,36,0.36),inset_0_2px_18px_rgba(255,255,255,0.25)]'
+                          : heroAction.kind === 'order_sent'
+                            ? 'active:scale-95 bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-2 border-violet-300/65 shadow-[0_0_44px_rgba(139,92,246,0.45),inset_0_2px_18px_rgba(255,255,255,0.25)]'
+                            : 'active:scale-95 bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
             }`}
           >
             {/* Priority 4 Interior: Concave Meniscus Champagne-Amber SVG Wave + Clipped Bubbles */}
@@ -1270,6 +1471,38 @@ export function StaffFloorStage({
             </span>
 
             {/* Crisp White Foreground Content (z-20) */}
+            {isClockOutDone ? (
+              <div className="relative z-20 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+                <svg
+                  className="w-9 h-9 text-white drop-shadow-sm"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+                <span className="font-display font-extrabold text-[14.5px] tracking-wider uppercase leading-snug text-center text-white drop-shadow-sm max-w-[164px]">
+                  CLOCKED OUT • GOOD NIGHT ✓
+                </span>
+              </div>
+            ) : isClockOutHolding ? (
+              <div className="relative z-20 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+                <span
+                  key={clockOutCountdownDigit}
+                  className="font-display font-extrabold text-5xl leading-none text-white tabular-nums drop-shadow-sm"
+                >
+                  {clockOutCountdownDigit}
+                </span>
+                <span className="font-display font-extrabold text-[12px] tracking-wider uppercase leading-tight text-center text-white drop-shadow-sm">
+                  HOLD TO CLOCK OUT • {clockOutCountdownDigit}
+                </span>
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-rose-100/90">
+                  Release to cancel
+                </span>
+              </div>
+            ) : (
             <div className="relative z-20 flex flex-col items-center justify-center gap-1.5">
               {/* Contextual Icon */}
               <div
@@ -1431,6 +1664,7 @@ export function StaffFloorStage({
                 {orbSubText}
               </span>
             </div>
+            )}
           </button>
         </div>
 

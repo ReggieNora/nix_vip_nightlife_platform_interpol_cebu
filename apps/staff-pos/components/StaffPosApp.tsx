@@ -36,7 +36,6 @@ import { GmCommandDeck } from './GmCommandDeck';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
 import { ShiftClockModal } from './ShiftClockModal';
-import { ShiftClockOrbOverlay } from './ShiftClockOrbOverlay';
 import {
   ShiftClockOutSummaryModal,
   type ShiftClockOutSummary,
@@ -380,7 +379,6 @@ export function StaffPosApp() {
     allowTablePicker: boolean;
   }>({ open: false, tableCode: null, allowTablePicker: false });
   const [clockModalOpen, setClockModalOpen] = useState(false);
-  const [shiftOrbOpen, setShiftOrbOpen] = useState(false);
   const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
   const [clockOutSummary, setClockOutSummary] = useState<ShiftClockOutSummary | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
@@ -1044,7 +1042,6 @@ export function StaffPosApp() {
       // Immediately lock the device back to the INTERPOL / STAFF PIN screen & display Shift Summary
       setClockOutSummary(summary);
       setClockModalOpen(false);
-      setShiftOrbOpen(false);
       setWelcomeModalOpen(false);
       setHeaderMenuOpen(false);
       setOwnerUnlocked(false);
@@ -1096,7 +1093,6 @@ export function StaffPosApp() {
       });
 
       setClockOutSummary(null);
-      setShiftOrbOpen(false);
       setClockModalOpen(false);
       setWelcomeModalOpen(false);
       setHeaderMenuOpen(false);
@@ -1254,8 +1250,8 @@ export function StaffPosApp() {
 
   const adjustCart = (skuId: string, delta: number) => {
     if (activeAttendance && !activeAttendance.clockedIn) {
-      setShiftOrbOpen(true);
-      showToast('Press & hold orb to clock in before ordering', 'warn');
+      setClockModalOpen(true);
+      showToast('Clock in to unlock order entry', 'warn');
       return;
     }
     if (delta > 0 && outOfStockSkus[skuId]) {
@@ -1413,7 +1409,6 @@ export function StaffPosApp() {
               alertedReadyKeysRef.current.clear();
               setPickupAlertQueue([]);
               setClockOutSummary(null);
-              setShiftOrbOpen(false);
               setStaffName(name);
               if (options?.isOwner) {
                 setOwnerUnlocked(true);
@@ -1441,37 +1436,6 @@ export function StaffPosApp() {
             {/* Seamless Unclipped Interpol Cat Emblem Header (Zero Border / Divider Line) */}
             <header className="relative z-50 shrink-0 bg-transparent overflow-visible px-4 pt-5 pb-2 min-h-[112px]">
               <div className="relative flex items-center justify-center overflow-visible min-h-[90px]">
-                {/* Top-Left Live Shift Status Pill (Tap to Open Press-and-Hold Shift Orb) */}
-                {!isOwnerView && activeAttendance && (
-                  <button
-                    type="button"
-                    onClick={() => setShiftOrbOpen(true)}
-                    aria-label={
-                      activeAttendance.clockedIn
-                        ? `On shift ${formatShiftHHMM(activeAttendance.clockedInAt, nowMs)}. Tap to clock out.`
-                        : 'Off shift. Tap to clock in.'
-                    }
-                    className={`absolute left-0 top-0.5 z-40 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[10px] font-extrabold tracking-wide tabular-nums transition-all active:scale-95 ${
-                      activeAttendance.clockedIn
-                        ? 'bg-emerald-500/12 hover:bg-emerald-500/20 border-emerald-400/35 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.16)]'
-                        : 'bg-amber-500/12 hover:bg-amber-500/20 border-amber-400/40 text-amber-200'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        activeAttendance.clockedIn
-                          ? 'bg-emerald-400 animate-pulse'
-                          : 'bg-amber-400'
-                      }`}
-                    />
-                    <span>
-                      {activeAttendance.clockedIn
-                        ? `On Shift • ${formatShiftHHMM(activeAttendance.clockedInAt, nowMs)}`
-                        : 'Off Shift'}
-                    </span>
-                  </button>
-                )}
-
                 {/* Soft Radial Ambient Backlight + Full Unclipped Interpol Black-Cat Emblem */}
                 <div
                   className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible"
@@ -1815,40 +1779,41 @@ export function StaffPosApp() {
                         )}
                       </div>
 
-                      {/* 2. Shift & Clock In / Out (Opens Press-and-Hold Shift Orb) */}
+                      {/* 2. Shift Status (Clock Out via Universal 3s Long-Press on Floor Hero Orb) */}
                       {activeAttendance && activeAttendanceEligibility && (
                         <div className="divide-y divide-purple-500/15">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setShiftOrbOpen(true);
-                            }}
-                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                          >
+                          <div className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left">
                             <div className="min-w-0">
-                              <span className="block text-xs font-bold text-white">
+                              <span className="block text-xs font-bold text-white tabular-nums">
                                 {activeAttendance.clockedIn
                                   ? `On Shift • ${formatShiftHHMM(activeAttendance.clockedInAt, nowMs)}`
-                                  : 'Clock In to Shift'}
+                                  : 'Off Shift'}
                               </span>
                               <span className="block text-[10px] text-purple-300/75 truncate">
                                 {activeAttendance.clockedIn
-                                  ? 'Press & hold orb to clock out'
-                                  : 'Press & hold orb to clock in'}
+                                  ? 'Hold floor orb 3s to clock out'
+                                  : 'Tap below to start shift'}
                               </span>
                             </div>
-                            <span
-                              className={`shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold ${
-                                activeAttendance.clockedIn
-                                  ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                                  : 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                              }`}
-                            >
-                              {activeAttendance.clockedIn ? 'Clock Out' : 'Clock In'}
-                            </span>
-                          </button>
+                            {activeAttendance.clockedIn ? (
+                              <span className="shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold bg-emerald-500/15 border-emerald-400/45 text-emerald-200">
+                                Active
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setHeaderMenuOpen(false);
+                                  handleOrbClockIn(activeAttendance.id, new Date().toISOString());
+                                  showToast(`${activeAttendance.shortName} Clocked In ✓`, 'success');
+                                }}
+                                className="shrink-0 px-2.5 py-1 rounded-full border text-[9px] font-extrabold bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-100"
+                              >
+                                Clock In
+                              </button>
+                            )}
+                          </div>
                         </div>
                       )}
 
@@ -1988,6 +1953,12 @@ export function StaffPosApp() {
                 demoMode={demoMode}
                 ownerUnlocked={ownerUnlocked}
                 staffName={staffName}
+                isClockedIn={Boolean(activeAttendance?.clockedIn)}
+                onUniversalOrbClockOut={
+                  activeAttendance
+                    ? (timestampIso) => handleOrbClockOut(activeAttendance.id, timestampIso)
+                    : undefined
+                }
                 acknowledgingPageId={acknowledgingPageId}
                 confirmingPickup={confirmingPickup}
                 onAcknowledgePage={handleAcknowledgeTablePage}
@@ -2511,16 +2482,6 @@ export function StaffPosApp() {
               record={activeAttendance}
               onClose={() => setWelcomeModalOpen(false)}
               onClockIn={handleClockIn}
-            />
-
-            {/* TACTILE PRESS-AND-HOLD SHIFT CLOCK-IN / COUNTDOWN CLOCK-OUT ORB OVERLAY */}
-            <ShiftClockOrbOverlay
-              open={shiftOrbOpen}
-              record={activeAttendance}
-              nowMs={nowMs}
-              onClose={() => setShiftOrbOpen(false)}
-              onCompleteClockIn={handleOrbClockIn}
-              onCompleteClockOut={handleOrbClockOut}
             />
 
             {/* GEOFENCED SHIFT CLOCK IN / CLOCK OUT MODAL */}
