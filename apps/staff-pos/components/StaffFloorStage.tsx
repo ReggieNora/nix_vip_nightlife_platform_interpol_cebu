@@ -2075,7 +2075,13 @@ export function StaffFloorStage({
         {/* ================================================================= */}
         {/* EXPANDED BODY: ALL VIP TABLES OVERVIEW GRID OR MENU / LIVE TAB    */}
         {/* ================================================================= */}
-        <div className="relative flex-1 min-h-0 flex flex-col border-t border-purple-500/15 bg-midnight/45 overflow-hidden">
+        <div
+          className={`relative flex-1 min-h-0 flex flex-col border-t overflow-hidden ${
+            isFocusedOwners && !isOverviewOpen
+              ? 'border-[#E5B869]/25 bg-[#0E0A05]/85'
+              : 'border-purple-500/15 bg-midnight/45'
+          }`}
+        >
           {/* ANIMATED SPATIAL MEZZANINE VIP MINI-MAP (DOUBLE-CLICK / DOUBLE-TAP) */}
           <div
             aria-hidden={!isOverviewOpen}
@@ -2444,19 +2450,37 @@ export function StaffFloorStage({
           >
           {/* Compact Top Sub-View Toggle */}
           <div className="shrink-0 px-4 pt-2.5 pb-2 flex items-center justify-between gap-2">
-            <div className="flex-1 grid grid-cols-2 p-1 rounded-2xl bg-midnight/90 border border-purple-500/20">
+            <div
+              className={`flex-1 grid grid-cols-2 p-1 rounded-2xl border ${
+                isFocusedOwners
+                  ? 'bg-[#140F08] border-[#E5B869]/35'
+                  : 'bg-midnight/90 border-purple-500/20'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setDrawerSubView('menu')}
-                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all flex items-center justify-center gap-1.5 ${
+                className={`py-1.5 px-3 rounded-xl text-xs font-display transition-all flex items-center justify-center gap-1.5 ${
                   drawerSubView === 'menu'
-                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
-                    : 'text-purple-300/75 hover:text-white'
+                    ? isFocusedOwners
+                      ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_16px_rgba(229,184,105,0.3)]'
+                      : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white font-bold shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
+                    : isFocusedOwners
+                      ? 'font-bold text-[#C8B99E] hover:text-[#F7DC9E]'
+                      : 'font-bold text-purple-300/75 hover:text-white'
                 }`}
               >
                 <span>Menu</span>
                 {cartCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold text-white tabular-nums">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                      drawerSubView === 'menu' && isFocusedOwners
+                        ? 'bg-[#140D04]/20 text-[#140D04]'
+                        : isFocusedOwners
+                          ? 'bg-[#E5B869]/20 text-[#F7DC9E]'
+                          : 'bg-white/20 text-white'
+                    }`}
+                  >
                     {cartCount}
                   </span>
                 )}
@@ -2465,17 +2489,29 @@ export function StaffFloorStage({
               <button
                 type="button"
                 onClick={() => setDrawerSubView('tab')}
-                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all flex items-center justify-center gap-1.5 ${
+                className={`py-1.5 px-3 rounded-xl text-xs font-display transition-all flex items-center justify-center gap-1.5 ${
                   drawerSubView === 'tab'
-                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
-                    : 'text-purple-300/75 hover:text-white'
+                    ? isFocusedOwners
+                      ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_16px_rgba(229,184,105,0.3)]'
+                      : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white font-bold shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
+                    : isFocusedOwners
+                      ? 'font-bold text-[#C8B99E] hover:text-[#F7DC9E]'
+                      : 'font-bold text-purple-300/75 hover:text-white'
                 }`}
               >
                 <span>Live Tab</span>
                 {focusedState.isSettled ? (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 ) : (
-                  <span className="text-[10px] font-bold text-purple-200/85 tabular-nums">
+                  <span
+                    className={`text-[10px] font-bold tabular-nums ${
+                      drawerSubView === 'tab' && isFocusedOwners
+                        ? 'text-[#140D04]/85'
+                        : isFocusedOwners
+                          ? 'text-[#F5D28E]'
+                          : 'text-purple-200/85'
+                    }`}
+                  >
                     {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                   </span>
                 )}
@@ -2497,14 +2533,22 @@ export function StaffFloorStage({
                     onChange={(e) => setMenuSearch(e.target.value)}
                     placeholder="Search bottles, cocktails, food, IQOS…"
                     aria-label="Search Interpol Cebu menu"
-                    className="w-full rounded-xl bg-[#07040E] border border-purple-900/45 focus:border-purple-400/70 focus:outline-none px-3 py-1.5 pr-7 text-[11.5px] text-white placeholder:text-purple-300/45 transition-colors"
+                    className={`w-full rounded-xl border focus:outline-none px-3 py-1.5 pr-7 text-[11.5px] text-white transition-colors ${
+                      isFocusedOwners
+                        ? 'bg-[#120D06] border-[#E5B869]/30 focus:border-[#E5B869]/75 placeholder:text-[#C8B99E]/50'
+                        : 'bg-[#07040E] border-purple-900/45 focus:border-purple-400/70 placeholder:text-purple-300/45'
+                    }`}
                   />
                   {menuSearch && (
                     <button
                       type="button"
                       aria-label="Clear menu search"
                       onClick={() => setMenuSearch('')}
-                      className="absolute right-2 text-[11px] font-bold text-purple-300/70 hover:text-white px-1"
+                      className={`absolute right-2 text-[11px] font-bold px-1 ${
+                        isFocusedOwners
+                          ? 'text-[#E5B869]/75 hover:text-[#F7DC9E]'
+                          : 'text-purple-300/70 hover:text-white'
+                      }`}
                     >
                       ×
                     </button>
@@ -2529,8 +2573,12 @@ export function StaffFloorStage({
                       onClick={() => setSelectedCategory(cat.id)}
                       className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
                         active
-                          ? 'bg-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]'
-                          : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80 hover:text-white'
+                          ? isFocusedOwners
+                            ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_0_12px_rgba(229,184,105,0.35)]'
+                            : 'bg-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]'
+                          : isFocusedOwners
+                            ? 'bg-[#140F08] border border-[#E5B869]/25 text-[#C8B99E] hover:text-[#F7DC9E]'
+                            : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80 hover:text-white'
                       }`}
                     >
                       {cat.label}
@@ -2579,8 +2627,12 @@ export function StaffFloorStage({
                           isOutOfStock
                             ? 'border-rose-500/40 opacity-65'
                             : totalItemQty > 0
-                              ? 'border-purple-400 bg-[#120B24] shadow-[0_0_20px_rgba(168,85,247,0.34)]'
-                              : 'border-purple-900/40 hover:border-purple-500/50'
+                              ? isFocusedOwners
+                                ? 'border-[#E5B869] bg-[#1A1308] shadow-[0_0_20px_rgba(229,184,105,0.3)]'
+                                : 'border-purple-400 bg-[#120B24] shadow-[0_0_20px_rgba(168,85,247,0.34)]'
+                              : isFocusedOwners
+                                ? 'border-[#E5B869]/25 hover:border-[#E5B869]/55'
+                                : 'border-purple-900/40 hover:border-purple-500/50'
                         }`}
                       >
                         {/* Dark-Studio Product Photograph Flush-Right on #05030A Ground */}
@@ -2629,7 +2681,13 @@ export function StaffFloorStage({
                               {item.shortName}
                             </span>
                             {!isOutOfStock && totalItemQty > 0 && (
-                              <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
+                              <span
+                                className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow ${
+                                  isFocusedOwners
+                                    ? 'bg-[#E5B869] text-[#140D04]'
+                                    : 'bg-purple-400 text-midnight'
+                                }`}
+                              >
                                 {totalItemQty}
                               </span>
                             )}
@@ -2753,7 +2811,13 @@ export function StaffFloorStage({
 
               {/* Pinned Order Notes + Send to Bar Action Footer */}
               {cartCount > 0 && (
-                <div className="shrink-0 px-4 pt-2.5 pb-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+                <div
+                  className={`shrink-0 px-4 pt-2.5 pb-4 border-t space-y-2 ${
+                    isFocusedOwners
+                      ? 'border-[#E5B869]/25 bg-[#120D06]'
+                      : 'border-purple-500/20 bg-plum/95'
+                  }`}
+                >
                   {/* Compact Quick Note Chips */}
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     {QUICK_NOTES.map((chip) => {
@@ -2777,8 +2841,12 @@ export function StaffFloorStage({
                           }
                           className={`shrink-0 px-2 py-0.5 rounded-lg border text-[10px] font-semibold transition-colors ${
                             active
-                              ? 'bg-purple-500/30 border-purple-300/60 text-white'
-                              : 'bg-midnight/85 border-purple-500/20 text-purple-300/80 hover:text-white'
+                              ? isFocusedOwners
+                                ? 'bg-[#E5B869]/25 border-[#E5B869]/60 text-[#F7DC9E]'
+                                : 'bg-purple-500/30 border-purple-300/60 text-white'
+                              : isFocusedOwners
+                                ? 'bg-[#140F08] border-[#E5B869]/25 text-[#C8B99E] hover:text-[#F7DC9E]'
+                                : 'bg-midnight/85 border-purple-500/20 text-purple-300/80 hover:text-white'
                           }`}
                         >
                           {active ? '✓ ' : '+ '}
@@ -2792,7 +2860,11 @@ export function StaffFloorStage({
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleSendToBarAndCollapse()}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-display font-extrabold text-sm tracking-wide shadow-[0_8px_28px_rgba(139,92,246,0.45)] flex items-center justify-between transition-all"
+                    className={`w-full py-3.5 px-4 rounded-2xl hover:brightness-110 active:scale-[0.99] disabled:opacity-60 font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all ${
+                      isFocusedOwners
+                        ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_8px_28px_rgba(229,184,105,0.35)]'
+                        : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-[0_8px_28px_rgba(139,92,246,0.45)]'
+                    }`}
                   >
                     <span>
                       {submitting
@@ -2825,7 +2897,11 @@ export function StaffFloorStage({
                     isOrderSentStatus(t.status)
                 ) && (
                   <div className="space-y-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300/75 block">
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider block ${
+                        isFocusedOwners ? 'text-[#E5B869]' : 'text-purple-300/75'
+                      }`}
+                    >
                       Active Bar Orders
                     </span>
                     {focusedState.unsettledTickets
@@ -2910,9 +2986,19 @@ export function StaffFloorStage({
                 )}
 
                 {/* Itemized Booth Tab */}
-                <div className="rounded-2xl bg-plum/75 border border-purple-500/20 p-3 space-y-2">
+                <div
+                  className={`rounded-2xl border p-3 space-y-2 ${
+                    isFocusedOwners
+                      ? 'bg-[#140F08]/90 border-[#E5B869]/25'
+                      : 'bg-plum/75 border-purple-500/20'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300/80">
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider ${
+                        isFocusedOwners ? 'text-[#E5B869]' : 'text-purple-300/80'
+                      }`}
+                    >
                       Itemized Tab • {focusedBooth.code}
                     </span>
                     {!focusedState.isSettled && (
@@ -2920,9 +3006,11 @@ export function StaffFloorStage({
                         type="button"
                         onClick={() => onOpenCompModal(focusedBooth.code)}
                         className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
-                          ownerUnlocked
-                            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
-                            : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
+                          isFocusedOwners
+                            ? 'bg-[#1F170B] hover:bg-[#2A1F0F] border-[#E5B869]/35 text-[#F5D28E]'
+                            : ownerUnlocked
+                              ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
+                              : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
                         }`}
                       >
                         {ownerUnlocked ? 'Comp / Discount' : 'Request Comp'}
@@ -2935,20 +3023,32 @@ export function StaffFloorStage({
                       <p className="text-xs font-extrabold text-emerald-300">
                         Paid / Settled in Full
                       </p>
-                      <p className="text-[11px] text-purple-300/75">
+                      <p
+                        className={`text-[11px] ${
+                          isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-300/75'
+                        }`}
+                      >
                         Patron app updated to ₱0 due &amp; server rating triggered.
                       </p>
                     </div>
                   ) : focusedTabMetrics.unsettledItems.length === 0 &&
                     focusedTabMetrics.baseSpend === 0 ? (
                     <div className="py-3 text-center space-y-1.5">
-                      <p className="text-xs text-purple-200/75">
+                      <p
+                        className={`text-xs ${
+                          isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-200/75'
+                        }`}
+                      >
                         No drinks ordered on {focusedBooth.code} yet.
                       </p>
                       <button
                         type="button"
                         onClick={() => setDrawerSubView('menu')}
-                        className="px-3 py-1 rounded-lg bg-purple-600/30 border border-purple-400/45 text-[11px] font-bold text-purple-100 hover:bg-purple-600/45 transition-colors"
+                        className={`px-3 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                          isFocusedOwners
+                            ? 'bg-[#1F170B] border-[#E5B869]/40 text-[#F7DC9E] hover:bg-[#2A1F0F]'
+                            : 'bg-purple-600/30 border-purple-400/45 text-purple-100 hover:bg-purple-600/45'
+                        }`}
                       >
                         + Add First Bottle
                       </button>
@@ -2956,7 +3056,11 @@ export function StaffFloorStage({
                   ) : (
                     <ul className="space-y-1.5 text-xs tabular-nums">
                       {focusedTabMetrics.baseSpend > 0 && (
-                        <li className="flex items-center justify-between gap-2 text-purple-200/80">
+                        <li
+                          className={`flex items-center justify-between gap-2 ${
+                            isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-200/80'
+                          }`}
+                        >
                           <span className="truncate">Opening Booth Bottle Package</span>
                           <span className="font-bold text-white shrink-0">
                             {formatPhpCurrency(focusedTabMetrics.baseSpend)}
@@ -2966,10 +3070,16 @@ export function StaffFloorStage({
                       {focusedTabMetrics.unsettledItems.map((item) => (
                         <li
                           key={item.sku_id}
-                          className="flex items-center justify-between gap-2 text-purple-100"
+                          className={`flex items-center justify-between gap-2 ${
+                            isFocusedOwners ? 'text-[#F7DC9E]/95' : 'text-purple-100'
+                          }`}
                         >
                           <span className="truncate">
-                            <span className="font-extrabold text-purple-300 mr-1.5">
+                            <span
+                              className={`font-extrabold mr-1.5 ${
+                                isFocusedOwners ? 'text-[#E5B869]' : 'text-purple-300'
+                              }`}
+                            >
                               {item.qty}×
                             </span>
                             {item.name}
@@ -2995,14 +3105,28 @@ export function StaffFloorStage({
                 </div>
 
                 {/* Compact Balance Breakdown Card */}
-                <div className="rounded-2xl bg-midnight/85 border border-purple-500/20 p-3 space-y-1.5 text-xs tabular-nums">
-                  <div className="flex items-center justify-between text-purple-300/80">
+                <div
+                  className={`rounded-2xl border p-3 space-y-1.5 text-xs tabular-nums ${
+                    isFocusedOwners
+                      ? 'bg-[#140F08]/90 border-[#E5B869]/25'
+                      : 'bg-midnight/85 border-purple-500/20'
+                  }`}
+                >
+                  <div
+                    className={`flex items-center justify-between ${
+                      isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-300/80'
+                    }`}
+                  >
                     <span>Consumable Minimum</span>
                     <span className="font-semibold text-white">
                       {formatPhpCurrency(focusedTabMetrics.minSpendPhp)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-purple-300/80">
+                  <div
+                    className={`flex items-center justify-between ${
+                      isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-300/80'
+                    }`}
+                  >
                     <span>Items Ordered</span>
                     <span className="font-semibold text-white">
                       {formatPhpCurrency(focusedTabMetrics.grossOrderedPhp)}
@@ -3024,13 +3148,25 @@ export function StaffFloorStage({
                       </span>
                     </div>
                   )}
-                  <div className="pt-1.5 mt-1 border-t border-purple-500/20 flex items-center justify-between">
-                    <span className="font-display font-extrabold text-white">
+                  <div
+                    className={`pt-1.5 mt-1 border-t flex items-center justify-between ${
+                      isFocusedOwners ? 'border-[#E5B869]/25' : 'border-purple-500/20'
+                    }`}
+                  >
+                    <span
+                      className={`font-display font-extrabold ${
+                        isFocusedOwners ? 'text-[#F7DC9E]' : 'text-white'
+                      }`}
+                    >
                       Remaining Balance Due
                     </span>
                     <span
                       className={`font-display font-extrabold text-base ${
-                        focusedState.isSettled ? 'text-emerald-300' : 'text-white'
+                        focusedState.isSettled
+                          ? 'text-emerald-300'
+                          : isFocusedOwners
+                            ? 'text-[#F7DC9E]'
+                            : 'text-white'
                       }`}
                     >
                       {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
@@ -3040,7 +3176,13 @@ export function StaffFloorStage({
               </div>
 
               {/* Pinned Settle & Bill Out Action Bar (InstaPay QR | Cash | Card Terminal 🧾) */}
-              <div className="shrink-0 px-4 pt-2.5 pb-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+              <div
+                className={`shrink-0 px-4 pt-2.5 pb-4 border-t space-y-2 ${
+                  isFocusedOwners
+                    ? 'border-[#E5B869]/25 bg-[#120D06]'
+                    : 'border-purple-500/20 bg-plum/95'
+                }`}
+              >
                 {focusedState.isSettled ? (
                   <div className="flex items-center gap-2">
                     <div className="flex-1 py-3 px-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 font-display font-extrabold text-xs text-center">
@@ -3049,7 +3191,11 @@ export function StaffFloorStage({
                     <button
                       type="button"
                       onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'summary')}
-                      className="py-2.5 px-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-purple-400/35 text-purple-100 font-bold text-xs inline-flex items-center gap-1.5 transition-colors"
+                      className={`py-2.5 px-3 rounded-2xl border font-bold text-xs inline-flex items-center gap-1.5 transition-colors ${
+                        isFocusedOwners
+                          ? 'bg-[#1F170B] hover:bg-[#2A1F0F] border-[#E5B869]/40 text-[#F7DC9E]'
+                          : 'bg-white/5 hover:bg-white/10 border-purple-400/35 text-purple-100'
+                      }`}
                     >
                       {focusedSettledRecord?.receiptImageUrl && (
                         <img
@@ -3063,7 +3209,11 @@ export function StaffFloorStage({
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-center justify-between text-[10px] text-purple-200/80">
+                    <div
+                      className={`flex items-center justify-between text-[10px] ${
+                        isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-200/80'
+                      }`}
+                    >
                       <span className="font-bold uppercase tracking-wider">
                         Closeout • {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                       </span>
@@ -3077,7 +3227,11 @@ export function StaffFloorStage({
                             }}
                             aria-label="Collapse payment options back to Bill Out"
                             title="Collapse to Bill Out"
-                            className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 border border-purple-400/35 text-purple-200 hover:text-white flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95"
+                            className={`w-5 h-5 rounded-full border flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95 ${
+                              isFocusedOwners
+                                ? 'bg-[#E5B869]/15 hover:bg-[#E5B869]/25 border-[#E5B869]/40 text-[#F5D28E]'
+                                : 'bg-white/10 hover:bg-white/20 border-purple-400/35 text-purple-200 hover:text-white'
+                            }`}
                           >
                             ×
                           </button>
@@ -3088,7 +3242,11 @@ export function StaffFloorStage({
                             e.stopPropagation();
                             onOpenCustomerTabModal(focusedBooth.code, 'summary');
                           }}
-                          className="font-semibold text-purple-300 hover:text-white underline underline-offset-2"
+                          className={`font-semibold underline underline-offset-2 ${
+                            isFocusedOwners
+                              ? 'text-[#E5B869] hover:text-[#F7DC9E]'
+                              : 'text-purple-300 hover:text-white'
+                          }`}
                         >
                           Full Bill
                         </button>
@@ -3100,6 +3258,7 @@ export function StaffFloorStage({
                       isSplitOpen={isSplitOpen}
                       onSplitOpenChange={setIsSplitOpen}
                       selectedBoothId={focusedBooth.code}
+                      theme={isFocusedOwners ? 'gold' : 'violet'}
                       leftButton={
                         <button
                           type="button"

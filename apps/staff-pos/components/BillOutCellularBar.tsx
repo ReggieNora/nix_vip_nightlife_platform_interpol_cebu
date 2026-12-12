@@ -12,6 +12,8 @@ interface BillOutCellularBarProps {
   onSplitOpenChange: (nextOpen: boolean) => void;
   /** Active booth ID — resets split state strictly when switching booths */
   selectedBoothId?: string;
+  /** Visual palette for the collapsed BILL OUT capsule (the 3 revealed buttons stay untouched) */
+  theme?: 'violet' | 'gold';
   /** Exact existing InstaPay, Cash, and Maya button elements — preserved 100% unchanged */
   leftButton: ReactNode;
   centerButton: ReactNode;
@@ -27,6 +29,7 @@ export function BillOutCellularBar({
   isSplitOpen,
   onSplitOpenChange,
   selectedBoothId,
+  theme = 'violet',
   leftButton,
   centerButton,
   rightButton,
@@ -58,7 +61,11 @@ export function BillOutCellularBar({
         aria-hidden={isSplitOpen}
         tabIndex={isSplitOpen ? -1 : 0}
         aria-label={`Bill Out ${formattedTotal}. Tap to reveal InstaPay, Cash, and Maya payment options`}
-        className={`absolute inset-0 w-full h-full rounded-2xl bg-gradient-to-r from-[#28104E] via-[#3D1873] to-[#28104E] border border-purple-400/30 text-white font-semibold tracking-wide shadow-[0_0_24px_rgba(124,58,237,0.28)] hover:brightness-110 active:scale-[0.985] flex items-center justify-center overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] will-change-transform ${
+        className={`absolute inset-0 w-full h-full rounded-2xl border font-semibold tracking-wide hover:brightness-110 active:scale-[0.985] flex items-center justify-center overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] will-change-transform ${
+          theme === 'gold'
+            ? 'bg-gradient-to-r from-[#2E210C] via-[#4A3512] to-[#2E210C] border-[#E5B869]/50 text-[#F7DC9E] shadow-[0_0_24px_rgba(229,184,105,0.28)]'
+            : 'bg-gradient-to-r from-[#28104E] via-[#3D1873] to-[#28104E] border-purple-400/30 text-white shadow-[0_0_24px_rgba(124,58,237,0.28)]'
+        } ${
           isSplitOpen
             ? 'opacity-0 scale-x-[1.06] scale-y-[0.82] pointer-events-none z-0'
             : 'opacity-100 scale-x-100 scale-y-100 pointer-events-auto z-10'
@@ -67,12 +74,16 @@ export function BillOutCellularBar({
         {/* Subtle champagne-amber top hairline highlight */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/45 to-transparent"
+          className={`pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+            theme === 'gold' ? 'via-[#E5B869]/65' : 'via-amber-300/45'
+          }`}
         />
         <span className="relative z-10 inline-flex items-center gap-2 font-display text-sm font-semibold tracking-[0.08em] uppercase tabular-nums">
           <span>BILL OUT</span>
-          <span className="text-amber-300/85">•</span>
-          <span className="font-extrabold text-amber-100">{formattedTotal}</span>
+          <span className={theme === 'gold' ? 'text-[#E5B869]' : 'text-amber-300/85'}>•</span>
+          <span className={`font-extrabold ${theme === 'gold' ? 'text-[#F7DC9E]' : 'text-amber-100'}`}>
+            {formattedTotal}
+          </span>
         </span>
       </button>
 

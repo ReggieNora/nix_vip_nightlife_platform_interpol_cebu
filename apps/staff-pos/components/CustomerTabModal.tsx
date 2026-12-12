@@ -605,6 +605,12 @@ export function CustomerTabModal({
                   isSplitOpen={isSplitOpen}
                   onSplitOpenChange={setIsSplitOpen}
                   selectedBoothId={table.code}
+                  theme={
+                    table.code.toUpperCase().includes('OWNER') ||
+                    table.name.toUpperCase().includes('OWNER')
+                      ? 'gold'
+                      : 'violet'
+                  }
                   leftButton={
                     <button
                       type="button"
