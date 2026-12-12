@@ -443,13 +443,20 @@ export function CheckoutOverlay({
                     setManualMethod('instapay_qr');
                     setRefError('');
                   }}
-                  className={`py-2 px-2 rounded-lg text-[11px] font-display font-extrabold transition-all ${
+                  className={`py-2 px-2 rounded-lg text-[11px] font-display font-extrabold transition-all flex items-center justify-center gap-1.5 ${
                     manualMethod === 'instapay_qr'
-                      ? 'bg-gradient-to-r from-cyan-500 to-teal-400 text-midnight shadow'
+                      ? 'bg-[#14C8C8] text-black shadow'
                       : 'text-purple-200/80 hover:text-white'
                   }`}
                 >
-                  InstaPay / QRPH
+                  <span className="bg-white px-1.5 py-0.5 rounded flex items-center justify-center h-4">
+                    <img
+                      src="/logos/instapay-logo.png"
+                      alt="InstaPay"
+                      className="h-3.5 w-auto object-contain"
+                    />
+                  </span>
+                  <span>GoTyme QR</span>
                 </button>
                 <button
                   type="button"
@@ -459,7 +466,7 @@ export function CheckoutOverlay({
                   }}
                   className={`py-2 px-2 rounded-lg text-[11px] font-display font-extrabold transition-all ${
                     manualMethod === 'pay_at_door'
-                      ? 'bg-gradient-to-r from-violet-600 to-purple-500 text-white shadow'
+                      ? 'bg-[#112432] border border-[#75EEA5]/35 text-white shadow'
                       : 'text-purple-200/80 hover:text-white'
                   }`}
                 >
@@ -549,7 +556,7 @@ export function CheckoutOverlay({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-midnight/85 border border-purple-500/25 p-3.5 space-y-2">
+                <div className="rounded-2xl bg-midnight/85 border border-purple-500/25 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-display font-extrabold text-white">
                       Pay at Door on Arrival
@@ -561,9 +568,31 @@ export function CheckoutOverlay({
                   <p className="text-[11px] text-purple-200/75 leading-relaxed">
                     Lock <strong className="text-white">{table.name}</strong> now and settle your{' '}
                     <strong className="text-white tabular-nums">{formatPHP(table.minSpend)}</strong>{' '}
-                    consumable minimum at the VIP door via{' '}
-                    <strong className="text-purple-100">InstaPay QR, Cash, or Card Terminal</strong>.
+                    consumable minimum at the VIP door via:
                   </p>
+                  <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#14C8C8] text-black text-[10px] font-extrabold">
+                      <span className="bg-white px-1.5 py-0.5 rounded flex items-center justify-center h-4">
+                        <img
+                          src="/logos/instapay-logo.png"
+                          alt="InstaPay"
+                          className="h-3 w-auto object-contain"
+                        />
+                      </span>
+                      GoTyme QR
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#16A36E] text-white text-[10px] font-extrabold">
+                      Cash
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#112432] border border-[#75EEA5]/35 text-[#75EEA5] text-[10px] font-extrabold">
+                      <img
+                        src="/logos/maya-logo.png"
+                        alt="Maya"
+                        className="h-3 w-auto object-contain"
+                      />
+                      Card POS
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

@@ -57,7 +57,7 @@ const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'BA
 
 export function formatPaymentMethodLabel(method: SettlementPaymentMethod): string {
   if (method === 'instapay' || method === 'gcash') return 'InstaPay / QRPH';
-  if (method === 'card_terminal') return 'Card Terminal';
+  if (method === 'card_terminal') return 'Maya Card POS';
   return 'Cash (PHP)';
 }
 
@@ -581,29 +581,47 @@ export function CustomerTabModal({
                   <button
                     type="button"
                     onClick={openInstaPayView}
-                    className="py-3 px-2 rounded-2xl bg-gradient-to-b from-cyan-500 to-teal-500 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-cyan-500/25 transition-all"
+                    className="py-2.5 px-2 rounded-2xl bg-[#14C8C8] text-black hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#14C8C8]/25 transition"
                   >
-                    InstaPay
-                    <span className="block text-[9px] font-bold opacity-80">GoTyme QR</span>
+                    <span className="bg-white px-2 py-0.5 rounded-md flex items-center justify-center h-5 w-auto shadow-sm">
+                      <img
+                        src="/logos/instapay-logo.png"
+                        alt="InstaPay"
+                        className="h-4 w-auto object-contain"
+                      />
+                    </span>
+                    <span className="text-[9.5px] font-extrabold tracking-tight leading-none">
+                      GoTyme QR
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={openCashView}
-                    className="py-3 px-2 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-emerald-500/25 transition-all"
+                    className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
                   >
-                    Cash
-                    <span className="block text-[9px] font-bold opacity-80">Change Calc</span>
+                    <span className="font-display font-extrabold text-xs leading-none h-5 flex items-center">
+                      Cash
+                    </span>
+                    <span className="text-[9.5px] font-bold text-white/90 leading-none">
+                      Change Calc
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={openCardTerminalView}
-                    className="py-3 px-2 rounded-2xl bg-gradient-to-b from-violet-500 to-purple-600 hover:brightness-110 active:scale-[0.98] text-white font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-purple-500/30 transition-all"
+                    className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-black/40 transition"
                   >
-                    Card POS
-                    <span className="block text-[9px] font-semibold text-purple-100/90">
-                      Receipt 🧾
+                    <span className="h-5 flex items-center justify-center">
+                      <img
+                        src="/logos/maya-logo.png"
+                        alt="Maya"
+                        className="h-3.5 w-auto object-contain"
+                      />
+                    </span>
+                    <span className="text-[9px] font-bold text-[#75EEA5] leading-none whitespace-nowrap">
+                      Card POS • Receipt
                     </span>
                   </button>
                 </div>
@@ -620,14 +638,23 @@ export function CustomerTabModal({
                 <div className="rounded-3xl bg-[#090514] border border-cyan-400/40 p-3.5 flex flex-col items-center text-center space-y-2.5">
                   <div className="w-full flex items-center justify-between gap-2 text-left">
                     <div>
-                      <span className="text-[9.5px] uppercase tracking-[0.18em] font-extrabold text-cyan-300 block">
-                        Table Scan • InstaPay / QRPH
-                      </span>
-                      <p className="text-xs font-bold text-white mt-0.5">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="bg-white px-1.5 py-0.5 rounded flex items-center justify-center h-4">
+                          <img
+                            src="/logos/instapay-logo.png"
+                            alt="InstaPay"
+                            className="h-3.5 w-auto object-contain"
+                          />
+                        </span>
+                        <span className="text-[9.5px] uppercase tracking-[0.18em] font-extrabold text-[#14C8C8]">
+                          GoTyme QR
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-white mt-1">
                         {INTERPOL_INSTAPAY_RECEIVER.displayLine}
                       </p>
                     </div>
-                    <span className="shrink-0 font-display font-extrabold text-xl text-cyan-200 tabular-nums">
+                    <span className="shrink-0 font-display font-extrabold text-xl text-[#14C8C8] tabular-nums">
                       {formatPhpCurrency(balanceDue)}
                     </span>
                   </div>
@@ -823,16 +850,23 @@ export function CustomerTabModal({
           {step === 'card_terminal' && (
             <>
               <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
-                <div className="rounded-2xl bg-midnight/85 border border-purple-500/25 p-3.5 flex items-center justify-between tabular-nums">
+                <div className="rounded-2xl bg-[#112432] border border-[#75EEA5]/35 p-3.5 flex items-center justify-between tabular-nums">
                   <div>
-                    <span className="text-[9.5px] uppercase tracking-wider text-purple-300/75 block">
-                      External POS Card Charge
-                    </span>
+                    <div className="flex items-center gap-2 mb-1">
+                      <img
+                        src="/logos/maya-logo.png"
+                        alt="Maya"
+                        className="h-4 w-auto object-contain"
+                      />
+                      <span className="text-[9.5px] uppercase tracking-wider font-extrabold text-[#75EEA5]">
+                        Card POS Terminal
+                      </span>
+                    </div>
                     <span className="font-display font-extrabold text-2xl text-white">
                       {formatPhpCurrency(balanceDue)}
                     </span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-xl bg-purple-500/20 border border-purple-400/40 text-[10px] font-extrabold text-purple-200">
+                  <span className="px-2.5 py-1 rounded-xl bg-[#75EEA5]/15 border border-[#75EEA5]/40 text-[10px] font-extrabold text-[#75EEA5]">
                     Receipt Required 🧾
                   </span>
                 </div>
@@ -949,11 +983,19 @@ export function CustomerTabModal({
                   type="button"
                   disabled={!canConfirmCard}
                   onClick={handleConfirmCardTerminal}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] disabled:opacity-45 text-white font-display font-extrabold text-sm shadow-lg shadow-purple-500/30 transition-all"
+                  className="w-full py-3.5 rounded-2xl bg-[#112432] hover:bg-[#162e3f] border border-[#75EEA5]/45 active:scale-[0.98] disabled:opacity-45 text-white font-display font-extrabold text-sm shadow-lg shadow-black/45 inline-flex items-center justify-center gap-2 transition-all"
                 >
-                  {canConfirmCard
-                    ? `Close Out Card Bill • ${formatPhpCurrency(balanceDue)}`
-                    : 'Attach Receipt Photo to Close Out'}
+                  <img
+                    src="/logos/maya-logo.png"
+                    alt=""
+                    aria-hidden="true"
+                    className="h-3.5 w-auto object-contain"
+                  />
+                  <span>
+                    {canConfirmCard
+                      ? `Close Out Card Bill • ${formatPhpCurrency(balanceDue)}`
+                      : 'Attach Receipt Photo to Close Out'}
+                  </span>
                 </button>
                 <button
                   type="button"

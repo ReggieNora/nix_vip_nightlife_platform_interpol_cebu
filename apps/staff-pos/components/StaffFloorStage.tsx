@@ -2921,29 +2921,47 @@ export function StaffFloorStage({
                       <button
                         type="button"
                         onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'instapay')}
-                        className="py-3 px-2 rounded-2xl bg-gradient-to-b from-cyan-500 to-teal-500 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-cyan-500/25 transition-all"
+                        className="py-2.5 px-2 rounded-2xl bg-[#14C8C8] text-black hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#14C8C8]/25 transition"
                       >
-                        InstaPay
-                        <span className="block text-[9px] font-bold opacity-80">GoTyme QR</span>
+                        <span className="bg-white px-2 py-0.5 rounded-md flex items-center justify-center h-5 w-auto shadow-sm">
+                          <img
+                            src="/logos/instapay-logo.png"
+                            alt="InstaPay"
+                            className="h-4 w-auto object-contain"
+                          />
+                        </span>
+                        <span className="text-[9.5px] font-extrabold tracking-tight leading-none">
+                          GoTyme QR
+                        </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'cash')}
-                        className="py-3 px-2 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-emerald-500/25 transition-all"
+                        className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
                       >
-                        Cash
-                        <span className="block text-[9px] font-bold opacity-80">Change Calc</span>
+                        <span className="font-display font-extrabold text-xs leading-none h-5 flex items-center">
+                          Cash
+                        </span>
+                        <span className="text-[9.5px] font-bold text-white/90 leading-none">
+                          Change Calc
+                        </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'card_terminal')}
-                        className="py-3 px-2 rounded-2xl bg-gradient-to-b from-violet-500 to-purple-600 hover:brightness-110 active:scale-[0.98] text-white font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-purple-500/30 transition-all"
+                        className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-black/40 transition"
                       >
-                        Card POS
-                        <span className="block text-[9px] font-semibold text-purple-100/90">
-                          Receipt 🧾
+                        <span className="h-5 flex items-center justify-center">
+                          <img
+                            src="/logos/maya-logo.png"
+                            alt="Maya"
+                            className="h-3.5 w-auto object-contain"
+                          />
+                        </span>
+                        <span className="text-[9px] font-bold text-[#75EEA5] leading-none whitespace-nowrap">
+                          Card POS • Receipt
                         </span>
                       </button>
                     </div>
