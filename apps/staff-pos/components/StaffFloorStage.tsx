@@ -4,14 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildCartSkuKey,
   formatPhpCurrency,
+  getAssignedServerForBooth,
+  INTERPOL_MEZZANINE_VIP_BOOTHS,
   MENU_CATEGORIES,
   parseCartSkuKey,
   resolveCartLineItem,
+  resolveFloorServer,
   useLiveMenuCatalog,
   type CartServeMode,
   type DrinkCatalogCategory,
   type DrinkTicket,
   type DrinkTicketItem,
+  type FloorServerKey,
   type StaffTableSnapshot,
   type TablePageRequest,
 } from '@nix/database';
@@ -45,6 +49,7 @@ interface StaffFloorStageProps {
   demoMode: boolean;
   ownerUnlocked: boolean;
   staffName: string;
+  floorAssignments?: Record<string, FloorServerKey>;
   isClockedIn?: boolean;
   onUniversalOrbClockOut?: (timestampIso: string) => void;
   acknowledgingPageId: string | null;
@@ -317,6 +322,8 @@ export function StaffFloorStage({
   isOnline,
   demoMode,
   ownerUnlocked,
+  staffName,
+  floorAssignments,
   isClockedIn = false,
   onUniversalOrbClockOut,
   acknowledgingPageId,
@@ -373,6 +380,16 @@ export function StaffFloorStage({
   const overviewBooths = useMemo(
     () => (allBooths && allBooths.length > 0 ? allBooths : booths),
     [allBooths, booths]
+  );
+
+  const overviewBoothByCode = useMemo(
+    () => new Map(overviewBooths.map((b) => [normalizeBoothCode(b.code), b])),
+    [overviewBooths]
+  );
+
+  const activeServerProfile = useMemo(
+    () => (ownerUnlocked ? null : resolveFloorServer(staffName)),
+    [ownerUnlocked, staffName]
   );
 
   // Clean up any pending timers / animation frames on unmount
@@ -1959,101 +1976,315 @@ export function StaffFloorStage({
         {/* EXPANDED BODY: ALL VIP TABLES OVERVIEW GRID OR MENU / LIVE TAB    */}
         {/* ================================================================= */}
         <div className="relative flex-1 min-h-0 flex flex-col border-t border-purple-500/15 bg-midnight/45 overflow-hidden">
-          {/* ANIMATED ALL VIP TABLES OVERVIEW GRID (DOUBLE-CLICK / DOUBLE-TAP) */}
+          {/* ANIMATED SPATIAL MEZZANINE VIP MINI-MAP (DOUBLE-CLICK / DOUBLE-TAP) */}
           <div
             aria-hidden={!isOverviewOpen}
-            className={`absolute inset-0 z-20 flex flex-col bg-gradient-to-b from-[#150c29] via-plum/95 to-midnight transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute inset-0 z-20 flex flex-col bg-[#090612] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isOverviewOpen
                 ? 'opacity-100 scale-100 pointer-events-auto'
                 : 'opacity-0 scale-[0.96] pointer-events-none'
             }`}
           >
-            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 pb-5">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {overviewBooths.map((booth) => {
+            {/* Compact Spatial Map Legend Bar */}
+            <div className="shrink-0 px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[9.5px] font-semibold text-purple-200/75">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                  Active
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                  Held
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-slate-500" />
+                  Open
+                </span>
+              </div>
+              {activeServerProfile && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-400/30 text-[9px] font-bold text-purple-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
+                  {activeServerProfile.name}&apos;s Section
+                </span>
+              )}
+            </div>
+
+            {/* Interactive Spatial Mezzanine VIP Mini-Map Container */}
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3 pb-3.5 flex flex-col">
+              <div className="relative w-full flex-1 min-h-[468px] rounded-2xl bg-[#090612] border border-purple-500/20 overflow-hidden shadow-[inset_0_0_36px_rgba(88,28,135,0.16)]">
+                {/* Non-Interactive Subtle Architectural Guides (SVG Backdrop) */}
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute inset-0 w-full h-full"
+                >
+                  <defs>
+                    <radialGradient id="staffMapDjGlow" cx="42%" cy="8%" r="44%">
+                      <stop offset="0%" stopColor="#A855F7" stopOpacity="0.28" />
+                      <stop offset="55%" stopColor="#6D28D9" stopOpacity="0.08" />
+                      <stop offset="100%" stopColor="#090612" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
+
+                  <rect x="0" y="0" width="100" height="58" fill="url(#staffMapDjGlow)" />
+
+                  {/* Subtle Main Floor Architectural Tile Lines */}
+                  <g stroke="rgba(255,255,255,0.03)" strokeWidth="0.25">
+                    <line x1="22" y1="20" x2="22" y2="86" />
+                    <line x1="42" y1="20" x2="42" y2="86" />
+                    <line x1="3" y1="42" x2="59" y2="42" />
+                    <line x1="3" y1="62" x2="59" y2="62" />
+                  </g>
+
+                  {/* Mezzanine Vertical Walkway Borders (Gold Left Rail + Neon Violet Booth Edge) */}
+                  <line
+                    x1="59.5"
+                    y1="19"
+                    x2="59.5"
+                    y2="87"
+                    stroke="rgba(251,191,36,0.36)"
+                    strokeWidth="0.45"
+                  />
+                  <line
+                    x1="66.5"
+                    y1="18.5"
+                    x2="66.5"
+                    y2="82.5"
+                    stroke="rgba(192,132,252,0.42)"
+                    strokeWidth="0.55"
+                  />
+
+                  {/* Bottom Walk Way Top Border */}
+                  <line
+                    x1="24"
+                    y1="87"
+                    x2="59.5"
+                    y2="87"
+                    stroke="rgba(251,191,36,0.3)"
+                    strokeWidth="0.4"
+                  />
+                </svg>
+
+                {/* LANDMARK: DJ BOOTH (Top-Center with Neon Violet Accent Line) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[34.5%] top-[2.8%] w-[15%] h-[13.5%] rounded-b-xl rounded-t-md bg-[#130A26] border border-purple-500/45 shadow-[0_0_20px_rgba(168,85,247,0.28)] flex flex-col items-center justify-between py-1.5 overflow-hidden"
+                >
+                  <span className="w-[82%] h-[2px] rounded-full bg-fuchsia-400 shadow-[0_0_8px_#e879f9]" />
+                  <span className="font-display font-extrabold text-[10px] tracking-[0.2em] text-purple-200/90 leading-none">
+                    DJ
+                  </span>
+                  <span className="w-[70%] h-[2px] rounded-full bg-violet-400 shadow-[0_0_8px_#a78bfa]" />
+                </div>
+
+                {/* LANDMARK: FEMALE CR (Top-Right Corner) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[82.5%] top-[2.8%] w-[14.5%] h-[12%] rounded-lg bg-[#100A1F]/90 border border-white/[0.07] flex items-center justify-center px-1 text-center"
+                >
+                  <span className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400/75 leading-tight">
+                    Female CR
+                  </span>
+                </div>
+
+                {/* LANDMARK: INTERPOL DANCEFLOOR WATERMARK */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[5%] top-[46%] w-[52%] flex flex-col items-center justify-center text-center opacity-20"
+                >
+                  <span className="font-display font-extrabold text-base tracking-[0.28em] text-purple-100">
+                    INTERPOL
+                  </span>
+                  <span className="text-[8px] font-bold uppercase tracking-[0.26em] text-purple-300 mt-0.5">
+                    Mezzanine VIP
+                  </span>
+                </div>
+
+                {/* LANDMARK: MEZZANINE WALKWAY LABEL */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[59.5%] top-[21%] w-[7%] h-[61%] flex items-center justify-center"
+                >
+                  <span className="[writing-mode:vertical-rl] text-[8.5px] font-extrabold uppercase tracking-[0.3em] text-purple-200/45">
+                    MEZZANINE
+                  </span>
+                </div>
+
+                {/* LANDMARK: STAIRS (Bottom-Left) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[3%] top-[76.5%] w-[19%] h-[20.5%] rounded-xl bg-[#110B20]/90 border border-amber-400/20 flex flex-col justify-between p-1.5 overflow-hidden"
+                >
+                  <div className="space-y-1.5 pt-0.5">
+                    {[0, 1, 2, 3].map((step) => (
+                      <div key={step} className="w-full h-[1px] bg-white/12" />
+                    ))}
+                  </div>
+                  <span className="text-center text-[8px] font-extrabold uppercase tracking-[0.16em] text-slate-300/70">
+                    STAIRS
+                  </span>
+                </div>
+
+                {/* LANDMARK: WALK WAY (Bottom Corridor) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[24%] top-[88.5%] w-[36%] h-[8%] flex items-center justify-center"
+                >
+                  <span className="text-[8.5px] font-extrabold uppercase tracking-[0.24em] text-slate-300/50">
+                    WALK WAY
+                  </span>
+                </div>
+
+                {/* LANDMARK: BAR (Lower-Right) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[68.5%] top-[84.5%] w-[16%] h-[12%] rounded-lg bg-[#150E26]/95 border border-amber-400/35 flex items-center justify-center"
+                >
+                  <span className="text-[8.5px] font-extrabold uppercase tracking-[0.18em] text-amber-200/80">
+                    BAR
+                  </span>
+                </div>
+
+                {/* LANDMARK: MALE CR (Bottom-Right Corner) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute left-[86%] top-[85.5%] w-[11%] h-[11%] rounded-lg bg-[#100A1F]/90 border border-white/[0.07] flex items-center justify-center px-0.5 text-center"
+                >
+                  <span className="text-[7px] font-bold uppercase tracking-wide text-slate-400/75 leading-tight">
+                    Male CR
+                  </span>
+                </div>
+
+                {/* 7 CLICKABLE MEZZANINE VIP BOOTH ZONES (EXACT SPATIAL POSITIONS) */}
+                {INTERPOL_MEZZANINE_VIP_BOOTHS.map((spec) => {
+                  const booth = overviewBoothByCode.get(spec.code);
+                  if (!booth) return null;
+
                   const bCode = normalizeBoothCode(booth.code);
                   const isFocused = bCode === focusedCodeNorm;
                   const bState = boothStateByCode.get(bCode);
-                  const badge =
-                    bState?.badge ??
-                    getBoothStatusBadge(booth, {
-                      pendingPage: null,
-                      readyTicket: null,
-                      pickedUpTicket: null,
-                      pouringTicket: null,
-                      sentTicket: null,
-                      isSettled: false,
-                    });
                   const isSettled = bState?.isSettled ?? false;
+                  const hasPendingPage = Boolean(bState?.pendingPage);
+                  const hasReadyPickup = Boolean(bState?.readyTicket);
                   const minRemaining = bState?.minSpendRemainingPhp ?? booth.minSpendPhp;
-                  const minPct = bState?.minSpendPct ?? booth.pct;
+                  const minPct = Math.max(0, Math.min(100, bState?.minSpendPct ?? booth.pct));
                   const balanceDue = bState?.remainingBalanceDue ?? 0;
+
+                  const assignedServer = getAssignedServerForBooth(bCode, floorAssignments);
+                  const isAssignedToActiveServer =
+                    !activeServerProfile || assignedServer.key === activeServerProfile.key;
+
+                  const isOpenBooth =
+                    booth.status === 'available' &&
+                    !isSettled &&
+                    !hasPendingPage &&
+                    booth.currentSpendPhp === 0;
+                  const isHeldBooth = booth.status === 'held' && !isSettled;
+
+                  // Exact spatial percentage boxes matching Interpol's Mezzanine blueprint:
+                  // OWNER'S (x: 16%, y: 12%), VVIP 1 (x: 62%, y: 12%), VIP 1..5 (x: 84%, y: 24/37/50/63/76%)
+                  const boxStyle: React.CSSProperties =
+                    spec.code === "OWNER'S TABLE"
+                      ? { left: '3%', top: '2.8%', width: '30%', height: '14.2%' }
+                      : spec.code === 'VVIP 1'
+                        ? { left: '51%', top: '2.8%', width: '30%', height: '14.2%' }
+                        : {
+                            left: '68.5%',
+                            top: `${spec.yPercent - 5.9}%`,
+                            width: '28.5%',
+                            height: '11.9%',
+                          };
+
+                  const statusDotClass = hasPendingPage
+                    ? 'bg-fuchsia-400 animate-ping'
+                    : hasReadyPickup
+                      ? 'bg-emerald-300 animate-ping'
+                      : isHeldBooth
+                        ? 'bg-amber-400'
+                        : isOpenBooth
+                          ? 'bg-slate-400/75'
+                          : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]';
+
+                  const guestDisplay =
+                    isOpenBooth || booth.guestName.toLowerCase().startsWith('open')
+                      ? 'Open'
+                      : booth.guestName;
+
+                  const telemetryLabel = isSettled
+                    ? '₱0 due'
+                    : isOpenBooth
+                      ? `${formatPhpCurrency(booth.minSpendPhp)} min`
+                      : minRemaining > 0
+                        ? `${formatPhpCurrency(minRemaining)} left`
+                        : `${formatPhpCurrency(balanceDue)} due`;
 
                   return (
                     <button
-                      key={booth.code}
+                      key={spec.code}
                       type="button"
+                      style={boxStyle}
                       onClick={() => handleSelectOverviewBooth(booth.code)}
-                      className={`group rounded-2xl p-3 border text-left transition-all duration-200 active:scale-[0.97] flex flex-col justify-between gap-2 ${
-                        badge.tileClass
-                      } ${
+                      aria-label={`${spec.name} — ${guestDisplay}, ${telemetryLabel}`}
+                      className={`group absolute overflow-hidden rounded-xl px-2 pt-1.5 pb-2 border text-left flex flex-col justify-between transition-all duration-200 active:scale-[0.97] ${
                         isFocused
-                          ? 'ring-2 ring-purple-300/80 shadow-[0_0_24px_rgba(168,85,247,0.35)]'
-                          : 'hover:border-purple-400/55 hover:brightness-110'
+                          ? 'z-20 bg-[#1B1036] border-amber-300/85 ring-2 ring-purple-400/75 shadow-[0_0_24px_rgba(168,85,247,0.45),0_0_16px_rgba(251,191,36,0.3)]'
+                          : hasPendingPage
+                            ? 'z-10 bg-fuchsia-950/60 border-fuchsia-400/75 shadow-[0_0_18px_rgba(232,121,249,0.32)]'
+                            : isAssignedToActiveServer
+                              ? 'z-10 bg-[#140C29]/95 border-purple-400/40 hover:border-purple-300/70'
+                              : 'z-10 bg-[#0E091C]/90 border-white/[0.11] opacity-80 hover:opacity-100 hover:border-purple-400/45'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="min-w-0">
-                          <span className="font-display font-extrabold text-sm text-white block leading-none">
-                            {booth.code}
-                          </span>
-                          <span className="text-[10px] text-purple-300/75 font-medium block mt-0.5 truncate">
-                            {getZoneDisplayLabel(booth.zone)}
-                          </span>
-                        </div>
-                        <span
-                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[8.5px] font-extrabold uppercase tracking-wider ${badge.className}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
-                          {badge.label === 'TAB SETTLED'
-                            ? 'SETTLED'
-                            : badge.label === 'CHECKED IN'
-                              ? 'VIP'
-                              : badge.label}
+                      {/* Top Row: Crisp Booth Code + Status Dot */}
+                      <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                        <span className="font-display font-extrabold text-[10.5px] tracking-wide text-white leading-none truncate">
+                          {spec.shortLabel}
                         </span>
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
                       </div>
 
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-semibold text-purple-100/90 truncate">
-                          {booth.guestName}
-                        </p>
+                      {/* Middle Row: Clean 11px Medium White Guest Name */}
+                      <p
+                        className={`text-[11px] font-medium leading-tight truncate ${
+                          isOpenBooth ? 'text-purple-200/55' : 'text-white'
+                        }`}
+                      >
+                        {guestDisplay}
+                      </p>
 
-                        <div className="space-y-1 tabular-nums">
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="font-bold text-purple-200/85 truncate">
-                              {isSettled
-                                ? '₱0 Due'
-                                : minRemaining > 0
-                                  ? `${formatPhpCurrency(minRemaining)} left`
-                                  : `Bal ${formatPhpCurrency(balanceDue)}`}
-                            </span>
-                            <span className="text-[9.5px] text-purple-300/65 shrink-0">
-                              {minPct}%
-                            </span>
-                          </div>
-                          <div className="w-full h-1 rounded-full bg-midnight/90 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                isSettled || minPct >= 100
-                                  ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                                  : badge.isUrgent
-                                    ? 'bg-gradient-to-r from-fuchsia-400 to-purple-400'
-                                    : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
-                              }`}
-                              style={{ width: `${minPct}%` }}
-                            />
-                          </div>
-                        </div>
+                      {/* Bottom Row: Consumable Remaining / Min */}
+                      <p
+                        className={`text-[9.5px] font-semibold leading-none tabular-nums truncate ${
+                          isSettled
+                            ? 'text-emerald-300'
+                            : isHeldBooth
+                              ? 'text-amber-200/90'
+                              : 'text-purple-200/75'
+                        }`}
+                      >
+                        {telemetryLabel}
+                      </p>
+
+                      {/* Flush Bottom Micro-Progress Bar */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-0 bottom-0 h-[3px] bg-black/50"
+                      >
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            isSettled || minPct >= 100
+                              ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                              : isHeldBooth
+                                ? 'bg-gradient-to-r from-amber-400 to-amber-300'
+                                : hasPendingPage
+                                  ? 'bg-gradient-to-r from-fuchsia-400 to-purple-400'
+                                  : isFocused
+                                    ? 'bg-gradient-to-r from-amber-300 via-purple-400 to-fuchsia-400'
+                                    : 'bg-gradient-to-r from-violet-500 to-purple-400'
+                          }`}
+                          style={{ width: `${isOpenBooth ? 0 : Math.max(minPct, 6)}%` }}
+                        />
                       </div>
                     </button>
                   );

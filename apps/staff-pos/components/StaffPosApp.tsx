@@ -1975,6 +1975,7 @@ export function StaffPosApp() {
                 demoMode={demoMode}
                 ownerUnlocked={ownerUnlocked}
                 staffName={staffName}
+                floorAssignments={floorAssignments}
                 isClockedIn={Boolean(activeAttendance?.clockedIn)}
                 onUniversalOrbClockOut={
                   activeAttendance
