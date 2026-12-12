@@ -21,6 +21,7 @@ import {
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
 import type { CustomerTabInitialStep, SettledTabRecord } from './CustomerTabModal';
+import { BillOutCellularBar } from './BillOutCellularBar';
 import { MayaCardNetworkBadges } from './PaymentBrandMarks';
 
 export interface StaffBoothViewModel extends StaffTableSnapshot {
@@ -347,6 +348,12 @@ export function StaffFloorStage({
   const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
+  const [billOutSplit, setBillOutSplit] = useState<boolean>(false);
+
+  // Automatically reset Bill Out cellular split when switching booths or leaving Tab view
+  useEffect(() => {
+    setBillOutSplit(false);
+  }, [focusedBoothCode, drawerSnap, drawerSubView]);
 
   // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
   const [clockOutPhase, setClockOutPhase] = useState<'idle' | 'holding' | 'done_flash'>('idle');
@@ -2909,56 +2916,77 @@ export function StaffFloorStage({
                       <span className="font-bold uppercase tracking-wider">
                         Closeout • {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'summary')}
-                        className="font-semibold text-purple-300 hover:text-white underline underline-offset-2"
-                      >
-                        Full Bill
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {billOutSplit && (
+                          <button
+                            type="button"
+                            onClick={() => setBillOutSplit(false)}
+                            aria-label="Collapse payment options back to Bill Out"
+                            title="Collapse to Bill Out"
+                            className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 border border-purple-400/35 text-purple-200 hover:text-white flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95"
+                          >
+                            ×
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'summary')}
+                          className="font-semibold text-purple-300 hover:text-white underline underline-offset-2"
+                        >
+                          Full Bill
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        aria-label="Pay via InstaPay GoTyme QR"
-                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'instapay')}
-                        className="rounded-2xl bg-[#14C8C8] hover:opacity-90 active:scale-[0.98] flex items-center justify-center p-2.5 shadow-lg shadow-[#14C8C8]/25 transition"
-                      >
-                        <img
-                          src="/logos/instapay-logo.png"
-                          alt="InstaPay"
-                          className="h-11 w-auto object-contain"
-                        />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'cash')}
-                        className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
-                      >
-                        <span className="font-display font-extrabold text-sm leading-none">
-                          Cash
-                        </span>
-                        <span className="text-[10px] font-bold text-white/90 leading-none">
-                          Change Calc
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-label="Pay via Maya Card POS (Visa, Mastercard, JCB)"
-                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'card_terminal')}
-                        className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center shadow-lg shadow-black/40 transition"
-                      >
-                        <img
-                          src="/logos/maya-logo.png"
-                          alt="Maya"
-                          className="h-5 w-auto object-contain"
-                        />
-                        <MayaCardNetworkBadges />
-                      </button>
-                    </div>
+                    <BillOutCellularBar
+                      totalPhp={focusedTabMetrics.remainingBalanceDue}
+                      isSplit={billOutSplit}
+                      onSplitChange={setBillOutSplit}
+                      resetKey={focusedBooth.code}
+                      leftButton={
+                        <button
+                          type="button"
+                          aria-label="Pay via InstaPay GoTyme QR"
+                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'instapay')}
+                          className="rounded-2xl bg-[#14C8C8] hover:opacity-90 active:scale-[0.98] flex items-center justify-center p-2.5 shadow-lg shadow-[#14C8C8]/25 transition"
+                        >
+                          <img
+                            src="/logos/instapay-logo.png"
+                            alt="InstaPay"
+                            className="h-11 w-auto object-contain"
+                          />
+                        </button>
+                      }
+                      centerButton={
+                        <button
+                          type="button"
+                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'cash')}
+                          className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
+                        >
+                          <span className="font-display font-extrabold text-sm leading-none">
+                            Cash
+                          </span>
+                          <span className="text-[10px] font-bold text-white/90 leading-none">
+                            Change Calc
+                          </span>
+                        </button>
+                      }
+                      rightButton={
+                        <button
+                          type="button"
+                          aria-label="Pay via Maya Card POS (Visa, Mastercard, JCB)"
+                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'card_terminal')}
+                          className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center shadow-lg shadow-black/40 transition"
+                        >
+                          <img
+                            src="/logos/maya-logo.png"
+                            alt="Maya"
+                            className="h-5 w-auto object-contain"
+                          />
+                          <MayaCardNetworkBadges />
+                        </button>
+                      }
+                    />
                   </>
                 )}
               </div>

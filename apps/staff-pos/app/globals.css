@@ -505,6 +505,241 @@ input:focus-visible {
   animation: nixPinShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+/* ========================================================================
+   Horizontal Cellular Division (Mitosis Split) — Staff POS Bill Out Bar
+   Spring profile matched to stiffness: 260, damping: 20 (~8.4% overshoot)
+   ======================================================================== */
+@keyframes nixCellPinchCapsule {
+  0% {
+    transform: scaleX(1) scaleY(1);
+    filter: brightness(1);
+  }
+  45% {
+    transform: scaleX(1.032) scaleY(0.94);
+    filter: brightness(1.16);
+  }
+  100% {
+    transform: scaleX(1.045) scaleY(0.9);
+    filter: brightness(1.24);
+  }
+}
+
+@keyframes nixCellPinchNotchTop {
+  0% {
+    transform: translate(-50%, -100%) scaleX(0.6) scaleY(0.2);
+    opacity: 0;
+  }
+  45% {
+    transform: translate(-50%, -22%) scaleX(1.05) scaleY(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, 6%) scaleX(1.2) scaleY(1.25);
+    opacity: 1;
+  }
+}
+
+@keyframes nixCellPinchNotchBottom {
+  0% {
+    transform: translate(-50%, 100%) scaleX(0.6) scaleY(0.2);
+    opacity: 0;
+  }
+  45% {
+    transform: translate(-50%, 22%) scaleX(1.05) scaleY(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -6%) scaleX(1.2) scaleY(1.25);
+    opacity: 1;
+  }
+}
+
+@keyframes nixCellPinchLabelOut {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes nixCellSplitLeft {
+  0% {
+    transform: translate3d(24%, 0, 0) scaleX(0.92) scaleY(0.9);
+    opacity: 0.72;
+  }
+  52% {
+    transform: translate3d(-2.2%, 0, 0) scaleX(1.028) scaleY(1.02);
+    opacity: 1;
+  }
+  78% {
+    transform: translate3d(0.6%, 0, 0) scaleX(0.994) scaleY(0.996);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes nixCellSplitCenter {
+  0% {
+    transform: scaleX(0.84) scaleY(0.91);
+    opacity: 0.72;
+  }
+  52% {
+    transform: scaleX(1.042) scaleY(1.018);
+    opacity: 1;
+  }
+  78% {
+    transform: scaleX(0.992) scaleY(0.996);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes nixCellSplitRight {
+  0% {
+    transform: translate3d(-24%, 0, 0) scaleX(0.92) scaleY(0.9);
+    opacity: 0.72;
+  }
+  52% {
+    transform: translate3d(2.2%, 0, 0) scaleX(1.028) scaleY(1.02);
+    opacity: 1;
+  }
+  78% {
+    transform: translate3d(-0.6%, 0, 0) scaleX(0.994) scaleY(0.996);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes nixCellGapGlow {
+  0% {
+    opacity: 0.95;
+    transform: translateX(-50%) scaleX(1.9) scaleY(0.76);
+  }
+  35% {
+    opacity: 0.85;
+    transform: translateX(-50%) scaleX(1.1) scaleY(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.2) scaleY(0.85);
+  }
+}
+
+@keyframes nixCellRemergeLeft {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(22%, 0, 0) scaleX(0.9) scaleY(0.92);
+    opacity: 0.15;
+  }
+}
+
+@keyframes nixCellRemergeCenter {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(0.88) scaleY(0.92);
+    opacity: 0.15;
+  }
+}
+
+@keyframes nixCellRemergeRight {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-22%, 0, 0) scaleX(0.9) scaleY(0.92);
+    opacity: 0.15;
+  }
+}
+
+@keyframes nixCellMergeCapsuleIn {
+  0% {
+    transform: scaleX(1.03) scaleY(0.95);
+    opacity: 0.65;
+  }
+  60% {
+    transform: scaleX(0.992) scaleY(1.015);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 1;
+  }
+}
+
+.cell-pinch-capsule {
+  animation: nixCellPinchCapsule 185ms cubic-bezier(0.32, 0, 0.25, 1) forwards;
+  will-change: transform, filter;
+}
+
+.cell-pinch-notch-top {
+  animation: nixCellPinchNotchTop 185ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.cell-pinch-notch-bottom {
+  animation: nixCellPinchNotchBottom 185ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.cell-pinch-label-out {
+  animation: nixCellPinchLabelOut 135ms ease-out forwards;
+}
+
+.cell-split-left {
+  animation: nixCellSplitLeft 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.cell-split-center {
+  animation: nixCellSplitCenter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.cell-split-right {
+  animation: nixCellSplitRight 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.cell-gap-glow {
+  animation: nixCellGapGlow 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.cell-remerge-left {
+  animation: nixCellRemergeLeft 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.cell-remerge-center {
+  animation: nixCellRemergeCenter 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.cell-remerge-right {
+  animation: nixCellRemergeRight 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.cell-merge-capsule-in {
+  animation: nixCellMergeCapsuleIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .staff-page-sonar,
   .staff-bell-alert,
@@ -521,7 +756,19 @@ input:focus-visible {
   .champagne-fizz,
   .orb-rest-breathe,
   .staff-bubble-float,
-  .pin-shake {
+  .pin-shake,
+  .cell-pinch-capsule,
+  .cell-pinch-notch-top,
+  .cell-pinch-notch-bottom,
+  .cell-pinch-label-out,
+  .cell-split-left,
+  .cell-split-center,
+  .cell-split-right,
+  .cell-gap-glow,
+  .cell-remerge-left,
+  .cell-remerge-center,
+  .cell-remerge-right,
+  .cell-merge-capsule-in {
     animation: none;
   }
 }

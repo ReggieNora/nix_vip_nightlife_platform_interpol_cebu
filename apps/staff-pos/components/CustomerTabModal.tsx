@@ -8,6 +8,7 @@ import {
   type DrinkTicket,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
+import { BillOutCellularBar } from './BillOutCellularBar';
 import { MayaCardNetworkBadges } from './PaymentBrandMarks';
 
 export type SettlementPaymentMethod = 'instapay' | 'cash' | 'card_terminal' | 'gcash';
@@ -106,6 +107,7 @@ export function CustomerTabModal({
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptUploadError, setReceiptUploadError] = useState('');
   const [inspectingReceiptUrl, setInspectingReceiptUrl] = useState<string | null>(null);
+  const [billOutSplit, setBillOutSplit] = useState(false);
 
   const boothTickets = useMemo(() => {
     if (!table) return [];
@@ -151,6 +153,7 @@ export function CustomerTabModal({
     setReceiptStorageMode(null);
     setReceiptUploadError('');
     setUploadingReceipt(false);
+    setBillOutSplit(false);
 
     if (settledRecord) {
       setStep('receipt');
@@ -578,47 +581,72 @@ export function CustomerTabModal({
                   </button>
                 )}
 
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    aria-label="Pay via InstaPay GoTyme QR"
-                    onClick={openInstaPayView}
-                    className="rounded-2xl bg-[#14C8C8] hover:opacity-90 active:scale-[0.98] flex items-center justify-center p-2.5 shadow-lg shadow-[#14C8C8]/25 transition"
-                  >
-                    <img
-                      src="/logos/instapay-logo.png"
-                      alt="InstaPay"
-                      className="h-11 w-auto object-contain"
-                    />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={openCashView}
-                    className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
-                  >
-                    <span className="font-display font-extrabold text-sm leading-none">
-                      Cash
+                {billOutSplit && (
+                  <div className="flex items-center justify-between text-[10px] text-purple-200/80 px-0.5">
+                    <span className="font-bold uppercase tracking-wider">
+                      Select Payment Method
                     </span>
-                    <span className="text-[10px] font-bold text-white/90 leading-none">
-                      Change Calc
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setBillOutSplit(false)}
+                      aria-label="Collapse payment options back to Bill Out"
+                      title="Collapse to Bill Out"
+                      className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 border border-purple-400/35 text-purple-200 hover:text-white flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
 
-                  <button
-                    type="button"
-                    aria-label="Pay via Maya Card POS (Visa, Mastercard, JCB)"
-                    onClick={openCardTerminalView}
-                    className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center shadow-lg shadow-black/40 transition"
-                  >
-                    <img
-                      src="/logos/maya-logo.png"
-                      alt="Maya"
-                      className="h-5 w-auto object-contain"
-                    />
-                    <MayaCardNetworkBadges />
-                  </button>
-                </div>
+                <BillOutCellularBar
+                  totalPhp={balanceDue}
+                  isSplit={billOutSplit}
+                  onSplitChange={setBillOutSplit}
+                  resetKey={table.code}
+                  leftButton={
+                    <button
+                      type="button"
+                      aria-label="Pay via InstaPay GoTyme QR"
+                      onClick={openInstaPayView}
+                      className="rounded-2xl bg-[#14C8C8] hover:opacity-90 active:scale-[0.98] flex items-center justify-center p-2.5 shadow-lg shadow-[#14C8C8]/25 transition"
+                    >
+                      <img
+                        src="/logos/instapay-logo.png"
+                        alt="InstaPay"
+                        className="h-11 w-auto object-contain"
+                      />
+                    </button>
+                  }
+                  centerButton={
+                    <button
+                      type="button"
+                      onClick={openCashView}
+                      className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
+                    >
+                      <span className="font-display font-extrabold text-sm leading-none">
+                        Cash
+                      </span>
+                      <span className="text-[10px] font-bold text-white/90 leading-none">
+                        Change Calc
+                      </span>
+                    </button>
+                  }
+                  rightButton={
+                    <button
+                      type="button"
+                      aria-label="Pay via Maya Card POS (Visa, Mastercard, JCB)"
+                      onClick={openCardTerminalView}
+                      className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center shadow-lg shadow-black/40 transition"
+                    >
+                      <img
+                        src="/logos/maya-logo.png"
+                        alt="Maya"
+                        className="h-5 w-auto object-contain"
+                      />
+                      <MayaCardNetworkBadges />
+                    </button>
+                  }
+                />
               </div>
             </>
           )}
