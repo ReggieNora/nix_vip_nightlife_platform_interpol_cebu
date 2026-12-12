@@ -2567,38 +2567,19 @@ export function StaffFloorStage({
                           : formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                       </span>
                     </span>
-
-                    <span
-                      className={`absolute right-3.5 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide ${
-                        isFocusedOwners ? 'text-[#140D04]/80' : 'text-white/85'
-                      }`}
-                    >
-                      <span>Menu ↻</span>
-                      {cartCount > 0 && (
-                        <span
-                          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
-                            isFocusedOwners
-                              ? 'bg-[#140D04]/20 text-[#140D04]'
-                              : 'bg-white/20 text-white'
-                          }`}
-                        >
-                          {cartCount}
-                        </span>
-                      )}
-                    </span>
                   </div>
 
                   {/* BEAT 2 LABEL — Consumable • ₱{remainingAmount} left (High-contrast on 0% dark or 100% filled) */}
                   <div
                     aria-hidden={flipBarBeat !== 'consumable'}
-                    className={`absolute inset-0 z-10 px-3.5 flex items-center justify-center transition-opacity duration-300 ease-out ${
+                    className={`absolute inset-0 z-10 px-4 flex items-center justify-center transition-opacity duration-300 ease-out ${
                       flipBarBeat === 'consumable'
                         ? 'opacity-100'
                         : 'opacity-0 pointer-events-none'
                     }`}
                   >
                     <span
-                      className={`font-display text-[12px] font-bold tracking-wide drop-shadow-[0_1px_3px_rgba(0,0,0,0.88)] inline-flex items-center gap-1.5 tabular-nums pr-12 sm:pr-0 ${
+                      className={`font-display text-[13px] font-bold tracking-wide drop-shadow-[0_1px_3px_rgba(0,0,0,0.88)] inline-flex items-center gap-1.5 tabular-nums ${
                         isFocusedOwners && !isFlipBarMinimumMet ? 'text-[#F7DC9E]' : 'text-white'
                       }`}
                     >
@@ -2607,27 +2588,6 @@ export function StaffFloorStage({
                       <span className="font-extrabold">
                         {formatPhpCurrency(flipBarRemainingPhp)} left
                       </span>
-                    </span>
-
-                    <span
-                      className={`absolute right-3.5 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide drop-shadow-[0_1px_3px_rgba(0,0,0,0.88)] ${
-                        isFocusedOwners && !isFlipBarMinimumMet
-                          ? 'text-[#F7DC9E]/95'
-                          : 'text-white/95'
-                      }`}
-                    >
-                      <span>Menu ↻</span>
-                      {cartCount > 0 && (
-                        <span
-                          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
-                            isFocusedOwners
-                              ? 'bg-[#E5B869] text-[#140D04]'
-                              : 'bg-purple-500 text-white'
-                          }`}
-                        >
-                          {cartCount}
-                        </span>
-                      )}
                     </span>
                   </div>
                 </div>
@@ -2639,42 +2599,15 @@ export function StaffFloorStage({
                     WebkitBackfaceVisibility: 'hidden',
                     transform: 'rotateX(180deg)',
                   }}
-                  className={`absolute inset-0 rounded-full px-3.5 flex items-center justify-center ${
+                  className={`absolute inset-0 rounded-full px-4 flex items-center justify-center ${
                     isFocusedOwners
                       ? 'bg-[#1A1309] border border-[#E5B869]/50 text-[#F7DC9E] shadow-[0_0_18px_rgba(229,184,105,0.18)]'
                       : 'bg-[#170E2B] border border-purple-500/45 text-white shadow-[0_0_18px_rgba(139,92,246,0.22)]'
                   }`}
                 >
-                  <span
-                    className={`absolute left-3.5 inline-flex items-center gap-0.5 text-[9.5px] font-semibold tabular-nums ${
-                      isFocusedOwners ? 'text-[#E5B869]/90' : 'text-purple-200/85'
-                    }`}
-                  >
-                    <span>‹ Live Tab</span>
-                    {!focusedState.isSettled && (
-                      <span className="font-bold">
-                        {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
-                      </span>
-                    )}
+                  <span className="font-display text-[13px] font-bold tracking-wide">
+                    Menu
                   </span>
-
-                  <span className="font-display text-[12.5px] font-bold tracking-wide inline-flex items-center gap-1.5 pl-14 sm:pl-0">
-                    <span>Menu</span>
-                    <span className="opacity-65">•</span>
-                    <span>Add Items</span>
-                  </span>
-
-                  {cartCount > 0 && (
-                    <span
-                      className={`absolute right-3.5 min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold flex items-center justify-center tabular-nums ${
-                        isFocusedOwners
-                          ? 'bg-[#E5B869] text-[#140D04]'
-                          : 'bg-purple-500 text-white'
-                      }`}
-                    >
-                      {cartCount}
-                    </span>
-                  )}
                 </div>
               </div>
             </button>
