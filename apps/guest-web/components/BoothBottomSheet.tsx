@@ -69,17 +69,13 @@ export function BoothBottomSheet({
                   >
                     {table.name}
                   </h2>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                      isOwners
-                        ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/40 uppercase tracking-wider'
-                        : 'bg-purple-500/25 text-purple-200 border-purple-400/30'
-                    }`}
-                  >
-                    {isOwners ? 'FLAGSHIP' : table.vibe}
-                  </span>
+                  {!isOwners && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-purple-500/25 text-purple-200 border-purple-400/30">
+                      {table.vibe}
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex items-center gap-2 mt-1.5">
                   <span
                     className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
                       isOwners
@@ -89,13 +85,9 @@ export function BoothBottomSheet({
                   >
                     {table.capacity} PAX LIMIT
                   </span>
-                  <span
-                    className={`text-xs ${
-                      isOwners ? 'text-[#E5B869]/80' : 'text-purple-300/75'
-                    }`}
-                  >
-                    {isOwners ? 'Command Deck Priority Service' : 'Elevated Velvet Service'}
-                  </span>
+                  {!isOwners && (
+                    <span className="text-xs text-purple-300/75">Elevated Velvet Service</span>
+                  )}
                 </div>
               </div>
 
