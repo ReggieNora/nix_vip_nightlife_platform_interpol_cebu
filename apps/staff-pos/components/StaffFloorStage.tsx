@@ -348,10 +348,14 @@ export function StaffFloorStage({
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
   const [isSplitOpen, setIsSplitOpen] = useState<boolean>(false);
+  const [flipBarBeat, setFlipBarBeat] = useState<'tab' | 'consumable'>('tab');
+  const [flipBarPaused, setFlipBarPaused] = useState<boolean>(false);
+  const [consumableBarWidthPct, setConsumableBarWidthPct] = useState<number>(0);
 
   // Reset the 3D Flip Bar cleanly back to Live Tab (rotateX(0deg)) when switching booths
   useEffect(() => {
     setDrawerSubView('tab');
+    setFlipBarBeat('tab');
   }, [focusedBoothCode]);
 
   // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
@@ -1172,6 +1176,52 @@ export function StaffFloorStage({
   const ownersArcPct = Math.max(0, Math.min(100, focusedTabMetrics.minSpendPct));
   const ownersArcDashOffset = CLOCK_OUT_RING_CIRCUMFERENCE * (1 - ownersArcPct / 100);
 
+  const flipBarConsumablePct = useMemo(() => {
+    if (focusedState.isSettled) return 100;
+    if (focusedTabMetrics.minSpendPhp <= 0) return 0;
+    return Math.min(
+      100,
+      Math.max(0, (focusedTabMetrics.grossOrderedPhp / focusedTabMetrics.minSpendPhp) * 100)
+    );
+  }, [
+    focusedState.isSettled,
+    focusedTabMetrics.grossOrderedPhp,
+    focusedTabMetrics.minSpendPhp,
+  ]);
+  const isFlipBarMinimumMet = focusedState.isSettled || flipBarConsumablePct >= 100;
+
+  // Alternate Live Tab <-> Consumable Progress Meter every 3.5s on the front face
+  useEffect(() => {
+    if (drawerSnap !== 'expanded' || drawerSubView !== 'tab') {
+      setFlipBarBeat('tab');
+      return;
+    }
+    if (flipBarPaused) return;
+    const id = window.setInterval(() => {
+      setFlipBarBeat((prev) => (prev === 'tab' ? 'consumable' : 'tab'));
+    }, 3500);
+    return () => window.clearInterval(id);
+  }, [drawerSnap, drawerSubView, flipBarPaused]);
+
+  // Sweep the consumable fill smoothly from 0% -> real completion % whenever Beat 2 enters
+  useEffect(() => {
+    if (flipBarBeat !== 'consumable' || drawerSnap !== 'expanded' || drawerSubView !== 'tab') {
+      setConsumableBarWidthPct(0);
+      return;
+    }
+    setConsumableBarWidthPct(0);
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setConsumableBarWidthPct(flipBarConsumablePct);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [flipBarBeat, flipBarConsumablePct, drawerSnap, drawerSubView]);
+
   // Count any other booths with urgent pages or ready pickups so the server has peripheral awareness
   const otherUrgentCount = useMemo(() => {
     let count = 0;
@@ -1933,44 +1983,53 @@ export function StaffFloorStage({
                           )}
                         </p>
 
-                        {/* Minimum Spend Progress Bar */}
-                        <div className="mt-2.5 space-y-1">
-                          <div className="flex items-center justify-between text-[11px] tabular-nums">
-                            <span
-                              className={`font-semibold ${
-                                isBoothOwners ? 'text-[#F7DC9E]/90' : 'text-purple-200/90'
-                              }`}
-                            >
-                              {isSettled
-                                ? 'Tab Settled • ₱0 Due'
-                                : minRemaining === 0
-                                  ? 'Minimum Spend Met'
-                                  : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
-                            </span>
-                            <span
-                              className={`font-semibold ${
-                                isBoothOwners ? 'text-[#E5B869]' : 'text-purple-300/75'
-                              }`}
-                            >
-                              {formatPhpCurrency(netOrdered)} /{' '}
-                              {formatPhpCurrency(booth.minSpendPhp)}
-                            </span>
-                          </div>
-                          <div
-                            className={`w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border ${
-                              isBoothOwners ? 'border-[#E5B869]/35' : 'border-purple-500/15'
-                            }`}
-                          >
+                        {/* Minimum Spend Progress Bar (Visible on Collapsed Card; Hidden on Expanded Header where Flip Bar takes over) */}
+                        <div
+                          aria-hidden={drawerSnap === 'expanded'}
+                          className={`overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            drawerSnap === 'expanded'
+                              ? 'max-h-0 opacity-0 mt-0 pointer-events-none'
+                              : 'max-h-14 opacity-100 mt-2.5'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] tabular-nums">
+                              <span
+                                className={`font-semibold ${
+                                  isBoothOwners ? 'text-[#F7DC9E]/90' : 'text-purple-200/90'
+                                }`}
+                              >
+                                {isSettled
+                                  ? 'Tab Settled • ₱0 Due'
+                                  : minRemaining === 0
+                                    ? 'Minimum Spend Met'
+                                    : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  isBoothOwners ? 'text-[#E5B869]' : 'text-purple-300/75'
+                                }`}
+                              >
+                                {formatPhpCurrency(netOrdered)} /{' '}
+                                {formatPhpCurrency(booth.minSpendPhp)}
+                              </span>
+                            </div>
                             <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                isSettled || minPct >= 100
-                                  ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                                  : isBoothOwners
-                                    ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
-                                    : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
+                              className={`w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border ${
+                                isBoothOwners ? 'border-[#E5B869]/35' : 'border-purple-500/15'
                               }`}
-                              style={{ width: `${minPct}%` }}
-                            />
+                            >
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  isSettled || minPct >= 100
+                                    ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                                    : isBoothOwners
+                                      ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
+                                      : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
+                                }`}
+                                style={{ width: `${minPct}%` }}
+                              />
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -2448,18 +2507,24 @@ export function StaffFloorStage({
                 : 'opacity-100 scale-100'
             }`}
           >
-          {/* Single Full-Width 3D Reversible Flip Bar (Live Tab 0deg <-> Menu 180deg) */}
+          {/* Single Full-Width 3D Reversible Flip Bar (Live Tab / Consumable Meter 0deg <-> Menu 180deg) */}
           <div className="shrink-0 px-4 pt-2.5 pb-2">
             <button
               type="button"
+              onMouseEnter={() => setFlipBarPaused(true)}
+              onMouseLeave={() => setFlipBarPaused(false)}
+              onPointerDown={() => setFlipBarPaused(true)}
+              onPointerUp={() => setFlipBarPaused(false)}
+              onPointerCancel={() => setFlipBarPaused(false)}
               onClick={(e) => {
                 e.stopPropagation();
+                setFlipBarPaused(false);
                 setDrawerSubView((prev) => (prev === 'tab' ? 'menu' : 'tab'));
               }}
               aria-pressed={drawerSubView === 'menu'}
               aria-label={
                 drawerSubView === 'tab'
-                  ? `Viewing Live Tab (${formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}). Tap to flip to Menu.`
+                  ? `Viewing Live Tab (${formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}), Consumable ${formatPhpCurrency(focusedTabMetrics.grossOrderedPhp)} of ${formatPhpCurrency(focusedTabMetrics.minSpendPhp)}. Tap to flip to Menu.`
                   : `Viewing Menu. Tap to flip back to Live Tab (${formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}).`
               }
               style={{ perspective: '1000px' }}
@@ -2472,47 +2537,105 @@ export function StaffFloorStage({
                 }}
                 className="relative w-full h-full rounded-full transition-transform duration-500 ease-[cubic-bezier(0.34,1.35,0.64,1)] will-change-transform"
               >
-                {/* FRONT FACE (rotateX(0deg) — Default Live Tab) */}
+                {/* FRONT FACE (rotateX(0deg) — Alternating Live Tab <-> Animated Consumable Progress Meter) */}
                 <div
                   style={{
                     backfaceVisibility: 'hidden',
                     WebkitBackfaceVisibility: 'hidden',
                     transform: 'rotateX(0deg)',
                   }}
-                  className={`absolute inset-0 rounded-full px-4 flex items-center justify-center ${
-                    isFocusedOwners
-                      ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_18px_rgba(229,184,105,0.28)]'
-                      : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6] text-white font-semibold shadow-[0_2px_16px_rgba(139,92,246,0.38)]'
-                  }`}
+                  className="absolute inset-0 rounded-full overflow-hidden"
                 >
-                  <span className="font-display text-[13px] font-semibold tracking-wide inline-flex items-center gap-1.5 tabular-nums">
-                    <span>Live Tab</span>
-                    <span className="opacity-70">•</span>
-                    <span className="font-extrabold">
-                      {focusedState.isSettled
-                        ? 'Settled'
-                        : formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
-                    </span>
-                  </span>
-
-                  <span
-                    className={`absolute right-3.5 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide ${
-                      isFocusedOwners ? 'text-[#140D04]/80' : 'text-white/85'
-                    }`}
+                  {/* BEAT 1 — Full Live Tab Readout */}
+                  <div
+                    aria-hidden={flipBarBeat !== 'tab'}
+                    className={`absolute inset-0 rounded-full px-4 flex items-center justify-center transition-opacity duration-500 ease-out ${
+                      isFocusedOwners
+                        ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_18px_rgba(229,184,105,0.28)]'
+                        : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6] text-white font-semibold shadow-[0_2px_16px_rgba(139,92,246,0.38)]'
+                    } ${flipBarBeat === 'tab' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                   >
-                    <span>Menu ↻</span>
-                    {cartCount > 0 && (
-                      <span
-                        className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
-                          isFocusedOwners
-                            ? 'bg-[#140D04]/20 text-[#140D04]'
-                            : 'bg-white/20 text-white'
-                        }`}
-                      >
-                        {cartCount}
+                    <span className="font-display text-[13px] font-semibold tracking-wide inline-flex items-center gap-1.5 tabular-nums">
+                      <span>Live Tab</span>
+                      <span className="opacity-70">•</span>
+                      <span className="font-extrabold">
+                        {focusedState.isSettled
+                          ? 'Settled'
+                          : formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                       </span>
-                    )}
-                  </span>
+                    </span>
+
+                    <span
+                      className={`absolute right-3.5 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide ${
+                        isFocusedOwners ? 'text-[#140D04]/80' : 'text-white/85'
+                      }`}
+                    >
+                      <span>Menu ↻</span>
+                      {cartCount > 0 && (
+                        <span
+                          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
+                            isFocusedOwners
+                              ? 'bg-[#140D04]/20 text-[#140D04]'
+                              : 'bg-white/20 text-white'
+                          }`}
+                        >
+                          {cartCount}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+
+                  {/* BEAT 2 — Recessed Track + Animated Sweeping Consumable Progress Fill */}
+                  <div
+                    aria-hidden={flipBarBeat !== 'consumable'}
+                    className={`absolute inset-0 rounded-full overflow-hidden px-3.5 flex items-center justify-center border transition-opacity duration-500 ease-out ${
+                      isFlipBarMinimumMet
+                        ? isFocusedOwners
+                          ? 'bg-[#1A1309] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
+                          : 'bg-[#170E2B] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
+                        : isFocusedOwners
+                          ? 'bg-[#1A1309] border-[#E5B869]/45 shadow-[0_0_16px_rgba(229,184,105,0.2)]'
+                          : 'bg-[#170E2B] border-purple-500/40 shadow-[0_0_16px_rgba(139,92,246,0.22)]'
+                    } ${flipBarBeat === 'consumable' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                  >
+                    {/* Animated Progress Fill Sweeping Smoothly 0% -> Real Consumable % */}
+                    <div
+                      aria-hidden="true"
+                      style={{ width: `${consumableBarWidthPct}%` }}
+                      className={`absolute inset-y-0 left-0 rounded-full transition-all duration-700 ease-out ${
+                        isFlipBarMinimumMet
+                          ? 'bg-gradient-to-r from-emerald-600/90 via-emerald-500/90 to-teal-400/90 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
+                          : isFocusedOwners
+                            ? 'bg-gradient-to-r from-[#A6782B]/90 via-[#C8963E]/95 to-[#E5B869]/95 shadow-[0_0_18px_rgba(229,184,105,0.35)]'
+                            : 'bg-gradient-to-r from-[#5B21B6]/95 via-[#7C3AED]/95 to-[#9333EA]/95 shadow-[0_0_18px_rgba(139,92,246,0.38)]'
+                      }`}
+                    />
+
+                    {/* Crisp High-Contrast Overlay Readout */}
+                    <span className="relative z-10 font-display text-[11px] sm:text-[12px] font-bold tracking-wide text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.88)] inline-flex items-center gap-1 tabular-nums pr-12 sm:pr-0">
+                      <span>Consumable</span>
+                      <span className="opacity-75">•</span>
+                      <span className="font-extrabold">
+                        {formatPhpCurrency(focusedTabMetrics.grossOrderedPhp)} /{' '}
+                        {formatPhpCurrency(focusedTabMetrics.minSpendPhp)}
+                      </span>
+                    </span>
+
+                    <span className="absolute right-3.5 z-10 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                      <span>Menu ↻</span>
+                      {cartCount > 0 && (
+                        <span
+                          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
+                            isFocusedOwners
+                              ? 'bg-[#E5B869] text-[#140D04]'
+                              : 'bg-purple-500 text-white'
+                          }`}
+                        >
+                          {cartCount}
+                        </span>
+                      )}
+                    </span>
+                  </div>
                 </div>
 
                 {/* BACK FACE (rotateX(180deg) — Menu Catalog View) */}
