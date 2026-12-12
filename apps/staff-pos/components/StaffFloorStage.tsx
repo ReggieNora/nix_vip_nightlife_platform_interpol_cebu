@@ -2954,7 +2954,7 @@ export function StaffFloorStage({
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleSendToBarAndCollapse()}
-                    className={`w-full py-3.5 px-4 rounded-2xl hover:brightness-110 active:scale-[0.99] disabled:opacity-60 font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all ${
+                    className={`w-full py-3.5 px-6 rounded-2xl hover:brightness-110 active:scale-[0.99] disabled:opacity-60 font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all ${
                       isFocusedOwners
                         ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_8px_28px_rgba(229,184,105,0.35)]'
                         : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-[0_8px_28px_rgba(139,92,246,0.45)]'
@@ -2964,11 +2964,11 @@ export function StaffFloorStage({
                       {submitting
                         ? 'Dispatching...'
                         : isOnline
-                          ? `Send to Bar • ${focusedBooth.code}`
-                          : `Cache Offline • ${focusedBooth.code}`}
+                          ? 'Send Order'
+                          : 'Cache Offline'}
                     </span>
                     <span className="tabular-nums">
-                      {cartCount} item{cartCount > 1 ? 's' : ''} • {formatPhpCurrency(cartTotalPhp)}
+                      {formatPhpCurrency(cartTotalPhp)}
                     </span>
                   </button>
                 </div>
