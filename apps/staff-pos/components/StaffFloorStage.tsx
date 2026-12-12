@@ -2538,16 +2538,16 @@ export function StaffFloorStage({
                         : 'bg-[#170E2B] border-purple-500/45 shadow-[0_2px_16px_rgba(139,92,246,0.32)]'
                   }`}
                 >
-                  {/* Single Continuous Right-Anchored Fill Layer (100% on Beat 1 -> consumedPercent% on Beat 2, growing right-to-left ←) */}
+                  {/* Single Continuous Left-Anchored Fill Layer (100% on Beat 1 -> consumedPercent% on Beat 2, draining right-to-left ← toward left edge) */}
                   <div
                     aria-hidden="true"
                     style={{ width: `${frontFaceFillWidthPct}%` }}
-                    className={`absolute inset-y-0 right-0 rounded-full transition-[width,background] duration-700 ease-out ${
+                    className={`absolute inset-y-0 left-0 rounded-full transition-[width,background] duration-700 ease-out ${
                       flipBarBeat === 'consumable' && isFlipBarMinimumMet
-                        ? 'bg-gradient-to-l from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
+                        ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
                         : isFocusedOwners
-                          ? 'bg-gradient-to-l from-[#C8963E] via-[#E5B869] to-[#B8842E]'
-                          : 'bg-gradient-to-l from-[#6D28D9] to-[#8B5CF6]'
+                          ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E]'
+                          : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6]'
                     }`}
                   />
 
