@@ -349,6 +349,11 @@ export function StaffFloorStage({
   const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
   const [isSplitOpen, setIsSplitOpen] = useState<boolean>(false);
 
+  // Reset the 3D Flip Bar cleanly back to Live Tab (rotateX(0deg)) when switching booths
+  useEffect(() => {
+    setDrawerSubView('tab');
+  }, [focusedBoothCode]);
+
   // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
   const [clockOutPhase, setClockOutPhase] = useState<'idle' | 'holding' | 'done_flash'>('idle');
   const [clockOutProgress, setClockOutProgress] = useState<number>(0);
@@ -2443,75 +2448,119 @@ export function StaffFloorStage({
                 : 'opacity-100 scale-100'
             }`}
           >
-          {/* Compact Top Sub-View Toggle */}
-          <div className="shrink-0 px-4 pt-2.5 pb-2 flex items-center justify-between gap-2">
-            <div
-              className={`flex-1 grid grid-cols-2 p-1 rounded-2xl border ${
-                isFocusedOwners
-                  ? 'bg-[#140F08] border-[#E5B869]/35'
-                  : 'bg-midnight/90 border-purple-500/20'
-              }`}
+          {/* Single Full-Width 3D Reversible Flip Bar (Live Tab 0deg <-> Menu 180deg) */}
+          <div className="shrink-0 px-4 pt-2.5 pb-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDrawerSubView((prev) => (prev === 'tab' ? 'menu' : 'tab'));
+              }}
+              aria-pressed={drawerSubView === 'menu'}
+              aria-label={
+                drawerSubView === 'tab'
+                  ? `Viewing Live Tab (${formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}). Tap to flip to Menu.`
+                  : `Viewing Menu. Tap to flip back to Live Tab (${formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}).`
+              }
+              style={{ perspective: '1000px' }}
+              className="w-full h-[46px] rounded-full cursor-pointer select-none block active:scale-[0.985] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
             >
-              <button
-                type="button"
-                onClick={() => setDrawerSubView('menu')}
-                className={`py-1.5 px-3 rounded-xl text-xs font-display transition-all flex items-center justify-center gap-1.5 ${
-                  drawerSubView === 'menu'
-                    ? isFocusedOwners
-                      ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_16px_rgba(229,184,105,0.3)]'
-                      : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white font-bold shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
-                    : isFocusedOwners
-                      ? 'font-bold text-[#C8B99E] hover:text-[#F7DC9E]'
-                      : 'font-bold text-purple-300/75 hover:text-white'
-                }`}
+              <div
+                style={{
+                  transformStyle: 'preserve-3d',
+                  transform: drawerSubView === 'menu' ? 'rotateX(180deg)' : 'rotateX(0deg)',
+                }}
+                className="relative w-full h-full rounded-full transition-transform duration-500 ease-[cubic-bezier(0.34,1.35,0.64,1)] will-change-transform"
               >
-                <span>Menu</span>
-                {cartCount > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
-                      drawerSubView === 'menu' && isFocusedOwners
-                        ? 'bg-[#140D04]/20 text-[#140D04]'
-                        : isFocusedOwners
-                          ? 'bg-[#E5B869]/20 text-[#F7DC9E]'
-                          : 'bg-white/20 text-white'
-                    }`}
-                  >
-                    {cartCount}
+                {/* FRONT FACE (rotateX(0deg) — Default Live Tab) */}
+                <div
+                  style={{
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                    transform: 'rotateX(0deg)',
+                  }}
+                  className={`absolute inset-0 rounded-full px-4 flex items-center justify-center ${
+                    isFocusedOwners
+                      ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_18px_rgba(229,184,105,0.28)]'
+                      : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6] text-white font-semibold shadow-[0_2px_16px_rgba(139,92,246,0.38)]'
+                  }`}
+                >
+                  <span className="font-display text-[13px] font-semibold tracking-wide inline-flex items-center gap-1.5 tabular-nums">
+                    <span>Live Tab</span>
+                    <span className="opacity-70">•</span>
+                    <span className="font-extrabold">
+                      {focusedState.isSettled
+                        ? 'Settled'
+                        : formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                    </span>
                   </span>
-                )}
-              </button>
 
-              <button
-                type="button"
-                onClick={() => setDrawerSubView('tab')}
-                className={`py-1.5 px-3 rounded-xl text-xs font-display transition-all flex items-center justify-center gap-1.5 ${
-                  drawerSubView === 'tab'
-                    ? isFocusedOwners
-                      ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-semibold shadow-[0_0_16px_rgba(229,184,105,0.3)]'
-                      : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white font-bold shadow-[0_2px_12px_rgba(139,92,246,0.4)]'
-                    : isFocusedOwners
-                      ? 'font-bold text-[#C8B99E] hover:text-[#F7DC9E]'
-                      : 'font-bold text-purple-300/75 hover:text-white'
-                }`}
-              >
-                <span>Live Tab</span>
-                {focusedState.isSettled ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                ) : (
                   <span
-                    className={`text-[10px] font-bold tabular-nums ${
-                      drawerSubView === 'tab' && isFocusedOwners
-                        ? 'text-[#140D04]/85'
-                        : isFocusedOwners
-                          ? 'text-[#F5D28E]'
-                          : 'text-purple-200/85'
+                    className={`absolute right-3.5 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide ${
+                      isFocusedOwners ? 'text-[#140D04]/80' : 'text-white/85'
                     }`}
                   >
-                    {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                    <span>Menu ↻</span>
+                    {cartCount > 0 && (
+                      <span
+                        className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
+                          isFocusedOwners
+                            ? 'bg-[#140D04]/20 text-[#140D04]'
+                            : 'bg-white/20 text-white'
+                        }`}
+                      >
+                        {cartCount}
+                      </span>
+                    )}
                   </span>
-                )}
-              </button>
-            </div>
+                </div>
+
+                {/* BACK FACE (rotateX(180deg) — Menu Catalog View) */}
+                <div
+                  style={{
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                    transform: 'rotateX(180deg)',
+                  }}
+                  className={`absolute inset-0 rounded-full px-3.5 flex items-center justify-center ${
+                    isFocusedOwners
+                      ? 'bg-[#1A1309] border border-[#E5B869]/50 text-[#F7DC9E] shadow-[0_0_18px_rgba(229,184,105,0.18)]'
+                      : 'bg-[#170E2B] border border-purple-500/45 text-white shadow-[0_0_18px_rgba(139,92,246,0.22)]'
+                  }`}
+                >
+                  <span
+                    className={`absolute left-3.5 inline-flex items-center gap-0.5 text-[9.5px] font-semibold tabular-nums ${
+                      isFocusedOwners ? 'text-[#E5B869]/90' : 'text-purple-200/85'
+                    }`}
+                  >
+                    <span>‹ Live Tab</span>
+                    {!focusedState.isSettled && (
+                      <span className="font-bold">
+                        {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                      </span>
+                    )}
+                  </span>
+
+                  <span className="font-display text-[12.5px] font-bold tracking-wide inline-flex items-center gap-1.5 pl-14 sm:pl-0">
+                    <span>Menu</span>
+                    <span className="opacity-65">•</span>
+                    <span>Add Items</span>
+                  </span>
+
+                  {cartCount > 0 && (
+                    <span
+                      className={`absolute right-3.5 min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold flex items-center justify-center tabular-nums ${
+                        isFocusedOwners
+                          ? 'bg-[#E5B869] text-[#140D04]'
+                          : 'bg-purple-500 text-white'
+                      }`}
+                    >
+                      {cartCount}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </button>
           </div>
 
           {/* --------------------------------------------------------------- */}
