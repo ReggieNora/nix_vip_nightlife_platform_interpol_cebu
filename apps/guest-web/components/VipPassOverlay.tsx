@@ -1126,7 +1126,7 @@ export function VipPassOverlay({
                 isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300'
               }`}
             >
-              {isOwnersTable ? "OWNER'S FLAGSHIP PASS" : 'VIP FAST-PASS'}
+              {isOwnersTable ? "OWNER'S VIP PASS" : 'VIP FAST-PASS'}
             </span>
           </div>
           <h2
@@ -2045,11 +2045,11 @@ export function VipPassOverlay({
                     </svg>
                   )}
                   <h2
-                    className={`font-display font-extrabold text-sm tracking-wide truncate leading-tight ${
+                    className={`font-display font-extrabold text-sm tracking-wide whitespace-nowrap leading-tight ${
                       isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
                     }`}
                   >
-                    {boothInfo.spaceLabel}
+                    {boothInfo.code}
                   </h2>
                 </div>
                 <div className="flex items-center gap-2 min-w-0">

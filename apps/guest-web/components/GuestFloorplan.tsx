@@ -548,69 +548,73 @@ export function GuestFloorplan({
 
                   {isOwners ? (
                     <>
-                      {/* Champagne-Gold Flagship Crown Pill Badge */}
-                      <rect
-                        x={t.x + t.w / 2 - 24}
-                        y={t.y + 3}
-                        width="48"
-                        height="11"
-                        rx="5.5"
-                        fill="rgba(229,184,105,0.18)"
-                        stroke="rgba(229,184,105,0.5)"
-                        strokeWidth="0.7"
+                      {/* Single Status Dot Top-Right */}
+                      <circle
+                        cx={t.x + t.w - 8.5}
+                        cy={t.y + 8.5}
+                        r="2.6"
+                        fill={
+                          t.status === 'available'
+                            ? '#34D399'
+                            : t.status === 'held'
+                              ? '#FBBF24'
+                              : '#64748B'
+                        }
                       />
+                      {/* Clean Crown Icon Above Title (No FLAGSHIP Pill) */}
                       <path
-                        d={`M ${t.x + t.w / 2 - 19.5} ${t.y + 10.6} L ${t.x + t.w / 2 - 20.5} ${t.y + 6.4} L ${t.x + t.w / 2 - 18.2} ${t.y + 8.3} L ${t.x + t.w / 2 - 16.7} ${t.y + 5.9} L ${t.x + t.w / 2 - 15.2} ${t.y + 8.3} L ${t.x + t.w / 2 - 12.9} ${t.y + 6.4} L ${t.x + t.w / 2 - 13.9} ${t.y + 10.6} Z`}
-                        fill="#F5D28E"
+                        d={`M ${t.x + t.w / 2 - 4.2} ${t.y + 13.8} L ${t.x + t.w / 2 - 5.2} ${t.y + 8.4} L ${t.x + t.w / 2 - 2.3} ${t.y + 10.8} L ${t.x + t.w / 2} ${t.y + 7.6} L ${t.x + t.w / 2 + 2.3} ${t.y + 10.8} L ${t.x + t.w / 2 + 5.2} ${t.y + 8.4} L ${t.x + t.w / 2 + 4.2} ${t.y + 13.8} Z`}
+                        fill="#E5B869"
                       />
-                      <text
-                        x={t.x + t.w / 2 + 5}
-                        y={t.y + 10.5}
-                        textAnchor="middle"
-                        fill="#F5D28E"
-                        fontSize="5.4"
-                        fontWeight="800"
-                        letterSpacing="0.8"
-                      >
-                        FLAGSHIP
-                      </text>
-
                       <text
                         x={t.x + t.w / 2}
-                        y={t.y + 27}
+                        y={t.y + 25.5}
                         textAnchor="middle"
                         fill={textFill}
-                        fontSize="8.6"
+                        fontSize="8.8"
                         fontWeight="800"
-                        letterSpacing="0.6"
+                        letterSpacing="0.5"
                       >
                         OWNER&apos;S
                       </text>
                       <text
                         x={t.x + t.w / 2}
-                        y={t.y + 37}
+                        y={t.y + 35.5}
                         textAnchor="middle"
                         fill={textFill}
-                        fontSize="8"
+                        fontSize="8.4"
                         fontWeight="800"
-                        letterSpacing="0.6"
+                        letterSpacing="0.5"
                       >
                         TABLE
                       </text>
                       <text
                         x={t.x + t.w / 2}
-                        y={t.y + 51}
+                        y={t.y + 50}
                         textAnchor="middle"
                         fill={t.status === 'available' ? '#F5D28E' : textFill}
-                        fontSize="7.4"
+                        fontSize="8.2"
                         fontWeight="700"
-                        letterSpacing="0.3"
                       >
-                        {subText}
+                        {t.status === 'available'
+                          ? `${formatCompactPrice(t.minSpend).toLowerCase()} min`
+                          : subText}
                       </text>
                     </>
                   ) : (
                     <>
+                      <circle
+                        cx={t.x + t.w - 8.5}
+                        cy={t.y + 8.5}
+                        r="2.5"
+                        fill={
+                          t.status === 'available'
+                            ? '#34D399'
+                            : t.status === 'held'
+                              ? '#FBBF24'
+                              : '#64748B'
+                        }
+                      />
                       <text
                         x={t.x + t.w / 2}
                         y={t.y + t.h / 2 - 2}
@@ -626,10 +630,12 @@ export function GuestFloorplan({
                         y={t.y + t.h / 2 + 11}
                         textAnchor="middle"
                         fill={isSelected ? '#F3E8FF' : t.status === 'available' ? '#E9D5FF' : textFill}
-                        fontSize="8.5"
+                        fontSize="8.2"
                         fontWeight="700"
                       >
-                        {subText}
+                        {t.status === 'available'
+                          ? `${formatCompactPrice(t.minSpend).toLowerCase()} min`
+                          : subText}
                       </text>
                     </>
                   )}

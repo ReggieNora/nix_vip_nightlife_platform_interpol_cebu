@@ -229,43 +229,33 @@ export function CheckoutOverlay({
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className={`text-[10px] uppercase tracking-wider font-semibold ${
-                        isOwners ? 'text-[#E5B869]' : 'text-purple-300'
-                      }`}
-                    >
-                      {dateLabel} • {doorsOpen}
-                    </span>
-                    {isOwners && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#E5B869]/15 text-[#F5D28E] border border-[#E5B869]/40 text-[9px] font-extrabold uppercase tracking-wider">
-                        <svg
-                          className="w-2.5 h-2.5 text-[#E5B869]"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          aria-hidden="true"
-                        >
-                          <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
-                        </svg>
-                        FLAGSHIP
-                      </span>
-                    )}
-                  </div>
-                  <h2
-                    className={`font-display font-extrabold text-lg mt-0.5 ${
-                      isOwners ? 'text-[#F7DC9E]' : 'text-white'
+                  <span
+                    className={`text-[10px] uppercase tracking-wider font-semibold block ${
+                      isOwners ? 'text-[#E5B869]' : 'text-purple-300'
                     }`}
                   >
-                    {table.name}
-                  </h2>
-                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                    <span
-                      className={`text-[11px] font-semibold tabular-nums ${
-                        isOwners ? 'text-[#F5D28E]' : 'text-purple-200/75'
+                    {dateLabel} • {doorsOpen}
+                  </span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    {isOwners && (
+                      <svg
+                        className="w-4 h-4 text-[#E5B869] shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                      </svg>
+                    )}
+                    <h2
+                      className={`font-display font-extrabold text-lg whitespace-nowrap leading-tight ${
+                        isOwners ? 'text-[#F7DC9E]' : 'text-white'
                       }`}
                     >
-                      Consumable {formatPHP(table.minSpend)}
-                    </span>
+                      {table.name}
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                     <span
                       className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider border ${
                         isOwners
@@ -274,6 +264,13 @@ export function CheckoutOverlay({
                       }`}
                     >
                       {table.capacity} PAX LIMIT
+                    </span>
+                    <span
+                      className={`text-[11px] font-medium tabular-nums ${
+                        isOwners ? 'text-[#C8B99E]' : 'text-purple-200/75'
+                      }`}
+                    >
+                      • {table.zone === 'dj' ? 'Beside DJ' : 'Mezzanine'} • {formatPHP(table.minSpend)} min
                     </span>
                   </div>
                 </div>

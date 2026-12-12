@@ -137,6 +137,14 @@ function getZoneDisplayLabel(zone: StaffTableSnapshot['zone']): string {
   return 'Mezzanine';
 }
 
+function formatCompactMinK(amountPhp: number): string {
+  if (amountPhp >= 1000) {
+    const k = amountPhp / 1000;
+    return `₱${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return formatPhpCurrency(amountPhp);
+}
+
 function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
   const s = String(status || '').toLowerCase();
   return s === 'ready' || s === 'poured' || s === 'completed';
@@ -2218,7 +2226,7 @@ export function StaffFloorStage({
                 {/* LANDMARK: DJ BOOTH (Top-Center with Neon Violet Accent Line) */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none select-none absolute left-[34.5%] top-[2.8%] w-[15%] h-[13.5%] rounded-b-xl rounded-t-md bg-[#130A26] border border-purple-500/45 shadow-[0_0_20px_rgba(168,85,247,0.28)] flex flex-col items-center justify-between py-1.5 overflow-hidden"
+                  className="pointer-events-none select-none absolute left-[40.5%] top-[2.8%] w-[11.5%] h-[13.5%] rounded-b-xl rounded-t-md bg-[#130A26] border border-purple-500/45 shadow-[0_0_20px_rgba(168,85,247,0.28)] flex flex-col items-center justify-between py-1.5 overflow-hidden"
                 >
                   <span className="w-[82%] h-[2px] rounded-full bg-fuchsia-400 shadow-[0_0_8px_#e879f9]" />
                   <span className="font-display font-extrabold text-[10px] tracking-[0.2em] text-purple-200/90 leading-none">
@@ -2230,7 +2238,7 @@ export function StaffFloorStage({
                 {/* LANDMARK: FEMALE CR (Top-Right Corner) */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none select-none absolute left-[82.5%] top-[2.8%] w-[14.5%] h-[12%] rounded-lg bg-[#100A1F]/90 border border-white/[0.07] flex items-center justify-center px-1 text-center"
+                  className="pointer-events-none select-none absolute left-[83%] top-[2.8%] w-[14.5%] h-[12%] rounded-lg bg-[#100A1F]/90 border border-white/[0.07] flex items-center justify-center px-1 text-center"
                 >
                   <span className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400/75 leading-tight">
                     Female CR
@@ -2316,7 +2324,6 @@ export function StaffFloorStage({
                   const isSettled = bState?.isSettled ?? false;
                   const hasPendingPage = Boolean(bState?.pendingPage);
                   const hasReadyPickup = Boolean(bState?.readyTicket);
-                  const minRemaining = bState?.minSpendRemainingPhp ?? booth.minSpendPhp;
                   const minPct = Math.max(0, Math.min(100, bState?.minSpendPct ?? booth.pct));
                   const balanceDue = bState?.remainingBalanceDue ?? 0;
 
@@ -2332,16 +2339,16 @@ export function StaffFloorStage({
                   const isHeldBooth = booth.status === 'held' && !isSettled;
 
                   // Exact spatial percentage boxes matching Interpol's Mezzanine blueprint:
-                  // OWNER'S (x: 16%, y: 12%), VVIP 1 (x: 62%, y: 12%), VIP 1..5 (x: 84%, y: 24/37/50/63/76%)
+                  // Generous top-left width for OWNER'S TABLE so title + crown + dot never clips
                   const boxStyle: React.CSSProperties =
                     spec.code === "OWNER'S TABLE"
-                      ? { left: '3%', top: '2.8%', width: '30%', height: '14.2%' }
+                      ? { left: '2.5%', top: '2.8%', width: '36.5%', height: '14.2%' }
                       : spec.code === 'VVIP 1'
-                        ? { left: '51%', top: '2.8%', width: '30%', height: '14.2%' }
+                        ? { left: '53.5%', top: '2.8%', width: '28%', height: '14.2%' }
                         : {
-                            left: '68.5%',
+                            left: '68%',
                             top: `${spec.yPercent - 5.9}%`,
-                            width: '28.5%',
+                            width: '29.5%',
                             height: '11.9%',
                           };
 
@@ -2364,12 +2371,8 @@ export function StaffFloorStage({
                   const telemetryLabel = isSettled
                     ? '₱0 due'
                     : isOpenBooth
-                      ? isOwners
-                        ? `${formatPhpCurrency(booth.minSpendPhp)} • ${spec.maxPax} PAX`
-                        : `${formatPhpCurrency(booth.minSpendPhp)} min`
-                      : minRemaining > 0
-                        ? `${formatPhpCurrency(minRemaining)} left`
-                        : `${formatPhpCurrency(balanceDue)} due`;
+                      ? `${formatCompactMinK(booth.minSpendPhp)} min`
+                      : `${formatPhpCurrency(balanceDue)} due`;
 
                   return (
                     <button
@@ -2394,10 +2397,10 @@ export function StaffFloorStage({
                                 : 'z-10 bg-[#0E091C]/90 border-white/[0.11] opacity-80 hover:opacity-100 hover:border-purple-400/45'
                       }`}
                     >
-                      {/* Top Row: Crisp Booth Code + Flagship Crown (Owner's) + Status Dot */}
-                      <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                      {/* Row 1: Full Table Title (Zero Truncation) + Single Glowing Status Dot */}
+                      <div className="flex items-center justify-between gap-1.5 w-full">
                         <span
-                          className={`inline-flex items-center gap-1 font-display font-extrabold text-[10.5px] tracking-wide leading-none truncate ${
+                          className={`inline-flex items-center gap-1 font-display font-bold text-[11px] tracking-tight whitespace-nowrap leading-none ${
                             isOwners ? 'text-[#F7DC9E]' : 'text-white'
                           }`}
                         >
@@ -2411,21 +2414,14 @@ export function StaffFloorStage({
                               <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
                             </svg>
                           )}
-                          <span className="truncate">{spec.shortLabel}</span>
+                          <span>{spec.code}</span>
                         </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {isOwners && (
-                            <span className="px-1 py-0.5 rounded bg-[#E5B869]/15 text-[#F5D28E] border border-[#E5B869]/40 text-[7px] font-extrabold uppercase tracking-wider leading-none">
-                              FLAGSHIP
-                            </span>
-                          )}
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
-                        </div>
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
                       </div>
 
-                      {/* Middle Row: Clean 11px Medium Guest Name */}
+                      {/* Row 2: Clean Single-Line Guest Name (or Open) */}
                       <p
-                        className={`text-[11px] font-medium leading-tight truncate ${
+                        className={`text-xs font-medium leading-tight truncate ${
                           isOwners
                             ? isOpenBooth
                               ? 'text-[#F5D28E]/65'
@@ -2438,9 +2434,9 @@ export function StaffFloorStage({
                         {guestDisplay}
                       </p>
 
-                      {/* Bottom Row: Consumable Remaining / Min */}
+                      {/* Row 3: Financial Summary (₱{due} due or ₱{min}k min) */}
                       <p
-                        className={`text-[9.5px] font-semibold leading-none tabular-nums truncate ${
+                        className={`text-[11px] font-semibold leading-none tabular-nums truncate ${
                           isSettled
                             ? 'text-emerald-300'
                             : isOwners

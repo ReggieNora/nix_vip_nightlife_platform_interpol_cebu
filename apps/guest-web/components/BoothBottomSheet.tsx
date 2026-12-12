@@ -49,53 +49,32 @@ export function BoothBottomSheet({
 
         {table && (
           <>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {isOwners && (
-                    <svg
-                      className="w-4 h-4 text-[#E5B869] shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
-                    </svg>
-                  )}
-                  <h2
-                    className={`font-display font-extrabold text-lg ${
-                      isOwners ? 'text-[#F7DC9E]' : 'text-white'
-                    }`}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {isOwners && (
+                  <svg
+                    className="w-4 h-4 text-[#E5B869] shrink-0"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
                   >
-                    {table.name}
-                  </h2>
-                  {!isOwners && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-purple-500/25 text-purple-200 border-purple-400/30">
-                      {table.vibe}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 mt-1.5">
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                      isOwners
-                        ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/40'
-                        : 'bg-white/[0.06] text-purple-200/85 border-purple-400/20'
-                    }`}
-                  >
-                    {table.capacity} PAX LIMIT
-                  </span>
-                  {!isOwners && (
-                    <span className="text-xs text-purple-300/75">Elevated Velvet Service</span>
-                  )}
-                </div>
+                    <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                  </svg>
+                )}
+                <h2
+                  className={`font-display font-extrabold text-lg whitespace-nowrap leading-tight ${
+                    isOwners ? 'text-[#F7DC9E]' : 'text-white'
+                  }`}
+                >
+                  {table.name}
+                </h2>
               </div>
 
               <button
                 type="button"
                 aria-label="Close booth details"
                 onClick={onClose}
-                className={`p-1.5 rounded-full transition-colors ${
+                className={`shrink-0 p-1.5 rounded-full transition-colors ${
                   isOwners
                     ? 'bg-[#E5B869]/10 hover:bg-[#E5B869]/20 text-[#F5D28E]'
                     : 'bg-white/5 hover:bg-white/10 text-purple-300'
@@ -112,6 +91,25 @@ export function BoothBottomSheet({
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
+            </div>
+
+            <div className="flex items-center gap-2 mt-1.5">
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                  isOwners
+                    ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/40'
+                    : 'bg-white/[0.06] text-purple-200/85 border-purple-400/20'
+                }`}
+              >
+                {table.capacity} PAX LIMIT
+              </span>
+              <span
+                className={`text-xs font-medium ${
+                  isOwners ? 'text-[#C8B99E]' : 'text-purple-200/75'
+                }`}
+              >
+                • {table.zone === 'dj' ? 'Beside DJ' : 'Mezzanine'}
+              </span>
             </div>
 
             <div className="mt-3.5 grid grid-cols-2 gap-2.5">
