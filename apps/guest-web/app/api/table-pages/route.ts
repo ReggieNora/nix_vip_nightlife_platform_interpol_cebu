@@ -7,9 +7,9 @@ import {
   createNixSupabaseAdminClient,
   createNixSupabaseClient,
   isNixDemoMode,
-  TABLE_PAGE_OPTIONS,
+  normalizeBoothCode,
+  resolveTablePageKind,
   type SharedApprovedComp,
-  type TablePageKind,
   type TablePageRequest,
 } from '@nix/database';
 
@@ -53,26 +53,22 @@ function getSupabaseServerClient() {
   return createNixSupabaseAdminClient() ?? createNixSupabaseClient();
 }
 
-function resolveKind(value: unknown): { kind: TablePageKind; label: string } {
-  const raw = String(value || 'need_server').trim();
-  const lower = raw.toLowerCase();
-  const byKind = TABLE_PAGE_OPTIONS.find((o) => o.kind === lower);
-  if (byKind) return { kind: byKind.kind, label: byKind.label };
-  const byLabel = TABLE_PAGE_OPTIONS.find((o) => o.label.toLowerCase() === lower);
-  if (byLabel) return { kind: byLabel.kind, label: byLabel.label };
-  return { kind: 'need_server', label: raw || 'Need Server' };
-}
-
 function mapSupabaseRow(row: Record<string, unknown>, venueId = 'interpol-cebu'): TablePageRequest {
-  const boothId = String(row.booth_id ?? row.table_code ?? 'V4').trim().toUpperCase() || 'V4';
+  const boothId =
+    normalizeBoothCode(String(row.booth_id ?? row.table_code ?? 'VIP 1')) || 'VIP 1';
   const staffName = String(row.staff_name ?? row.assigned_host ?? 'Marco').trim() || 'Marco';
-  const resolved = resolveKind(row.request_type ?? row.kind);
+  const boothName =
+    String(row.booth_name ?? row.booth_label ?? row.table_label ?? boothId).trim() || boothId;
+  const resolved = resolveTablePageKind(row.request_type ?? row.kind ?? row.label);
   return {
     id: String(row.id),
     venue_id: venueId,
+    booth_id: boothId,
+    booth_name: boothName,
     table_code: boothId,
-    table_label: String(row.booth_label ?? row.table_label ?? `Booth ${boothId}`),
-    guest_name: 'VIP Guest',
+    table_label: boothName,
+    guest_name: String(row.guest_name || 'VIP Guest'),
+    request_type: resolved.kind,
     kind: resolved.kind,
     label: resolved.label,
     assigned_host: staffName,
@@ -123,24 +119,29 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Partial<TablePageRequest> & {
       booth_id?: string;
+      booth_name?: string;
       booth_label?: string;
       staff_name?: string;
       request_type?: string;
     };
     const venueId = String(body.venue_id || 'interpol-cebu').trim();
-    const boothId = String(body.booth_id ?? body.table_code ?? 'V4').trim().toUpperCase() || 'V4';
-    const boothLabel = String(body.booth_label ?? body.table_label ?? `Booth ${boothId}`);
+    const boothId =
+      normalizeBoothCode(String(body.booth_id ?? body.table_code ?? 'VIP 1')) || 'VIP 1';
+    const boothName = String(body.booth_name ?? body.booth_label ?? body.table_label ?? boothId);
     const staffName = String(body.staff_name ?? body.assigned_host ?? 'Marco');
-    const resolved = resolveKind(body.request_type ?? body.kind);
+    const resolved = resolveTablePageKind(body.request_type ?? body.kind ?? body.label);
 
     const page: TablePageRequest = {
       id: String(body.id || randomUUID()),
       venue_id: venueId,
+      booth_id: boothId,
+      booth_name: boothName,
       table_code: boothId,
-      table_label: boothLabel,
+      table_label: boothName,
       guest_name: String(body.guest_name || 'VIP Guest'),
+      request_type: resolved.kind,
       kind: resolved.kind,
-      label: String(body.label || resolved.label),
+      label: resolved.label,
       assigned_host: staffName,
       status: 'pending',
       created_at: String(body.created_at || new Date().toISOString()),

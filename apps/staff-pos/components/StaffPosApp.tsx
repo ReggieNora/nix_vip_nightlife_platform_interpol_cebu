@@ -63,6 +63,7 @@ import {
   type StaffProfileId,
 } from './staffAttendance';
 import { TicketBottleBackdrop } from './TicketBottleBackdrop';
+import { getTablePageVisual, TablePageIcon } from './TablePageVisuals';
 import { TicketDetailModal } from './TicketDetailModal';
 
 const SETTLED_TABS_STORAGE_KEY = 'nix_interpol_settled_tabs_v1';
@@ -1923,19 +1924,30 @@ export function StaffPosApp() {
                     {activeTab === 'owner_ops' ? 'GM Command Deck' : 'Floor Action Stage'}
                   </span>
                 </button>
-                {activeTablePage && (
-                  <button
-                    type="button"
-                    disabled={acknowledgingPageId === activeTablePage.id}
-                    onClick={() => {
-                      setSelectedTableId(activeTablePage.table_code);
-                      void handleAcknowledgeTablePage(activeTablePage);
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/55 text-[10px] font-extrabold text-fuchsia-100 animate-pulse"
-                  >
-                    {activeTablePage.table_code} • {activeTablePage.label}
-                  </button>
-                )}
+                {activeTablePage && (() => {
+                  const visual = getTablePageVisual(
+                    activeTablePage.request_type ?? activeTablePage.kind
+                  );
+                  return (
+                    <button
+                      type="button"
+                      disabled={acknowledgingPageId === activeTablePage.id}
+                      onClick={() => {
+                        setSelectedTableId(activeTablePage.table_code);
+                        void handleAcknowledgeTablePage(activeTablePage);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold tracking-wide uppercase animate-pulse transition-all ${visual.pillClass}`}
+                    >
+                      <TablePageIcon
+                        requestType={activeTablePage.request_type ?? activeTablePage.kind}
+                        className="w-3.5 h-3.5 shrink-0"
+                      />
+                      <span>
+                        {activeTablePage.table_code} • {visual.headlineSuffix}
+                      </span>
+                    </button>
+                  );
+                })()}
               </div>
             )}
 

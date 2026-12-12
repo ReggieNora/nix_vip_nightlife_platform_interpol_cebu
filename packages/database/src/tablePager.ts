@@ -8,19 +8,22 @@ import type { BoothZone } from './types';
 import type { SupabaseSyncStatus } from './useLiveTickets';
 
 export type TablePageKind =
-  | 'need_server'
-  | 'ice_mixers'
-  | 'order_bottle'
+  | 'call_server'
   | 'bill_out'
+  | 'ice_mixers'
+  | 'more_bottles'
   | 'fresh_glasses';
 export type TablePageStatus = 'pending' | 'acknowledged';
 
 export interface TablePageRequest {
   id: string;
   venue_id: string;
+  booth_id: string;
+  booth_name: string;
   table_code: string;
   table_label: string;
   guest_name: string;
+  request_type: TablePageKind;
   kind: TablePageKind;
   label: string;
   assigned_host: string;
@@ -63,11 +66,11 @@ export const TABLE_PAGE_OPTIONS: readonly {
   label: string;
   shortHint: string;
 }[] = [
-  { kind: 'need_server', label: 'Need Server', shortHint: 'Table Service' },
-  { kind: 'ice_mixers', label: 'Ice & Mixers', shortHint: 'Refill Bucket' },
-  { kind: 'order_bottle', label: 'More Bottles', shortHint: 'Menu / Round' },
-  { kind: 'fresh_glasses', label: 'Fresh Glasses', shortHint: 'Glassware & Tidy' },
+  { kind: 'call_server', label: 'Call Server', shortHint: 'Table Service' },
   { kind: 'bill_out', label: 'Bill Out', shortHint: 'Settle Check' },
+  { kind: 'ice_mixers', label: 'Ice & Mixers', shortHint: 'Refill Bucket' },
+  { kind: 'more_bottles', label: 'More Bottles', shortHint: 'Menu / Round' },
+  { kind: 'fresh_glasses', label: 'Fresh Glasses', shortHint: 'Glassware & Tidy' },
 ] as const;
 
 export const TABLE_PAGES_STORAGE_KEY = 'nix_interpol_table_pages_v1';
@@ -181,26 +184,29 @@ export function canStaffSeeTablePage(
   return lower.startsWith(host) || lower.includes(host);
 }
 
-function resolveKindFromRequestType(value: unknown): { kind: TablePageKind; label: string } {
-  const raw = String(value || 'need_server').trim();
+export function resolveTablePageKind(value: unknown): { kind: TablePageKind; label: string } {
+  const raw = String(value || 'call_server').trim();
   const lower = raw.toLowerCase();
   const byKind = TABLE_PAGE_OPTIONS.find((o) => o.kind === lower);
   if (byKind) return { kind: byKind.kind, label: byKind.label };
   const byLabel = TABLE_PAGE_OPTIONS.find((o) => o.label.toLowerCase() === lower);
   if (byLabel) return { kind: byLabel.kind, label: byLabel.label };
-  if (lower.includes('ice') || lower.includes('mixer')) {
-    return { kind: 'ice_mixers', label: 'Ice & Mixers' };
-  }
-  if (lower.includes('glass') || lower.includes('tidy')) {
-    return { kind: 'fresh_glasses', label: 'Fresh Glasses' };
-  }
-  if (lower.includes('bottle') || lower.includes('order')) {
-    return { kind: 'order_bottle', label: 'More Bottles' };
+  if (lower === 'need_server' || lower === 'need server' || lower === 'call server') {
+    return { kind: 'call_server', label: 'Call Server' };
   }
   if (lower.includes('bill') || lower.includes('check')) {
     return { kind: 'bill_out', label: 'Bill Out' };
   }
-  return { kind: 'need_server', label: raw || 'Need Server' };
+  if (lower.includes('ice') || lower.includes('mixer')) {
+    return { kind: 'ice_mixers', label: 'Ice & Mixers' };
+  }
+  if (lower === 'order_bottle' || lower.includes('bottle') || lower.includes('order')) {
+    return { kind: 'more_bottles', label: 'More Bottles' };
+  }
+  if (lower.includes('glass') || lower.includes('tidy')) {
+    return { kind: 'fresh_glasses', label: 'Fresh Glasses' };
+  }
+  return { kind: 'call_server', label: 'Call Server' };
 }
 
 function mapSupabaseTablePageRow(
@@ -209,20 +215,22 @@ function mapSupabaseTablePageRow(
 ): TablePageRequest {
   const boothId =
     normalizeBoothCode(String(row.booth_id ?? row.table_code ?? 'VIP 1')) || 'VIP 1';
-  const resolved = resolveKindFromRequestType(row.request_type ?? row.kind);
+  const resolved = resolveTablePageKind(row.request_type ?? row.kind ?? row.label);
   const staffName = String(row.staff_name ?? row.assigned_host ?? 'Marco').trim() || 'Marco';
-  const boothLabel =
-    String(row.booth_label ?? row.table_label ?? `Booth ${boothId}`).trim() ||
-    `Booth ${boothId}`;
+  const boothName =
+    String(row.booth_name ?? row.booth_label ?? row.table_label ?? boothId).trim() || boothId;
 
   return {
     id: String(row.id),
     venue_id: String(row.venue_id || venueId),
+    booth_id: boothId,
+    booth_name: boothName,
     table_code: boothId,
-    table_label: boothLabel,
+    table_label: boothName,
     guest_name: String(row.guest_name || 'VIP Guest'),
+    request_type: resolved.kind,
     kind: resolved.kind,
-    label: String(row.label || resolved.label),
+    label: resolved.label,
     assigned_host: staffName,
     status: row.status === 'acknowledged' ? 'acknowledged' : 'pending',
     created_at: String(row.created_at || new Date().toISOString()),
@@ -238,10 +246,10 @@ function mapSupabaseTablePageRow(
 function toSupabaseTablePageRow(page: TablePageRequest) {
   return {
     id: page.id,
-    booth_id: normalizeBoothCode(page.table_code) || 'VIP 1',
-    booth_label: page.table_label,
+    booth_id: normalizeBoothCode(page.booth_id || page.table_code) || 'VIP 1',
+    booth_label: page.booth_name || page.table_label,
     staff_name: page.assigned_host,
-    request_type: page.kind,
+    request_type: page.request_type || page.kind,
     status: page.status,
     created_at: page.created_at,
     acknowledged_at: page.acknowledged_at,
@@ -263,9 +271,16 @@ function mergePages(base: TablePageRequest[], incoming: TablePageRequest[]): Tab
     if (existing?.status === 'acknowledged' && p.status === 'pending') {
       continue;
     }
+    const resolvedGuest =
+      p.guest_name && p.guest_name !== 'VIP Guest'
+        ? p.guest_name
+        : existing?.guest_name && existing.guest_name !== 'VIP Guest'
+          ? existing.guest_name
+          : p.guest_name || 'VIP Guest';
     byId.set(p.id, {
       ...existing,
       ...p,
+      guest_name: resolvedGuest,
       acknowledged_by: p.acknowledged_by ?? existing?.acknowledged_by ?? null,
     });
   }
@@ -287,7 +302,10 @@ export function readLocalTablePages(): TablePageRequest[] {
     const raw = window.localStorage.getItem(TABLE_PAGES_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? sortPagesNewestFirst(parsed as TablePageRequest[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return sortPagesNewestFirst(
+      parsed.map((item) => mapSupabaseTablePageRow(item as Record<string, unknown>))
+    );
   } catch {
     return [];
   }
@@ -412,6 +430,7 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
   );
   const lastRemoteLiveRef = useRef(false);
   const supabaseBackoffUntilRef = useRef(0);
+  const rtChannelRef = useRef<ReturnType<NonNullable<ReturnType<typeof createNixSupabaseClient>>['channel']> | null>(null);
 
   const fetchFromFallbackApi = useCallback(async () => {
     try {
@@ -620,7 +639,9 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     };
 
     const rtChannel = supabase
-      .channel(`nix-table-pages-${venueId}`)
+      .channel(`nix-table-pages-${venueId}`, {
+        config: { broadcast: { self: false } },
+      })
       .on(
         'postgres_changes',
         {
@@ -648,9 +669,45 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
         },
         (payload) => handlePageDelete(payload.old as Record<string, unknown> | undefined)
       )
+      .on('broadcast', { event: 'table_page' }, ({ payload }) => {
+        if (payload && typeof payload === 'object') {
+          handlePageUpsert(payload as Record<string, unknown>);
+        }
+      })
+      .on('broadcast', { event: 'table_page_ack' }, ({ payload }) => {
+        const data = payload as
+          | { id?: string; acknowledged_at?: string; acknowledged_by?: string }
+          | undefined;
+        if (!data?.id) return;
+        setPages((prev) => {
+          const next = prev.map((p) =>
+            p.id === data.id
+              ? {
+                  ...p,
+                  status: 'acknowledged' as const,
+                  acknowledged_at: data.acknowledged_at || new Date().toISOString(),
+                  acknowledged_by: data.acknowledged_by || p.assigned_host,
+                }
+              : p
+          );
+          if (typeof window !== 'undefined') {
+            try {
+              window.localStorage.setItem(TABLE_PAGES_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+              // Ignore
+            }
+          }
+          return next;
+        });
+      })
       .subscribe();
 
+    rtChannelRef.current = rtChannel;
+
     return () => {
+      if (rtChannelRef.current === rtChannel) {
+        rtChannelRef.current = null;
+      }
       void supabase.removeChannel(rtChannel);
     };
   }, [demoMode, enabled, venueId]);
@@ -658,18 +715,21 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
   const sendPage = useCallback(
     async (input: SendTablePageInput): Promise<TablePageRequest> => {
       const info = getBoothPilotInfo(input.tableCode, input.tableName, input.zone);
-      const option =
-        TABLE_PAGE_OPTIONS.find((o) => o.kind === input.kind) ?? TABLE_PAGE_OPTIONS[0];
+      const resolved = resolveTablePageKind(input.kind);
       const nowIso = new Date().toISOString();
+      const boothName = input.tableName?.trim() || info.code;
 
       const nextPage: TablePageRequest = {
         id: generatePageUuid(),
         venue_id: venueId,
+        booth_id: info.code,
+        booth_name: boothName,
         table_code: info.code,
         table_label: info.spaceLabel,
         guest_name: input.guestName || 'VIP Guest',
-        kind: option.kind,
-        label: option.label,
+        request_type: resolved.kind,
+        kind: resolved.kind,
+        label: resolved.label,
         assigned_host: input.assignedHostOverride?.trim() || info.assignedHost,
         status: 'pending',
         created_at: nowIso,
@@ -684,6 +744,13 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       });
 
       if (!demoMode) {
+        if (rtChannelRef.current) {
+          void rtChannelRef.current.send({
+            type: 'broadcast',
+            event: 'table_page',
+            payload: nextPage,
+          });
+        }
         const supabase = createNixSupabaseClient();
         if (supabase) {
           const { error } = await supabase
@@ -735,6 +802,17 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
       });
 
       if (!demoMode) {
+        if (rtChannelRef.current) {
+          void rtChannelRef.current.send({
+            type: 'broadcast',
+            event: 'table_page_ack',
+            payload: {
+              id: pageId,
+              acknowledged_at: ackAt,
+              acknowledged_by: shortName,
+            },
+          });
+        }
         const supabase = createNixSupabaseClient();
         if (supabase) {
           const { error } = await supabase

@@ -62,15 +62,15 @@ const RADIAL_SATELLITES: readonly RadialSatelliteSpec[] = [
     activeBgClass: 'bg-gradient-to-br from-cyan-500/85 to-indigo-700/90 text-white',
   },
   {
-    kind: 'order_bottle',
+    kind: 'more_bottles',
     label: 'More Bottles',
     releaseHeadline: 'RELEASE FOR MORE BOTTLES',
     sentHeadline: 'BOTTLE REQUEST SENT',
     dx: 0,
     dy: 114,
-    activeBorderClass: 'border-fuchsia-300',
-    activeGlowClass: 'shadow-[0_0_28px_rgba(232,121,249,0.68)]',
-    activeBgClass: 'bg-gradient-to-br from-fuchsia-500/85 to-purple-700/90 text-white',
+    activeBorderClass: 'border-amber-300',
+    activeGlowClass: 'shadow-[0_0_28px_rgba(168,85,247,0.68)]',
+    activeBgClass: 'bg-gradient-to-br from-violet-500/90 via-purple-600/90 to-amber-500/85 text-white',
   },
   {
     kind: 'fresh_glasses',
@@ -79,9 +79,9 @@ const RADIAL_SATELLITES: readonly RadialSatelliteSpec[] = [
     sentHeadline: 'FRESH GLASSES SENT',
     dx: -114,
     dy: 0,
-    activeBorderClass: 'border-emerald-300',
-    activeGlowClass: 'shadow-[0_0_28px_rgba(52,211,153,0.68)]',
-    activeBgClass: 'bg-gradient-to-br from-emerald-500/85 to-teal-700/90 text-white',
+    activeBorderClass: 'border-white',
+    activeGlowClass: 'shadow-[0_0_28px_rgba(56,189,248,0.68)]',
+    activeBgClass: 'bg-gradient-to-br from-sky-400/90 to-blue-700/90 text-white',
   },
 ] as const;
 
@@ -1012,7 +1012,7 @@ export function VipPassOverlay({
       setLastDispatchedConfirm({
         headline: satSpec ? satSpec.sentHeadline : `${serverName.toUpperCase()} NOTIFIED`,
         subLabel:
-          kind === 'need_server'
+          kind === 'call_server'
             ? 'HEADING TO YOUR BOOTH'
             : `SENT TO ${serverName.toUpperCase()}`,
       });
@@ -1021,7 +1021,7 @@ export function VipPassOverlay({
         confirmToastTimerRef.current = null;
       }, 2800);
       onToast(
-        kind === 'need_server'
+        kind === 'call_server'
           ? `${serverName} notified • Heading to your booth`
           : `Sent "${created.label}" to ${serverName}`,
         'success'
@@ -1157,7 +1157,7 @@ export function VipPassOverlay({
 
     // Quick Tap (< 300ms release without dragging) -> default Call Server page
     if (elapsed < RADIAL_HOLD_MS && !wasDragged) {
-      void handleSendTablePage('need_server');
+      void handleSendTablePage('call_server');
     }
   };
 
@@ -1668,7 +1668,7 @@ export function VipPassOverlay({
                   </svg>
                 );
               }
-              if (kind === 'order_bottle') {
+              if (kind === 'more_bottles') {
                 return (
                   <svg
                     className="w-5 h-5"
@@ -1871,7 +1871,7 @@ export function VipPassOverlay({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void handleSendTablePage('need_server');
+                        void handleSendTablePage('call_server');
                       }
                     }}
                     style={{

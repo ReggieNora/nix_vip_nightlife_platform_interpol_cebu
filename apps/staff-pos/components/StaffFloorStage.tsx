@@ -23,6 +23,7 @@ import type { CompDiscountRequest } from './compRequests';
 import type { CustomerTabInitialStep, SettledTabRecord } from './CustomerTabModal';
 import { BillOutCellularBar } from './BillOutCellularBar';
 import { MayaCardNetworkBadges } from './PaymentBrandMarks';
+import { getTablePageVisual, TablePageIcon } from './TablePageVisuals';
 
 export interface StaffBoothViewModel extends StaffTableSnapshot {
   grossSpendPhp: number;
@@ -198,13 +199,12 @@ function getBoothStatusBadge(
   }
 ): BoothStatusBadge {
   if (state.pendingPage) {
+    const pageVisual = getTablePageVisual(state.pendingPage.request_type ?? state.pendingPage.kind);
     return {
-      label: 'PAGE',
-      className:
-        'bg-fuchsia-500/25 border-fuchsia-400/65 text-fuchsia-100 shadow-[0_0_12px_rgba(232,121,249,0.3)]',
-      dotClass: 'bg-fuchsia-300 animate-ping',
-      tileClass:
-        'bg-fuchsia-950/55 border-fuchsia-400/75 shadow-[0_0_20px_rgba(232,121,249,0.28)]',
+      label: pageVisual.headlineSuffix,
+      className: pageVisual.badgeClass,
+      dotClass: pageVisual.dotClass,
+      tileClass: pageVisual.tileClass,
       isUrgent: true,
     };
   }
@@ -1133,13 +1133,17 @@ export function StaffFloorStage({
     (heroAction.kind === 'guest_page' && acknowledgingPageId === heroAction.page.id) ||
     ((heroAction.kind === 'pickup_ready' || heroAction.kind === 'in_transit') && confirmingPickup);
 
-  const isPageBillOut =
-    heroAction.kind === 'guest_page' && heroAction.page.kind === 'bill_out';
-  const isPageIce =
-    heroAction.kind === 'guest_page' && heroAction.page.kind === 'ice_mixers';
+  const activePageVisual =
+    heroAction.kind === 'guest_page'
+      ? getTablePageVisual(heroAction.page.request_type ?? heroAction.page.kind)
+      : null;
 
   const orbSubText = useMemo(() => {
-    if (heroAction.kind === 'guest_page') return 'TAP TO CONFIRM';
+    if (heroAction.kind === 'guest_page') {
+      const guest = heroAction.page.guest_name?.trim();
+      const hasNamedGuest = Boolean(guest && guest.toLowerCase() !== 'vip guest');
+      return hasNamedGuest ? `${guest} • TAP TO ACKNOWLEDGE` : 'TAP TO ACKNOWLEDGE';
+    }
     if (heroAction.kind === 'pickup_ready') {
       return `${heroAction.boothCode} • ${summarizeTicketItems(heroAction.ticket)}`;
     }
@@ -1159,7 +1163,8 @@ export function StaffFloorStage({
 
   const orbHeadline = useMemo(() => {
     if (heroAction.kind === 'guest_page') {
-      return `${heroAction.boothCode} • ${heroAction.page.label.toUpperCase()}`;
+      const visual = getTablePageVisual(heroAction.page.request_type ?? heroAction.page.kind);
+      return `${heroAction.boothCode} • ${visual.headlineSuffix}`;
     }
     if (heroAction.kind === 'pickup_ready') return 'PICK UP ORDER';
     if (heroAction.kind === 'in_transit') return 'MARK DELIVERED';
@@ -1303,38 +1308,20 @@ export function StaffFloorStage({
           ) : null}
 
           {/* Outer Contextual Rings / Halos (Hidden while Long-Press Clock-Out is active) */}
-          {!isClockOutOverride && heroAction.kind === 'guest_page' && (
+          {!isClockOutOverride && heroAction.kind === 'guest_page' && activePageVisual && (
             <>
               <span
                 aria-hidden="true"
-                className={`pointer-events-none absolute w-48 h-48 rounded-full border-2 staff-page-sonar ${
-                  isPageBillOut
-                    ? 'border-amber-400/80 shadow-[0_0_38px_rgba(251,191,36,0.45)]'
-                    : isPageIce
-                      ? 'border-cyan-400/80 shadow-[0_0_38px_rgba(34,211,238,0.45)]'
-                      : 'border-fuchsia-400/85 shadow-[0_0_40px_rgba(232,121,249,0.5)]'
-                }`}
+                className={`pointer-events-none absolute w-48 h-48 rounded-full border-2 staff-page-sonar ${activePageVisual.sonarOuterClass}`}
               />
               <span
                 aria-hidden="true"
-                className={`pointer-events-none absolute w-48 h-48 rounded-full border staff-page-sonar ${
-                  isPageBillOut
-                    ? 'border-amber-300/65'
-                    : isPageIce
-                      ? 'border-cyan-300/65'
-                      : 'border-purple-300/65'
-                }`}
+                className={`pointer-events-none absolute w-48 h-48 rounded-full border staff-page-sonar ${activePageVisual.sonarMidClass}`}
                 style={{ animationDelay: '0.65s' }}
               />
               <span
                 aria-hidden="true"
-                className={`pointer-events-none absolute w-52 h-52 rounded-full border ${
-                  isPageBillOut
-                    ? 'border-amber-400/45 shadow-[0_0_48px_rgba(251,191,36,0.35)]'
-                    : isPageIce
-                      ? 'border-cyan-400/45 shadow-[0_0_48px_rgba(34,211,238,0.35)]'
-                      : 'border-fuchsia-400/45 shadow-[0_0_48px_rgba(232,121,249,0.38)]'
-                }`}
+                className={`pointer-events-none absolute w-52 h-52 rounded-full border ${activePageVisual.haloClass}`}
               />
             </>
           )}
@@ -1479,12 +1466,8 @@ export function StaffFloorStage({
                 ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
                 : isClockOutHolding
                   ? 'scale-[0.96] bg-gradient-to-br from-rose-600 via-rose-700 to-amber-700 border-2 border-rose-300/85 shadow-[0_0_56px_rgba(244,63,94,0.52),inset_0_2px_20px_rgba(255,255,255,0.28)]'
-                  : heroAction.kind === 'guest_page'
-                    ? isPageBillOut
-                      ? 'active:scale-95 bg-gradient-to-br from-amber-500 via-orange-600 to-fuchsia-700 border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.5),inset_0_2px_18px_rgba(255,255,255,0.28)]'
-                      : isPageIce
-                        ? 'active:scale-95 bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-700 border-2 border-cyan-300/80 shadow-[0_0_54px_rgba(34,211,238,0.48),inset_0_2px_18px_rgba(255,255,255,0.28)]'
-                        : 'active:scale-95 bg-gradient-to-br from-fuchsia-500 via-purple-600 to-rose-600 border-2 border-fuchsia-300/85 shadow-[0_0_58px_rgba(232,121,249,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
+                  : heroAction.kind === 'guest_page' && activePageVisual
+                    ? activePageVisual.orbClass
                     : heroAction.kind === 'pickup_ready'
                       ? 'active:scale-95 bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_56px_rgba(16,185,129,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
                       : heroAction.kind === 'in_transit'
@@ -1653,20 +1636,14 @@ export function StaffFloorStage({
                 }
               >
                 {heroAction.kind === 'guest_page' ? (
-                  <svg
-                    className="staff-bell-alert w-8 h-8 text-white drop-shadow-sm"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                    />
-                  </svg>
+                  <TablePageIcon
+                    requestType={heroAction.page.request_type ?? heroAction.page.kind}
+                    className={
+                      (activePageVisual?.kind ?? 'call_server') === 'call_server'
+                        ? 'staff-bell-alert w-8 h-8 text-white drop-shadow-sm'
+                        : 'w-8 h-8 text-white drop-shadow-sm animate-pulse'
+                    }
+                  />
                 ) : heroAction.kind === 'pickup_ready' ? (
                   <svg
                     className="w-8 h-8 text-white drop-shadow-sm"
@@ -2352,8 +2329,12 @@ export function StaffFloorStage({
                             height: '11.9%',
                           };
 
-                  const statusDotClass = hasPendingPage
-                    ? 'bg-fuchsia-400 animate-ping'
+                  const pendingPageVisual = bState?.pendingPage
+                    ? getTablePageVisual(bState.pendingPage.request_type ?? bState.pendingPage.kind)
+                    : null;
+
+                  const statusDotClass = pendingPageVisual
+                    ? pendingPageVisual.dotClass
                     : hasReadyPickup
                       ? 'bg-emerald-300 animate-ping'
                       : isHeldBooth
