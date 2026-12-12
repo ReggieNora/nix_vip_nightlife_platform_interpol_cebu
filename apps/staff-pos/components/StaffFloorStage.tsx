@@ -348,12 +348,7 @@ export function StaffFloorStage({
   const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
-  const [billOutSplit, setBillOutSplit] = useState<boolean>(false);
-
-  // Automatically reset Bill Out cellular split when switching booths or leaving Tab view
-  useEffect(() => {
-    setBillOutSplit(false);
-  }, [focusedBoothCode, drawerSnap, drawerSubView]);
+  const [isSplitOpen, setIsSplitOpen] = useState<boolean>(false);
 
   // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
   const [clockOutPhase, setClockOutPhase] = useState<'idle' | 'holding' | 'done_flash'>('idle');
@@ -2917,10 +2912,13 @@ export function StaffFloorStage({
                         Closeout • {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                       </span>
                       <div className="flex items-center gap-2">
-                        {billOutSplit && (
+                        {isSplitOpen && (
                           <button
                             type="button"
-                            onClick={() => setBillOutSplit(false)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsSplitOpen(false);
+                            }}
                             aria-label="Collapse payment options back to Bill Out"
                             title="Collapse to Bill Out"
                             className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 border border-purple-400/35 text-purple-200 hover:text-white flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95"
@@ -2930,7 +2928,10 @@ export function StaffFloorStage({
                         )}
                         <button
                           type="button"
-                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'summary')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenCustomerTabModal(focusedBooth.code, 'summary');
+                          }}
                           className="font-semibold text-purple-300 hover:text-white underline underline-offset-2"
                         >
                           Full Bill
@@ -2940,9 +2941,9 @@ export function StaffFloorStage({
 
                     <BillOutCellularBar
                       totalPhp={focusedTabMetrics.remainingBalanceDue}
-                      isSplit={billOutSplit}
-                      onSplitChange={setBillOutSplit}
-                      resetKey={focusedBooth.code}
+                      isSplitOpen={isSplitOpen}
+                      onSplitOpenChange={setIsSplitOpen}
+                      selectedBoothId={focusedBooth.code}
                       leftButton={
                         <button
                           type="button"

@@ -107,7 +107,7 @@ export function CustomerTabModal({
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptUploadError, setReceiptUploadError] = useState('');
   const [inspectingReceiptUrl, setInspectingReceiptUrl] = useState<string | null>(null);
-  const [billOutSplit, setBillOutSplit] = useState(false);
+  const [isSplitOpen, setIsSplitOpen] = useState(false);
 
   const boothTickets = useMemo(() => {
     if (!table) return [];
@@ -153,7 +153,6 @@ export function CustomerTabModal({
     setReceiptStorageMode(null);
     setReceiptUploadError('');
     setUploadingReceipt(false);
-    setBillOutSplit(false);
 
     if (settledRecord) {
       setStep('receipt');
@@ -581,14 +580,17 @@ export function CustomerTabModal({
                   </button>
                 )}
 
-                {billOutSplit && (
+                {isSplitOpen && (
                   <div className="flex items-center justify-between text-[10px] text-purple-200/80 px-0.5">
                     <span className="font-bold uppercase tracking-wider">
                       Select Payment Method
                     </span>
                     <button
                       type="button"
-                      onClick={() => setBillOutSplit(false)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsSplitOpen(false);
+                      }}
                       aria-label="Collapse payment options back to Bill Out"
                       title="Collapse to Bill Out"
                       className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 border border-purple-400/35 text-purple-200 hover:text-white flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95"
@@ -600,9 +602,9 @@ export function CustomerTabModal({
 
                 <BillOutCellularBar
                   totalPhp={balanceDue}
-                  isSplit={billOutSplit}
-                  onSplitChange={setBillOutSplit}
-                  resetKey={table.code}
+                  isSplitOpen={isSplitOpen}
+                  onSplitOpenChange={setIsSplitOpen}
+                  selectedBoothId={table.code}
                   leftButton={
                     <button
                       type="button"
