@@ -564,8 +564,8 @@ export function CustomerTabModal({
                 </div>
               </div>
 
-              {/* 3 Streamlined Payment Methods Footer */}
-              <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+              {/* 3 Streamlined Payment Methods Footer (Borderless Seamless Footer) */}
+              <div className="shrink-0 p-4 bg-transparent space-y-2">
                 {onOpenCompDiscount && (
                   <button
                     type="button"
@@ -578,26 +578,6 @@ export function CustomerTabModal({
                   >
                     <span>{isOwnerMode ? 'Comp / Discount' : 'Request Comp / Discount'}</span>
                   </button>
-                )}
-
-                {isSplitOpen && (
-                  <div className="flex items-center justify-between text-[10px] text-purple-200/80 px-0.5">
-                    <span className="font-bold uppercase tracking-wider">
-                      Select Payment Method
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsSplitOpen(false);
-                      }}
-                      aria-label="Collapse payment options back to Bill Out"
-                      title="Collapse to Bill Out"
-                      className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 border border-purple-400/35 text-purple-200 hover:text-white flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95"
-                    >
-                      ×
-                    </button>
-                  </div>
                 )}
 
                 <BillOutCellularBar
@@ -615,7 +595,10 @@ export function CustomerTabModal({
                     <button
                       type="button"
                       aria-label="Pay via InstaPay GoTyme QR"
-                      onClick={openInstaPayView}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openInstaPayView();
+                      }}
                       className="rounded-2xl bg-[#14C8C8] hover:opacity-90 active:scale-[0.98] flex items-center justify-center p-2.5 shadow-lg shadow-[#14C8C8]/25 transition"
                     >
                       <img
@@ -628,7 +611,10 @@ export function CustomerTabModal({
                   centerButton={
                     <button
                       type="button"
-                      onClick={openCashView}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCashView();
+                      }}
                       className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
                     >
                       <span className="font-display font-extrabold text-sm leading-none">
@@ -643,7 +629,10 @@ export function CustomerTabModal({
                     <button
                       type="button"
                       aria-label="Pay via Maya Card POS (Visa, Mastercard, JCB)"
-                      onClick={openCardTerminalView}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCardTerminalView();
+                      }}
                       className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center shadow-lg shadow-black/40 transition"
                     >
                       <img

@@ -3336,14 +3336,8 @@ export function StaffFloorStage({
                 </div>
               </div>
 
-              {/* Pinned Settle & Bill Out Action Bar (InstaPay QR | Cash | Card Terminal 🧾) */}
-              <div
-                className={`shrink-0 px-4 pt-2.5 pb-4 border-t space-y-2 ${
-                  isFocusedOwners
-                    ? 'border-[#E5B869]/25 bg-[#120D06]'
-                    : 'border-purple-500/20 bg-plum/95'
-                }`}
-              >
+              {/* Pinned Settle & Bill Out Action Bar (Borderless Seamless Footer) */}
+              <div className="shrink-0 px-4 pt-2 pb-4 bg-transparent space-y-2">
                 {focusedState.isSettled ? (
                   <div className="flex items-center gap-2">
                     <div className="flex-1 py-3 px-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 font-display font-extrabold text-xs text-center">
@@ -3378,40 +3372,20 @@ export function StaffFloorStage({
                       <span className="font-bold uppercase tracking-wider">
                         Closeout • {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
                       </span>
-                      <div className="flex items-center gap-2">
-                        {isSplitOpen && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsSplitOpen(false);
-                            }}
-                            aria-label="Collapse payment options back to Bill Out"
-                            title="Collapse to Bill Out"
-                            className={`w-5 h-5 rounded-full border flex items-center justify-center text-[11px] font-bold leading-none transition active:scale-95 ${
-                              isFocusedOwners
-                                ? 'bg-[#E5B869]/15 hover:bg-[#E5B869]/25 border-[#E5B869]/40 text-[#F5D28E]'
-                                : 'bg-white/10 hover:bg-white/20 border-purple-400/35 text-purple-200 hover:text-white'
-                            }`}
-                          >
-                            ×
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenCustomerTabModal(focusedBooth.code, 'summary');
-                          }}
-                          className={`font-semibold underline underline-offset-2 ${
-                            isFocusedOwners
-                              ? 'text-[#E5B869] hover:text-[#F7DC9E]'
-                              : 'text-purple-300 hover:text-white'
-                          }`}
-                        >
-                          Full Bill
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenCustomerTabModal(focusedBooth.code, 'summary');
+                        }}
+                        className={`font-semibold underline underline-offset-2 ${
+                          isFocusedOwners
+                            ? 'text-[#E5B869] hover:text-[#F7DC9E]'
+                            : 'text-purple-300 hover:text-white'
+                        }`}
+                      >
+                        Full Bill
+                      </button>
                     </div>
 
                     <BillOutCellularBar
@@ -3424,7 +3398,10 @@ export function StaffFloorStage({
                         <button
                           type="button"
                           aria-label="Pay via InstaPay GoTyme QR"
-                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'instapay')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenCustomerTabModal(focusedBooth.code, 'instapay');
+                          }}
                           className="rounded-2xl bg-[#14C8C8] hover:opacity-90 active:scale-[0.98] flex items-center justify-center p-2.5 shadow-lg shadow-[#14C8C8]/25 transition"
                         >
                           <img
@@ -3437,7 +3414,10 @@ export function StaffFloorStage({
                       centerButton={
                         <button
                           type="button"
-                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'cash')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenCustomerTabModal(focusedBooth.code, 'cash');
+                          }}
                           className="py-2.5 px-2 rounded-2xl bg-[#16A36E] text-white hover:opacity-90 active:scale-[0.98] flex flex-col items-center justify-center gap-1 shadow-lg shadow-[#16A36E]/25 transition"
                         >
                           <span className="font-display font-extrabold text-sm leading-none">
@@ -3452,7 +3432,10 @@ export function StaffFloorStage({
                         <button
                           type="button"
                           aria-label="Pay via Maya Card POS (Visa, Mastercard, JCB)"
-                          onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'card_terminal')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenCustomerTabModal(focusedBooth.code, 'card_terminal');
+                          }}
                           className="py-2.5 px-2 rounded-2xl bg-[#112432] border border-[#75EEA5]/30 text-white hover:bg-[#162e3f] active:scale-[0.98] flex flex-col items-center justify-center shadow-lg shadow-black/40 transition"
                         >
                           <img

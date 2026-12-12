@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { formatPhpCurrency } from '@nix/database';
 
 interface BillOutCellularBarProps {
-  /** Active bill balance due in PHP (formatted dynamically into BILL OUT • ₱{total}) */
+  /** Active bill balance due in PHP (used for accessible screen-reader labeling) */
   totalPhp: number;
   /** Stable boolean controlling whether the 3 payment buttons are split open */
   isSplitOpen: boolean;
@@ -23,6 +23,7 @@ interface BillOutCellularBarProps {
 /**
  * Standalone top-level closeout bar with deterministic, GPU-accelerated
  * horizontal cellular split from a single BILL OUT pill into 3 existing buttons.
+ * Reforms automatically on any outside tap when split open.
  */
 export function BillOutCellularBar({
   totalPhp,
@@ -34,11 +35,29 @@ export function BillOutCellularBar({
   centerButton,
   rightButton,
 }: BillOutCellularBarProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+
   // Reset strictly when switching to a different booth (never on general re-renders)
   useEffect(() => {
     onSplitOpenChange(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBoothId]);
+
+  // Tap-anywhere-outside listener active only while split open -> smoothly reforms into BILL OUT
+  useEffect(() => {
+    if (!isSplitOpen) return;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (containerRef.current && target && containerRef.current.contains(target)) {
+        return;
+      }
+      onSplitOpenChange(false);
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+    };
+  }, [isSplitOpen, onSplitOpenChange]);
 
   const safeTotalPhp = Number.isFinite(totalPhp) ? Math.max(0, totalPhp) : 0;
   const formattedTotal = formatPhpCurrency(safeTotalPhp);
@@ -50,7 +69,9 @@ export function BillOutCellularBar({
 
   return (
     <div
+      ref={containerRef}
       className="relative h-[60px] w-full"
+      onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       {/* State A (!isSplitOpen): Single full-width BILL OUT pill */}
@@ -78,12 +99,8 @@ export function BillOutCellularBar({
             theme === 'gold' ? 'via-[#E5B869]/65' : 'via-amber-300/45'
           }`}
         />
-        <span className="relative z-10 inline-flex items-center gap-2 font-display text-sm font-semibold tracking-[0.08em] uppercase tabular-nums">
-          <span>BILL OUT</span>
-          <span className={theme === 'gold' ? 'text-[#E5B869]' : 'text-amber-300/85'}>•</span>
-          <span className={`font-extrabold ${theme === 'gold' ? 'text-[#F7DC9E]' : 'text-amber-100'}`}>
-            {formattedTotal}
-          </span>
+        <span className="relative z-10 font-display text-sm font-extrabold tracking-[0.12em] uppercase">
+          BILL OUT
         </span>
       </button>
 
@@ -96,6 +113,7 @@ export function BillOutCellularBar({
       >
         {/* Left button (InstaPay): translateX(100%) scaleX(0.6) opacity-0 -> translateX(0) scaleX(1) opacity-100 */}
         <div
+          onClick={(e) => e.stopPropagation()}
           className={`flex [&>*]:w-full [&>*]:h-full transition-all duration-[350ms] ease-[cubic-bezier(0.22,1.35,0.36,1)] will-change-transform ${
             isSplitOpen
               ? 'translate-x-0 scale-x-100 opacity-100'
@@ -107,6 +125,7 @@ export function BillOutCellularBar({
 
         {/* Center button (Cash): scaleX(0.5) opacity-0 -> scaleX(1) opacity-100 */}
         <div
+          onClick={(e) => e.stopPropagation()}
           className={`flex [&>*]:w-full [&>*]:h-full transition-all duration-[350ms] ease-[cubic-bezier(0.22,1.35,0.36,1)] will-change-transform ${
             isSplitOpen
               ? 'scale-x-100 opacity-100'
@@ -118,6 +137,7 @@ export function BillOutCellularBar({
 
         {/* Right button (Maya): translateX(-100%) scaleX(0.6) opacity-0 -> translateX(0) scaleX(1) opacity-100 */}
         <div
+          onClick={(e) => e.stopPropagation()}
           className={`flex [&>*]:w-full [&>*]:h-full transition-all duration-[350ms] ease-[cubic-bezier(0.22,1.35,0.36,1)] will-change-transform ${
             isSplitOpen
               ? 'translate-x-0 scale-x-100 opacity-100'
