@@ -3337,7 +3337,7 @@ export function StaffFloorStage({
               </div>
 
               {/* Pinned Settle & Bill Out Action Bar (Borderless Seamless Footer) */}
-              <div className="shrink-0 px-4 pt-2 pb-4 bg-transparent space-y-2">
+              <div className="shrink-0 px-4 pt-1 pb-4 bg-transparent">
                 {focusedState.isSettled ? (
                   <div className="flex items-center gap-2">
                     <div className="flex-1 py-3 px-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 font-display font-extrabold text-xs text-center">
@@ -3363,32 +3363,7 @@ export function StaffFloorStage({
                     </button>
                   </div>
                 ) : (
-                  <>
-                    <div
-                      className={`flex items-center justify-between text-[10px] ${
-                        isFocusedOwners ? 'text-[#C8B99E]' : 'text-purple-200/80'
-                      }`}
-                    >
-                      <span className="font-bold uppercase tracking-wider">
-                        Closeout • {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenCustomerTabModal(focusedBooth.code, 'summary');
-                        }}
-                        className={`font-semibold underline underline-offset-2 ${
-                          isFocusedOwners
-                            ? 'text-[#E5B869] hover:text-[#F7DC9E]'
-                            : 'text-purple-300 hover:text-white'
-                        }`}
-                      >
-                        Full Bill
-                      </button>
-                    </div>
-
-                    <BillOutCellularBar
+                  <BillOutCellularBar
                       totalPhp={focusedTabMetrics.remainingBalanceDue}
                       isSplitOpen={isSplitOpen}
                       onSplitOpenChange={setIsSplitOpen}
@@ -3447,7 +3422,6 @@ export function StaffFloorStage({
                         </button>
                       }
                     />
-                  </>
                 )}
               </div>
             </div>
