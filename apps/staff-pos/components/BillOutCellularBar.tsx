@@ -41,6 +41,7 @@ export function BillOutCellularBar({
   const prevResetKeyRef = useRef(resetKey);
 
   const clearTimers = () => {
+    if (typeof window === 'undefined') return;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -106,7 +107,8 @@ export function BillOutCellularBar({
     }, PINCH_DURATION_MS);
   };
 
-  const formattedTotal = formatPhpCurrency(totalPhp);
+  const safeTotalPhp = Number.isFinite(totalPhp) ? Math.max(0, totalPhp) : 0;
+  const formattedTotal = formatPhpCurrency(safeTotalPhp);
 
   if (phase === 'collapsed' || phase === 'pinching') {
     const isPinching = phase === 'pinching';

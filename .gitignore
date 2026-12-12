@@ -5,6 +5,7 @@ node_modules
 
 # next.js & turborepo
 .next
+.next-dev
 out
 .turbo
 build
