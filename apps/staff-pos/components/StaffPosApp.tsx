@@ -8,9 +8,13 @@ import {
   getAssignedServerForBooth,
   INTERPOL_PROMOTERS,
   INTERPOL_VIP_TABLES,
+  isSpiritBottleCategory,
+  parseCartSkuKey,
+  resolveCartLineItem,
   resolveFloorServer,
   syncPilotApprovedComps,
   useFloorAssignments,
+  useLiveMenuCatalog,
   useLiveTickets,
   useServerRatings,
   useTablePages,
@@ -299,10 +303,11 @@ function buildShiftClockOutSummary(
       const lineTotal = item.qty * item.unit_price_php;
       totalSalesPhp += lineTotal;
 
-      const catalogEntry = CATALOG_BY_ID.get(item.sku_id);
+      const parsedSku = parseCartSkuKey(item.sku_id);
+      const catalogEntry = CATALOG_BY_ID.get(parsedSku.baseSlug);
       const isBottle = catalogEntry
-        ? catalogEntry.category === 'bottle'
-        : item.unit_price_php >= 4000;
+        ? parsedSku.serveMode !== 'shot' && isSpiritBottleCategory(catalogEntry.category)
+        : item.unit_price_php >= 2000;
 
       if (isBottle) {
         bottlesSoldCount += item.qty;
@@ -907,12 +912,17 @@ export function StaffPosApp() {
     });
 
     if (willBeOut) {
-      // Remove from active cart if currently staged
+      // Remove any bottle/shot/variant cart entries matching this base slug
       setCart((prev) => {
-        if (!prev[skuId]) return prev;
+        let changed = false;
         const clone = { ...prev };
-        delete clone[skuId];
-        return clone;
+        for (const key of Object.keys(clone)) {
+          if (parseCartSkuKey(key).baseSlug === skuId) {
+            delete clone[key];
+            changed = true;
+          }
+        }
+        return changed ? clone : prev;
       });
       showToast(`86'd: ${catalogItem?.shortName || skuId} — disabled on Order menu`, 'warn');
     } else {
@@ -1239,14 +1249,17 @@ export function StaffPosApp() {
     tablesWithLiveSpend.find((t) => t.code === selectedTableId) ||
     activeBooths[0];
 
+  const { items: liveMenuCatalog } = useLiveMenuCatalog();
+
   const cartItems = useMemo<DrinkTicketItem[]>(() => {
-    return VIP_DRINK_CATALOG.filter((item) => (cart[item.sku_id] ?? 0) > 0).map((item) => ({
-      sku_id: item.sku_id,
-      name: item.name,
-      qty: cart[item.sku_id] ?? 0,
-      unit_price_php: item.unit_price_php,
-    }));
-  }, [cart]);
+    const resolved: DrinkTicketItem[] = [];
+    for (const [cartKey, qty] of Object.entries(cart)) {
+      if (!qty || qty <= 0) continue;
+      const line = resolveCartLineItem(cartKey, qty, liveMenuCatalog);
+      if (line) resolved.push(line);
+    }
+    return resolved;
+  }, [cart, liveMenuCatalog]);
 
   const adjustCart = (skuId: string, delta: number) => {
     if (activeAttendance && !activeAttendance.clockedIn) {
@@ -1254,8 +1267,9 @@ export function StaffPosApp() {
       showToast('Clock in to unlock order entry', 'warn');
       return;
     }
-    if (delta > 0 && outOfStockSkus[skuId]) {
-      const item = VIP_DRINK_CATALOG.find((c) => c.sku_id === skuId);
+    const { baseSlug } = parseCartSkuKey(skuId);
+    if (delta > 0 && outOfStockSkus[baseSlug]) {
+      const item = liveMenuCatalog.find((c) => c.sku_id === baseSlug);
       showToast(`${item?.shortName || 'Item'} is 86'd / Sold Out`, 'warn');
       return;
     }

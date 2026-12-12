@@ -78,16 +78,58 @@ export interface PromoterAttribution {
   total_volume_php: number;
 }
 
-export type DrinkCatalogCategory = 'bottle' | 'mixer' | 'chaser';
+export type DrinkCatalogCategory =
+  | 'whisky'
+  | 'scotch'
+  | 'bourbon'
+  | 'tequila'
+  | 'vodka'
+  | 'gin'
+  | 'liqueur'
+  | 'champagne'
+  | 'cognac'
+  | 'wines'
+  | 'beers'
+  | 'cocktails'
+  | 'mixers'
+  | 'food'
+  | 'tobacco';
+
+export interface MenuCategoryMeta {
+  id: DrinkCatalogCategory;
+  label: string;
+  shortLabel: string;
+  isSpiritBottle?: boolean;
+}
 
 export interface DrinkCatalogItem {
   sku_id: string;
+  slug: string;
   name: string;
   shortName: string;
   category: DrinkCatalogCategory;
   unit_price_php: number;
+  bottle_price: number;
+  shot_price?: number | null;
+  variants?: string[];
   badge?: string;
-  imageUrl?: string;
+  imageUrl: string;
+  is_available?: boolean;
+  sort_order: number;
+}
+
+export interface MenuItemRow {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  bottle_price: number;
+  shot_price: number | null;
+  variants: string[] | null;
+  image_url: string;
+  is_available: boolean;
+  sort_order: number;
+  created_at?: string;
 }
 
 export interface TicketBottleImage {

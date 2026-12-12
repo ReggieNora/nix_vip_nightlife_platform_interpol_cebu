@@ -1,3 +1,4 @@
+import { VIP_PREORDER_BOTTLES } from '@nix/database';
 import type { BottleItem, EventNight, FloorplanTable, PromoterRecord } from './types';
 
 export const VENUE_CONFIG = {
@@ -60,12 +61,12 @@ export const ZONES = [
   { id: 'hightop' as const, label: 'High-Tops' },
 ];
 
-export const BOTTLE_CATALOG: BottleItem[] = [
-  { id: 'greygoose', name: 'Grey Goose Vodka + Mixers', price: 6500 },
-  { id: 'hennessy', name: 'Hennessy VSOP (700ml)', price: 7800 },
-  { id: 'dj1942', name: 'Don Julio 1942 Añejo', price: 18500 },
-  { id: 'moet', name: 'Moët & Chandon Impérial', price: 8500 },
-];
+export const BOTTLE_CATALOG: BottleItem[] = VIP_PREORDER_BOTTLES.map((item) => ({
+  id: item.slug,
+  name: item.shortName || item.name,
+  price: item.bottle_price,
+  imageUrl: item.imageUrl,
+}));
 
 export const SEED_PROMOTERS: PromoterRecord[] = [
   {

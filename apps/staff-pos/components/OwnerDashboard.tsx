@@ -4,7 +4,12 @@ import { useMemo, useState } from 'react';
 import {
   formatPhpCurrency,
   INTERPOL_VIP_TABLES,
+  isSpiritBottleCategory,
+  MENU_CATEGORIES,
+  MENU_CATEGORY_LABELS,
+  parseCartSkuKey,
   VIP_DRINK_CATALOG,
+  type DrinkCatalogCategory,
   type DrinkTicket,
   type StaffTableSnapshot,
 } from '@nix/database';
@@ -130,6 +135,18 @@ export function OwnerDashboard({
   const [pulseSubTab, setPulseSubTab] = useState<PulseSubTab>('bottles');
   const [expandedBoothCode, setExpandedBoothCode] = useState<string | null>(null);
 
+  const [stockFilterCat, setStockFilterCat] = useState<'all' | DrinkCatalogCategory>('all');
+  const [stockSearch, setStockSearch] = useState('');
+
+  const filteredStockCatalog = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    return VIP_DRINK_CATALOG.filter((item) => {
+      if (stockFilterCat !== 'all' && item.category !== stockFilterCat) return false;
+      if (!q) return true;
+      return item.name.toLowerCase().includes(q) || item.shortName.toLowerCase().includes(q);
+    });
+  }, [stockFilterCat, stockSearch]);
+
   const metrics = useMemo(() => {
     const settledList = Object.values(settledTabs);
     const settledGcashRecords = settledList.filter((r) => r.method === 'gcash');
@@ -172,10 +189,11 @@ export function OwnerDashboard({
       const poured = isPouredOrCompleted(ticket.status) || isManualOverride(ticket.status);
       if (poured) {
         for (const item of ticket.items) {
-          const catalogEntry = CATALOG_MAP.get(item.sku_id);
+          const parsed = parseCartSkuKey(item.sku_id);
+          const catalogEntry = CATALOG_MAP.get(parsed.baseSlug);
           const isBottle = catalogEntry
-            ? catalogEntry.category === 'bottle'
-            : item.unit_price_php >= 4000;
+            ? parsed.serveMode !== 'shot' && isSpiritBottleCategory(catalogEntry.category)
+            : item.unit_price_php >= 2000;
           if (isBottle) {
             bottlesPouredCount += item.qty;
           }
@@ -213,12 +231,13 @@ export function OwnerDashboard({
 
     for (const ticket of tickets) {
       for (const item of ticket.items) {
-        const catalogEntry = CATALOG_MAP.get(item.sku_id);
+        const parsed = parseCartSkuKey(item.sku_id);
+        const catalogEntry = CATALOG_MAP.get(parsed.baseSlug);
         const displayName = catalogEntry?.shortName || item.name;
         const rev = item.qty * item.unit_price_php;
         const isBottle = catalogEntry
-          ? catalogEntry.category === 'bottle'
-          : item.unit_price_php >= 4000;
+          ? parsed.serveMode !== 'shot' && isSpiritBottleCategory(catalogEntry.category)
+          : item.unit_price_php >= 2000;
 
         const targetMap = isBottle ? bottleTotals : null;
         if (targetMap) {
@@ -891,7 +910,44 @@ export function OwnerDashboard({
             </div>
 
             <div className="space-y-1.5">
-              {VIP_DRINK_CATALOG.map((item) => {
+              <input
+                type="search"
+                value={stockSearch}
+                onChange={(e) => setStockSearch(e.target.value)}
+                placeholder="Filter 86 menu items…"
+                className="w-full rounded-xl bg-[#07040E] border border-purple-900/45 px-2.5 py-1.5 text-[11px] text-white placeholder:text-purple-300/45 focus:outline-none focus:border-purple-400/70"
+              />
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStockFilterCat('all')}
+                  className={`shrink-0 px-2 py-0.5 rounded-lg text-[9.5px] font-bold ${
+                    stockFilterCat === 'all'
+                      ? 'bg-purple-500 text-white'
+                      : 'bg-midnight/85 border border-purple-500/20 text-purple-300/80'
+                  }`}
+                >
+                  All
+                </button>
+                {MENU_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setStockFilterCat(cat.id)}
+                    className={`shrink-0 px-2 py-0.5 rounded-lg text-[9.5px] font-bold ${
+                      stockFilterCat === cat.id
+                        ? 'bg-purple-500 text-white'
+                        : 'bg-midnight/85 border border-purple-500/20 text-purple-300/80'
+                    }`}
+                  >
+                    {cat.shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 max-h-[340px] overflow-y-auto thin-scroll pr-0.5">
+              {filteredStockCatalog.map((item) => {
                 const isOut = Boolean(outOfStockSkus[item.sku_id]);
                 return (
                   <div
@@ -899,12 +955,12 @@ export function OwnerDashboard({
                     className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2.5 transition-colors ${
                       isOut
                         ? 'bg-rose-950/35 border-rose-500/35'
-                        : 'bg-midnight/80 border-purple-500/15'
+                        : 'bg-[#07040E] border-purple-900/40'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
-                        className={`w-8 h-8 shrink-0 rounded-lg bg-[#090514] border border-purple-500/20 overflow-hidden flex items-center justify-center ${
+                        className={`w-8 h-8 shrink-0 rounded-lg bg-[#05030A] border border-purple-900/40 overflow-hidden flex items-center justify-center ${
                           isOut ? 'opacity-45 grayscale' : ''
                         }`}
                       >
@@ -913,7 +969,8 @@ export function OwnerDashboard({
                             src={item.imageUrl}
                             alt=""
                             aria-hidden="true"
-                            className="w-full h-full object-contain p-0.5"
+                            loading="lazy"
+                            className="w-full h-full object-contain p-0.5 mix-blend-lighten"
                           />
                         )}
                       </div>
@@ -926,7 +983,7 @@ export function OwnerDashboard({
                           {item.shortName}
                         </p>
                         <p className="text-[10px] text-purple-300/70 tabular-nums">
-                          {formatPhpCurrency(item.unit_price_php)} • {item.category}
+                          {formatPhpCurrency(item.unit_price_php)} • {MENU_CATEGORY_LABELS[item.category]}
                         </p>
                       </div>
                     </div>

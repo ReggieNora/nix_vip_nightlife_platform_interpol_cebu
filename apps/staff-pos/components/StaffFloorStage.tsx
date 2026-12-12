@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildCartSkuKey,
   formatPhpCurrency,
-  VIP_DRINK_CATALOG,
+  MENU_CATEGORIES,
+  parseCartSkuKey,
+  resolveCartLineItem,
+  useLiveMenuCatalog,
+  type CartServeMode,
   type DrinkCatalogCategory,
   type DrinkTicket,
   type DrinkTicketItem,
@@ -329,9 +334,13 @@ export function StaffFloorStage({
   onInspectTicket,
 }: StaffFloorStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const { items: menuCatalog } = useLiveMenuCatalog();
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded' | 'overview'>('peek');
   const [drawerSubView, setDrawerSubView] = useState<FloorDrawerSubView>('tab');
   const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
+  const [menuSearch, setMenuSearch] = useState<string>('');
+  const [cardServeMode, setCardServeMode] = useState<Record<string, CartServeMode>>({});
+  const [cardSelectedVariant, setCardSelectedVariant] = useState<Record<string, string>>({});
   const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
   const [settleMethod, setSettleMethod] = useState<'gcash' | 'cash'>('gcash');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
@@ -708,17 +717,38 @@ export function StaffFloorStage({
   }, [compRequests, focusedBooth, focusedCodeNorm, focusedState]);
 
   const filteredCatalog = useMemo(() => {
-    if (selectedCategory === 'all') return VIP_DRINK_CATALOG;
-    return VIP_DRINK_CATALOG.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
+    const query = menuSearch.trim().toLowerCase();
+    return menuCatalog.filter((item) => {
+      if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
+      if (!query) return true;
+      if (item.name.toLowerCase().includes(query) || item.shortName.toLowerCase().includes(query)) {
+        return true;
+      }
+      if (item.variants?.some((v) => v.toLowerCase().includes(query))) {
+        return true;
+      }
+      return false;
+    });
+  }, [menuCatalog, menuSearch, selectedCategory]);
 
   const cartItems = useMemo<DrinkTicketItem[]>(() => {
-    return VIP_DRINK_CATALOG.filter((item) => (cart[item.sku_id] ?? 0) > 0).map((item) => ({
-      sku_id: item.sku_id,
-      name: item.name,
-      qty: cart[item.sku_id] ?? 0,
-      unit_price_php: item.unit_price_php,
-    }));
+    const resolved: DrinkTicketItem[] = [];
+    for (const [cartKey, qty] of Object.entries(cart)) {
+      if (!qty || qty <= 0) continue;
+      const line = resolveCartLineItem(cartKey, qty, menuCatalog);
+      if (line) resolved.push(line);
+    }
+    return resolved;
+  }, [cart, menuCatalog]);
+
+  const totalQtyByBaseSlug = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const [cartKey, qty] of Object.entries(cart)) {
+      if (!qty || qty <= 0) continue;
+      const { baseSlug } = parseCartSkuKey(cartKey);
+      counts[baseSlug] = (counts[baseSlug] ?? 0) + qty;
+    }
+    return counts;
   }, [cart]);
 
   const cartCount = useMemo(() => cartItems.reduce((sum, i) => sum + i.qty, 0), [cartItems]);
@@ -2083,18 +2113,40 @@ export function StaffFloorStage({
           </div>
 
           {/* --------------------------------------------------------------- */}
-          {/* SUB-VIEW 1: DRINK & BOTTLE MENU                                 */}
+          {/* SUB-VIEW 1: INTERPOL CEBU DARK-STUDIO MENU                      */}
           {/* --------------------------------------------------------------- */}
           {drawerSubView === 'menu' && (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* Category Filter Pills */}
+              {/* Compact Search Input */}
+              <div className="shrink-0 px-4 pb-1.5">
+                <div className="relative flex items-center">
+                  <input
+                    type="search"
+                    value={menuSearch}
+                    onChange={(e) => setMenuSearch(e.target.value)}
+                    placeholder="Search bottles, cocktails, food, IQOS…"
+                    aria-label="Search Interpol Cebu menu"
+                    className="w-full rounded-xl bg-[#07040E] border border-purple-900/45 focus:border-purple-400/70 focus:outline-none px-3 py-1.5 pr-7 text-[11.5px] text-white placeholder:text-purple-300/45 transition-colors"
+                  />
+                  {menuSearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear menu search"
+                      onClick={() => setMenuSearch('')}
+                      className="absolute right-2 text-[11px] font-bold text-purple-300/70 hover:text-white px-1"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Scrollable Category Filter Pills (All 15 Interpol Categories) */}
               <div className="shrink-0 px-4 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {(
                   [
-                    { id: 'all', label: 'All Menu' },
-                    { id: 'bottle', label: 'VIP Bottles' },
-                    { id: 'mixer', label: 'Mixers' },
-                    { id: 'chaser', label: 'Chasers' },
+                    { id: 'all' as const, label: 'All Menu' },
+                    ...MENU_CATEGORIES.map((c) => ({ id: c.id, label: c.shortLabel })),
                   ] as const
                 ).map((cat) => {
                   const active = selectedCategory === cat.id;
@@ -2106,8 +2158,8 @@ export function StaffFloorStage({
                       onClick={() => setSelectedCategory(cat.id)}
                       className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
                         active
-                          ? 'bg-purple-500 text-white shadow'
-                          : 'bg-plum/90 border border-purple-500/20 text-purple-300/80 hover:text-white'
+                          ? 'bg-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]'
+                          : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80 hover:text-white'
                       }`}
                     >
                       {cat.label}
@@ -2116,47 +2168,65 @@ export function StaffFloorStage({
                 })}
               </div>
 
-              {/* Scrollable 2-Column Catalog Grid */}
+              {/* Scrollable 2-Column Dark-Studio Catalog Grid */}
               <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 grid grid-cols-2 gap-2 content-start">
-                {filteredCatalog.map((item) => {
-                  const qty = cart[item.sku_id] ?? 0;
-                  const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
-                  const showProductPhoto = Boolean(
-                    item.imageUrl && !failedImageSkus[item.sku_id]
-                  );
+                {filteredCatalog.length === 0 ? (
+                  <div className="col-span-2 py-8 text-center">
+                    <p className="text-xs font-semibold text-purple-200/75">
+                      No menu items match &ldquo;{menuSearch}&rdquo;
+                    </p>
+                  </div>
+                ) : (
+                  filteredCatalog.map((item) => {
+                    const hasShot = typeof item.shot_price === 'number' && item.shot_price > 0;
+                    const serveMode: CartServeMode = hasShot
+                      ? (cardServeMode[item.sku_id] ?? 'bottle')
+                      : 'bottle';
+                    const hasVariants = Array.isArray(item.variants) && item.variants.length > 0;
+                    const activeVariant = hasVariants
+                      ? (cardSelectedVariant[item.sku_id] ?? item.variants![0])
+                      : null;
+                    const activeCartKey = buildCartSkuKey(item.sku_id, {
+                      serveMode,
+                      variant: serveMode === 'bottle' ? activeVariant : null,
+                    });
+                    const activeQty = cart[activeCartKey] ?? 0;
+                    const totalItemQty = totalQtyByBaseSlug[item.sku_id] ?? 0;
+                    const displayPrice =
+                      serveMode === 'shot' && hasShot ? item.shot_price! : item.bottle_price;
+                    const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
+                    const showProductPhoto = Boolean(
+                      item.imageUrl && !failedImageSkus[item.sku_id]
+                    );
 
-                  return (
-                    <div
-                      key={item.sku_id}
-                      className={`group relative overflow-hidden rounded-2xl border transition-all flex flex-col justify-between ${
-                        showProductPhoto ? 'min-h-[104px] bg-[#090514]' : 'min-h-[84px] bg-plum/85'
-                      } ${
-                        isOutOfStock
-                          ? 'border-rose-500/40 opacity-65'
-                          : qty > 0
-                            ? 'border-purple-400 shadow-[0_0_18px_rgba(168,85,247,0.35)]'
-                            : 'border-purple-500/20 hover:border-purple-400/45'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        disabled={isOutOfStock}
-                        onClick={() => onAdjustCart(item.sku_id, 1)}
-                        className="relative flex-1 w-full p-2.5 text-left flex flex-col justify-between active:scale-[0.98] disabled:cursor-not-allowed transition-transform"
+                    return (
+                      <div
+                        key={item.sku_id}
+                        className={`group relative overflow-hidden rounded-2xl border transition-all flex flex-col justify-between bg-[#07040E] ${
+                          hasVariants || hasShot ? 'min-h-[126px]' : 'min-h-[108px]'
+                        } ${
+                          isOutOfStock
+                            ? 'border-rose-500/40 opacity-65'
+                            : totalItemQty > 0
+                              ? 'border-purple-400 bg-[#120B24] shadow-[0_0_20px_rgba(168,85,247,0.34)]'
+                              : 'border-purple-900/40 hover:border-purple-500/50'
+                        }`}
                       >
+                        {/* Dark-Studio Product Photograph Flush-Right on #05030A Ground */}
                         {showProductPhoto && (
                           <>
                             <img
                               src={item.imageUrl}
                               alt=""
                               aria-hidden="true"
-                              loading="eager"
+                              loading="lazy"
+                              decoding="async"
                               onError={() =>
                                 setFailedImageSkus((prev) => ({ ...prev, [item.sku_id]: true }))
                               }
-                              className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[64%] object-contain object-right-bottom transition-transform duration-300 ease-out ${
+                              className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten transition-transform duration-300 ease-out ${
                                 isOutOfStock
-                                  ? 'opacity-35 grayscale'
+                                  ? 'opacity-30 grayscale'
                                   : 'opacity-95 group-hover:scale-105'
                               }`}
                             />
@@ -2165,68 +2235,149 @@ export function StaffFloorStage({
                               className="pointer-events-none absolute inset-0"
                               style={{
                                 background: isOutOfStock
-                                  ? 'linear-gradient(135deg, rgba(24, 8, 22, 0.92) 35%, rgba(24, 8, 22, 0.72) 100%)'
-                                  : 'linear-gradient(135deg, rgba(18, 12, 32, 0.92) 35%, rgba(18, 12, 32, 0.45) 100%)',
+                                  ? 'linear-gradient(105deg, rgba(16, 6, 18, 0.94) 38%, rgba(16, 6, 18, 0.72) 100%)'
+                                  : 'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.56) 62%, rgba(7, 4, 14, 0.12) 100%)',
                               }}
                             />
                           </>
                         )}
 
-                        <div className="relative z-10 flex items-start justify-between gap-1">
-                          <span
-                            className={`font-display font-bold text-xs leading-snug drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] pr-1 ${
-                              isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
-                            }`}
-                          >
-                            {item.shortName}
-                          </span>
-                          {!isOutOfStock && qty > 0 && (
-                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
-                              {qty}
+                        <button
+                          type="button"
+                          disabled={isOutOfStock}
+                          onClick={() => onAdjustCart(activeCartKey, 1)}
+                          className="relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 active:scale-[0.98] disabled:cursor-not-allowed transition-transform"
+                        >
+                          {/* Top-Left Bold White Title + Cart Qty Pill */}
+                          <div className="flex items-start justify-between gap-1">
+                            <span
+                              className={`font-display font-bold text-[12px] leading-snug drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)] max-w-[78%] ${
+                                isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
+                              }`}
+                            >
+                              {item.shortName}
                             </span>
-                          )}
-                        </div>
+                            {!isOutOfStock && totalItemQty > 0 && (
+                              <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-purple-400 text-midnight font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow">
+                                {totalItemQty}
+                              </span>
+                            )}
+                          </div>
 
-                        <div className="relative z-10 mt-2 flex items-center justify-between gap-1">
-                          {isOutOfStock ? (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-600/90 border border-rose-300/60 text-[8.5px] font-extrabold uppercase text-white">
-                              86&apos;D / SOLD OUT
-                            </span>
-                          ) : (
-                            <span className="font-display font-extrabold text-xs text-purple-100 tabular-nums drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]">
-                              {formatPhpCurrency(item.unit_price_php)}
-                            </span>
-                          )}
-                        </div>
-                      </button>
+                          {/* Bottom-Left Bold White ₱ Price */}
+                          <div className="flex items-end justify-between gap-1">
+                            {isOutOfStock ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-600/90 border border-rose-300/60 text-[8.5px] font-extrabold uppercase text-white">
+                                86&apos;D / SOLD OUT
+                              </span>
+                            ) : (
+                              <div className="flex flex-col">
+                                <span className="font-display font-extrabold text-[13px] text-white tabular-nums drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)]">
+                                  {formatPhpCurrency(displayPrice)}
+                                </span>
+                                {hasShot && (
+                                  <span className="text-[9px] font-semibold text-purple-300/80 leading-none mt-0.5">
+                                    {serveMode === 'shot' ? 'Per Shot' : 'Full Bottle'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </button>
 
-                      {/* Inline Quick Stepper When Item Is In Cart */}
-                      {!isOutOfStock && qty > 0 && (
-                        <div className="relative z-20 flex items-center justify-between gap-1 px-2 py-1 bg-midnight/90 border-t border-purple-500/25">
-                          <button
-                            type="button"
-                            aria-label={`Remove one ${item.shortName}`}
-                            onClick={() => onAdjustCart(item.sku_id, -1)}
-                            className="w-6 h-5 rounded-md bg-plum border border-purple-500/35 text-purple-100 font-bold text-xs flex items-center justify-center active:scale-90"
-                          >
-                            -
-                          </button>
-                          <span className="text-[10px] font-extrabold text-purple-100 tabular-nums">
-                            {qty}×
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Add one more ${item.shortName}`}
-                            onClick={() => onAdjustCart(item.sku_id, 1)}
-                            className="w-6 h-5 rounded-md bg-purple-600/45 border border-purple-400/50 text-white font-bold text-xs flex items-center justify-center active:scale-90"
-                          >
-                            +
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                        {/* Compact Bottle / Shot Toggle Pill (when shot_price exists) */}
+                        {!isOutOfStock && hasShot && (
+                          <div className="relative z-20 px-2 pb-1.5 flex items-center gap-1">
+                            <div className="inline-flex rounded-lg bg-[#05030A]/90 border border-purple-900/50 p-0.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCardServeMode((prev) => ({ ...prev, [item.sku_id]: 'bottle' }));
+                                }}
+                                className={`px-2 py-0.5 rounded-md text-[9.5px] font-extrabold transition-colors ${
+                                  serveMode === 'bottle'
+                                    ? 'bg-purple-500 text-white'
+                                    : 'text-purple-300/75 hover:text-white'
+                                }`}
+                              >
+                                Bottle
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCardServeMode((prev) => ({ ...prev, [item.sku_id]: 'shot' }));
+                                }}
+                                className={`px-2 py-0.5 rounded-md text-[9.5px] font-extrabold transition-colors ${
+                                  serveMode === 'shot'
+                                    ? 'bg-amber-500 text-midnight'
+                                    : 'text-purple-300/75 hover:text-white'
+                                }`}
+                              >
+                                Shot
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Compact Variant Pill Selector (Wings flavors, Pizza, Shooters, IQOS, ZYN, etc.) */}
+                        {!isOutOfStock && hasVariants && (
+                          <div className="relative z-20 px-2 pb-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                            {item.variants!.map((variant) => {
+                              const selected = activeVariant === variant;
+                              return (
+                                <button
+                                  key={variant}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCardSelectedVariant((prev) => ({
+                                      ...prev,
+                                      [item.sku_id]: variant,
+                                    }));
+                                  }}
+                                  className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[9px] font-bold transition-colors ${
+                                    selected
+                                      ? 'bg-purple-500/85 border-purple-300/70 text-white'
+                                      : 'bg-[#05030A]/85 border-purple-900/50 text-purple-300/75 hover:text-white'
+                                  }`}
+                                >
+                                  {variant}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Inline Quick Stepper When Active Selection Is In Cart */}
+                        {!isOutOfStock && activeQty > 0 && (
+                          <div className="relative z-20 flex items-center justify-between gap-1 px-2 py-1 bg-[#05030A]/95 border-t border-purple-500/25">
+                            <button
+                              type="button"
+                              aria-label={`Remove one ${item.shortName}`}
+                              onClick={() => onAdjustCart(activeCartKey, -1)}
+                              className="w-6 h-5 rounded-md bg-[#120B24] border border-purple-500/35 text-purple-100 font-bold text-xs flex items-center justify-center active:scale-90"
+                            >
+                              -
+                            </button>
+                            <span className="text-[10px] font-extrabold text-purple-100 tabular-nums truncate">
+                              {activeQty}× {serveMode === 'shot' ? 'Shot' : activeVariant || ''}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Add one more ${item.shortName}`}
+                              onClick={() => onAdjustCart(activeCartKey, 1)}
+                              className="w-6 h-5 rounded-md bg-purple-600/45 border border-purple-400/50 text-white font-bold text-xs flex items-center justify-center active:scale-90"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
 
               {/* Pinned Order Notes + Send to Bar Action Footer */}

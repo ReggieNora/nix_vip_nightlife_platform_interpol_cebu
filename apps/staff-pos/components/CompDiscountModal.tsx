@@ -3,7 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   formatPhpCurrency,
+  isSpiritBottleCategory,
   VIP_DRINK_CATALOG,
+  VIP_PREORDER_BOTTLES,
   type DrinkTicket,
 } from '@nix/database';
 import {
@@ -153,14 +155,14 @@ export function CompDiscountModal({
     // offer realistic bottle items from the VIP catalog so staff/owner can always comp a specific bottle
     if (bySku.size === 0) {
       const referenceCap = Math.max(activeTable.currentSpendPhp, activeTable.minSpendPhp, 6500);
-      const flagshipBottles = VIP_DRINK_CATALOG.filter(
-        (c) => c.category === 'bottle' && c.unit_price_php <= referenceCap
+      const flagshipBottles = VIP_PREORDER_BOTTLES.filter(
+        (c) => c.unit_price_php <= referenceCap
       ).slice(0, 4);
 
       const fallbackPool =
         flagshipBottles.length > 0
           ? flagshipBottles
-          : VIP_DRINK_CATALOG.filter((c) => c.category === 'bottle').slice(0, 3);
+          : VIP_DRINK_CATALOG.filter((c) => isSpiritBottleCategory(c.category)).slice(0, 4);
 
       for (const bottle of fallbackPool) {
         bySku.set(bottle.sku_id, {

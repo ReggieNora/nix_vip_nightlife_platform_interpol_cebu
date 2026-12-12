@@ -317,38 +317,81 @@ export function CheckoutOverlay({
               </div>
             </summary>
 
-            <div className="px-3.5 pb-3 pt-1 border-t border-purple-500/15 space-y-2">
+            <div className="px-3 pb-3 pt-2 border-t border-purple-500/15 grid grid-cols-2 gap-2">
               {BOTTLE_CATALOG.map((b) => {
                 const qty = bottleQty[b.id] ?? 0;
                 return (
-                  <div key={b.id} className="flex items-center justify-between py-1">
-                    <div>
-                      <p className="text-xs font-semibold text-white">{b.name}</p>
-                      <p className="text-[11px] text-purple-300 tabular-nums">
+                  <div
+                    key={b.id}
+                    className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[104px] flex flex-col justify-between transition-all ${
+                      qty > 0
+                        ? 'border-purple-400 bg-[#120B24] shadow-[0_0_16px_rgba(168,85,247,0.32)]'
+                        : 'border-purple-900/40'
+                    }`}
+                  >
+                    {b.imageUrl && (
+                      <>
+                        <img
+                          src={b.imageUrl}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[60%] object-contain object-right-bottom mix-blend-lighten opacity-95"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0"
+                          style={{
+                            background:
+                              'linear-gradient(105deg, rgba(7, 4, 14, 0.94) 34%, rgba(7, 4, 14, 0.56) 64%, rgba(7, 4, 14, 0.14) 100%)',
+                          }}
+                        />
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => adjustBottle(b.id, 1)}
+                      className="relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2"
+                    >
+                      <div className="flex items-start justify-between gap-1">
+                        <span className="font-display font-bold text-[11.5px] leading-snug text-white max-w-[78%] drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
+                          {b.name}
+                        </span>
+                        {qty > 0 && (
+                          <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-400 text-midnight font-extrabold text-[9.5px] flex items-center justify-center tabular-nums">
+                            {qty}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
                         {formatPHP(b.price)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label={`Remove ${b.name}`}
-                        onClick={() => adjustBottle(b.id, -1)}
-                        className="w-6 h-6 rounded-lg bg-midnight border border-purple-500/30 text-white text-xs font-bold flex items-center justify-center"
-                      >
-                        -
-                      </button>
-                      <span className="text-xs font-bold text-white w-4 text-center tabular-nums">
-                        {qty}
                       </span>
-                      <button
-                        type="button"
-                        aria-label={`Add ${b.name}`}
-                        onClick={() => adjustBottle(b.id, 1)}
-                        className="w-6 h-6 rounded-lg bg-purple-600/30 border border-purple-400/40 text-purple-200 text-xs font-bold flex items-center justify-center"
-                      >
-                        +
-                      </button>
-                    </div>
+                    </button>
+
+                    {qty > 0 && (
+                      <div className="relative z-20 flex items-center justify-between gap-1 px-2 py-1 bg-[#05030A]/95 border-t border-purple-500/25">
+                        <button
+                          type="button"
+                          aria-label={`Remove ${b.name}`}
+                          onClick={() => adjustBottle(b.id, -1)}
+                          className="w-6 h-5 rounded-md bg-[#120B24] border border-purple-500/35 text-white text-xs font-bold flex items-center justify-center"
+                        >
+                          -
+                        </button>
+                        <span className="text-[10px] font-extrabold text-purple-100 tabular-nums">
+                          {qty}×
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Add ${b.name}`}
+                          onClick={() => adjustBottle(b.id, 1)}
+                          className="w-6 h-5 rounded-md bg-purple-600/45 border border-purple-400/50 text-white text-xs font-bold flex items-center justify-center"
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

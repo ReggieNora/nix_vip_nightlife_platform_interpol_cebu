@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createNixSupabaseClient,
   INTERPOL_VIP_TABLES,
+  isSpiritBottleCategory,
   useLiveTickets,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
@@ -707,8 +708,10 @@ export function BarDispatchKiosk() {
   const handleSimulateIncoming = useCallback(async () => {
     const table = DEMO_TABLES[Math.floor(Math.random() * DEMO_TABLES.length)];
     const staff = DEMO_SERVERS[Math.floor(Math.random() * DEMO_SERVERS.length)];
-    const bottle = VIP_DRINK_CATALOG[Math.floor(Math.random() * 6)];
-    const mixer = VIP_DRINK_CATALOG[6 + Math.floor(Math.random() * 4)];
+    const bottles = VIP_DRINK_CATALOG.filter((item) => isSpiritBottleCategory(item.category));
+    const mixers = VIP_DRINK_CATALOG.filter((item) => item.category === 'mixers');
+    const bottle = bottles[Math.floor(Math.random() * bottles.length)] ?? VIP_DRINK_CATALOG[0];
+    const mixer = mixers[Math.floor(Math.random() * mixers.length)] ?? VIP_DRINK_CATALOG[0];
 
     await submit({
       table_id: table,

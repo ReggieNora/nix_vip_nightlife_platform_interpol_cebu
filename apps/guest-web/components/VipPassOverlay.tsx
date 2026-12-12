@@ -5,13 +5,17 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   getBoothPilotInfo,
   INTERPOL_FLOOR_SERVERS,
+  MENU_CATEGORIES,
   normalizeBoothCode,
   TABLE_PAGE_COOLDOWN_SECONDS,
   TABLE_PAGE_OPTIONS,
   useFloorAssignments,
+  useLiveMenuCatalog,
   useLiveTickets,
   useServerRatings,
   useTablePages,
+  type CartServeMode,
+  type DrinkCatalogCategory,
   type TablePageKind,
 } from '@nix/database';
 import { formatPHP } from '@/lib/mock-data';
@@ -180,6 +184,23 @@ export function VipPassOverlay({
   const deliveredClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
+  const [drawerPanelTab, setDrawerPanelTab] = useState<'tab' | 'menu'>('tab');
+  const [guestMenuCategory, setGuestMenuCategory] = useState<'all' | DrinkCatalogCategory>('all');
+  const [guestMenuSearch, setGuestMenuSearch] = useState<string>('');
+  const [guestMenuServeMode, setGuestMenuServeMode] = useState<Record<string, CartServeMode>>({});
+  const { items: guestMenuCatalog } = useLiveMenuCatalog();
+
+  const filteredGuestMenu = useMemo(() => {
+    const query = guestMenuSearch.trim().toLowerCase();
+    return guestMenuCatalog.filter((item) => {
+      if (guestMenuCategory !== 'all' && item.category !== guestMenuCategory) return false;
+      if (!query) return true;
+      if (item.name.toLowerCase().includes(query) || item.shortName.toLowerCase().includes(query)) {
+        return true;
+      }
+      return Boolean(item.variants?.some((v) => v.toLowerCase().includes(query)));
+    });
+  }, [guestMenuCatalog, guestMenuCategory, guestMenuSearch]);
   const [wheelIndex, setWheelIndex] = useState<number>(0);
   const [wheelProgress, setWheelProgress] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -2148,39 +2169,57 @@ export function VipPassOverlay({
           )}
         </section>
 
-        {/* 3. COMPACT BOTTOM PANEL WITH VIEW SWITCHER (LIVE TAB | SHOW ENTRY QR) */}
+        {/* 3. COMPACT BOTTOM PANEL WITH VIEW SWITCHER (LIVE TAB | MENU | ENTRY QR) */}
         <section
-          aria-label="Live tab and entry QR controls"
+          aria-label="Live tab, Interpol menu, and entry QR controls"
           className={`flex-1 min-h-0 rounded-2xl bg-plum/90 border flex flex-col overflow-hidden transition-colors ${
             isTabSettled ? 'border-emerald-400/45 shadow-[0_0_24px_rgba(16,185,129,0.14)]' : 'border-purple-500/25'
           }`}
         >
           {/* Segmented View Switcher Header */}
-          <div className="shrink-0 p-2 border-b border-purple-500/15 grid grid-cols-2 gap-1.5 bg-midnight/50">
+          <div className="shrink-0 p-2 border-b border-purple-500/15 grid grid-cols-3 gap-1.5 bg-midnight/50">
             <button
               type="button"
-              aria-pressed={!showEntryQrModal}
-              onClick={() => setShowEntryQrModal(false)}
-              className={`py-1.5 px-2.5 rounded-xl border font-display font-extrabold text-[11px] shadow-sm inline-flex items-center justify-center gap-1.5 transition-all ${
-                isTabSettled
-                  ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
-                  : 'bg-purple-600/35 border-purple-400/50 text-white'
+              aria-pressed={drawerPanelTab === 'tab' && !showEntryQrModal}
+              onClick={() => {
+                setShowEntryQrModal(false);
+                setDrawerPanelTab('tab');
+              }}
+              className={`py-1.5 px-2 rounded-xl border font-display font-extrabold text-[11px] shadow-sm inline-flex items-center justify-center gap-1 transition-all ${
+                drawerPanelTab === 'tab' && !showEntryQrModal
+                  ? isTabSettled
+                    ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+                    : 'bg-purple-600/35 border-purple-400/50 text-white'
+                  : 'bg-midnight/85 hover:bg-velvet border-purple-500/25 text-purple-200 hover:text-white'
               }`}
             >
               <span>Live Tab</span>
               {isTabSettled && (
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/30 border border-emerald-300/60 text-[8.5px] font-extrabold uppercase tracking-wider text-emerald-100">
-                  TAB SETTLED
-                </span>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
               )}
             </button>
             <button
               type="button"
+              aria-pressed={drawerPanelTab === 'menu' && !showEntryQrModal}
+              onClick={() => {
+                setShowEntryQrModal(false);
+                setDrawerPanelTab('menu');
+              }}
+              className={`py-1.5 px-2 rounded-xl border font-display font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-all ${
+                drawerPanelTab === 'menu' && !showEntryQrModal
+                  ? 'bg-purple-600/35 border-purple-400/50 text-white shadow-sm'
+                  : 'bg-midnight/85 hover:bg-velvet border-purple-500/25 text-purple-200 hover:text-white'
+              }`}
+            >
+              <span>Menu</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowEntryQrModal(true)}
-              className="py-1.5 px-2.5 rounded-xl bg-midnight/85 hover:bg-velvet border border-purple-500/25 text-purple-200 hover:text-white font-display font-bold text-[11px] inline-flex items-center justify-center gap-1.5 transition-all"
+              className="py-1.5 px-2 rounded-xl bg-midnight/85 hover:bg-velvet border border-purple-500/25 text-purple-200 hover:text-white font-display font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-all"
             >
               <svg
-                className="w-3.5 h-3.5 text-purple-300"
+                className="w-3.5 h-3.5 text-purple-300 shrink-0"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
@@ -2193,11 +2232,143 @@ export function VipPassOverlay({
                   d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h2m2 0h2m-6-3v6m4-3v3"
                 />
               </svg>
-              <span>Show Entry QR</span>
+              <span>Entry QR</span>
             </button>
           </div>
 
-          {/* Live Tab Content (Internal Scroll Only When 3+ Bottles Ordered) */}
+          {drawerPanelTab === 'menu' ? (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 gap-2">
+              <input
+                type="search"
+                value={guestMenuSearch}
+                onChange={(e) => setGuestMenuSearch(e.target.value)}
+                placeholder="Search bottles, cocktails, bar chow…"
+                aria-label="Search Interpol Cebu menu"
+                className="shrink-0 w-full rounded-xl bg-[#07040E] border border-purple-900/45 focus:border-purple-400/70 focus:outline-none px-2.5 py-1.5 text-[11px] text-white placeholder:text-purple-300/45"
+              />
+
+              <div className="shrink-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setGuestMenuCategory('all')}
+                  className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                    guestMenuCategory === 'all'
+                      ? 'bg-purple-500 text-white'
+                      : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80'
+                  }`}
+                >
+                  All
+                </button>
+                {MENU_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setGuestMenuCategory(cat.id)}
+                    className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                      guestMenuCategory === cat.id
+                        ? 'bg-purple-500 text-white'
+                        : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80'
+                    }`}
+                  >
+                    {cat.shortLabel}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-0.5 grid grid-cols-2 gap-2 content-start">
+                {filteredGuestMenu.map((item) => {
+                  const hasShot = typeof item.shot_price === 'number' && item.shot_price > 0;
+                  const serveMode: CartServeMode = hasShot
+                    ? (guestMenuServeMode[item.sku_id] ?? 'bottle')
+                    : 'bottle';
+                  const price =
+                    serveMode === 'shot' && hasShot ? item.shot_price! : item.bottle_price;
+
+                  return (
+                    <div
+                      key={item.sku_id}
+                      className="group relative overflow-hidden rounded-2xl border border-purple-900/40 bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5"
+                    >
+                      {item.imageUrl && (
+                        <>
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            decoding="async"
+                            className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten opacity-95"
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              background:
+                                'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.54) 64%, rgba(7, 4, 14, 0.12) 100%)',
+                            }}
+                          />
+                        </>
+                      )}
+
+                      <div className="relative z-10 space-y-1 max-w-[78%]">
+                        <p className="font-display font-bold text-[11.5px] leading-snug text-white drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
+                          {item.shortName}
+                        </p>
+                        {item.variants && item.variants.length > 0 && (
+                          <p className="text-[9px] text-purple-300/75 leading-tight line-clamp-2">
+                            {item.variants.join(' • ')}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="relative z-10 mt-2 flex items-end justify-between gap-1">
+                        <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
+                          {formatPHP(price)}
+                        </span>
+                        {hasShot && (
+                          <div className="inline-flex rounded-md bg-[#05030A]/90 border border-purple-900/50 p-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGuestMenuServeMode((prev) => ({
+                                  ...prev,
+                                  [item.sku_id]: 'bottle',
+                                }))
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
+                                serveMode === 'bottle'
+                                  ? 'bg-purple-500 text-white'
+                                  : 'text-purple-300/75'
+                              }`}
+                            >
+                              Btl
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGuestMenuServeMode((prev) => ({
+                                  ...prev,
+                                  [item.sku_id]: 'shot',
+                                }))
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
+                                serveMode === 'shot'
+                                  ? 'bg-amber-500 text-midnight'
+                                  : 'text-purple-300/75'
+                              }`}
+                            >
+                              Shot
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+          /* Live Tab Content (Internal Scroll Only When 3+ Bottles Ordered) */
           <div className="flex-1 min-h-0 flex flex-col justify-between p-3 gap-2 overflow-hidden tabular-nums">
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-0.5 space-y-1.5">
               {isTabSettled ? (
@@ -2388,6 +2559,7 @@ export function VipPassOverlay({
               </div>
             </div>
           </div>
+          )}
         </section>
           </div>
         </div>
