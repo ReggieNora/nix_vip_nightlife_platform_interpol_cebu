@@ -1084,20 +1084,65 @@ export function VipPassOverlay({
 
   const isPendingVerification = passBadgeLabel === 'PENDING VERIFICATION';
   const isPayAtDoor = passBadgeLabel === 'PAY AT DOOR';
+  const isOwnersTable = Boolean(
+    booking &&
+      (normalizeBoothCode(booking.tableId) === "OWNER'S TABLE" ||
+        booking.tableName.toUpperCase().includes('OWNER'))
+  );
 
   const renderFastPassCard = (qrSize: number) => (
-    <div className="w-full rounded-3xl vip-pass-card p-4 relative overflow-hidden">
-      <div className="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-fuchsia-500/20 blur-xl pointer-events-none" />
+    <div
+      className={`w-full rounded-3xl p-4 relative overflow-hidden ${
+        isOwnersTable
+          ? 'bg-gradient-to-b from-[#1E160A] via-[#161108] to-[#0D0904] border border-[#E5B869]/80 shadow-[0_0_32px_rgba(229,184,105,0.28)]'
+          : 'vip-pass-card'
+      }`}
+    >
+      <div
+        className={`absolute -right-8 -top-8 w-28 h-28 rounded-full blur-xl pointer-events-none ${
+          isOwnersTable ? 'bg-[#E5B869]/25' : 'bg-fuchsia-500/20'
+        }`}
+      />
 
-      <div className="flex items-start justify-between border-b border-purple-400/20 pb-3 gap-2">
+      <div
+        className={`flex items-start justify-between border-b pb-3 gap-2 ${
+          isOwnersTable ? 'border-[#E5B869]/25' : 'border-purple-400/20'
+        }`}
+      >
         <div className="min-w-0">
-          <span className="text-[10px] tracking-[0.22em] text-purple-300 font-bold uppercase block">
-            VIP FAST-PASS
-          </span>
-          <h2 className="font-display font-extrabold text-xl text-white mt-0.5 truncate">
+          <div className="flex items-center gap-1.5">
+            {isOwnersTable && (
+              <svg
+                className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+              </svg>
+            )}
+            <span
+              className={`text-[10px] tracking-[0.22em] font-bold uppercase block ${
+                isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300'
+              }`}
+            >
+              {isOwnersTable ? "OWNER'S FLAGSHIP PASS" : 'VIP FAST-PASS'}
+            </span>
+          </div>
+          <h2
+            className={`font-display font-extrabold text-xl mt-0.5 truncate ${
+              isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+            }`}
+          >
             {booking.tableName.toUpperCase()}
           </h2>
-          <p className="text-xs text-purple-200/80 mt-0.5">{booking.dateLabel} • 10:30 PM</p>
+          <p
+            className={`text-xs mt-0.5 ${
+              isOwnersTable ? 'text-[#F5D28E]/80' : 'text-purple-200/80'
+            }`}
+          >
+            {booking.dateLabel} • 10:30 PM
+          </p>
         </div>
         <div className="text-right shrink-0">
           <span
@@ -1106,12 +1151,18 @@ export function VipPassOverlay({
                 ? 'bg-amber-500/20 text-amber-200 border-amber-400/45'
                 : isPayAtDoor
                   ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45'
-                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+                  : isOwnersTable
+                    ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/45'
+                    : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
             }`}
           >
             {passBadgeLabel}
           </span>
-          <p className="font-display font-extrabold text-sm text-white mt-1 tabular-nums">
+          <p
+            className={`font-display font-extrabold text-sm mt-1 tabular-nums ${
+              isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+            }`}
+          >
             {isPayAtDoor ? `Min ${formatPHP(booking.minSpend)}` : formatPHP(booking.deposit)}
           </p>
         </div>
@@ -1121,14 +1172,20 @@ export function VipPassOverlay({
       <div className="my-4 flex flex-col items-center text-center">
         <div
           className={`relative p-5 rounded-full border-2 flex items-center justify-center shadow-[0_12px_36px_rgba(0,0,0,0.65)] ${
-            isPendingVerification
-              ? 'bg-gradient-to-b from-amber-500/20 via-[#160D2E] to-[#0B0618] border-amber-400/65 shadow-[0_0_32px_rgba(245,158,11,0.28)]'
-              : isPayAtDoor
-                ? 'bg-gradient-to-b from-cyan-500/20 via-[#160D2E] to-[#0B0618] border-cyan-400/60 shadow-[0_0_32px_rgba(6,182,212,0.28)]'
-                : 'bg-gradient-to-b from-purple-500/25 via-[#160D2E] to-[#0B0618] border-purple-400/65 shadow-[0_0_32px_rgba(168,85,247,0.3)]'
+            isOwnersTable
+              ? 'bg-gradient-to-b from-[#E5B869]/25 via-[#1C1409] to-[#0C0904] border-[#E5B869]/85 shadow-[0_0_38px_rgba(229,184,105,0.38)]'
+              : isPendingVerification
+                ? 'bg-gradient-to-b from-amber-500/20 via-[#160D2E] to-[#0B0618] border-amber-400/65 shadow-[0_0_32px_rgba(245,158,11,0.28)]'
+                : isPayAtDoor
+                  ? 'bg-gradient-to-b from-cyan-500/20 via-[#160D2E] to-[#0B0618] border-cyan-400/60 shadow-[0_0_32px_rgba(6,182,212,0.28)]'
+                  : 'bg-gradient-to-b from-purple-500/25 via-[#160D2E] to-[#0B0618] border-purple-400/65 shadow-[0_0_32px_rgba(168,85,247,0.3)]'
           }`}
         >
-          <div className="bg-white p-2.5 rounded-2xl shadow-inner">
+          <div
+            className={`bg-white p-2.5 rounded-2xl shadow-inner ${
+              isOwnersTable ? 'ring-2 ring-[#E5B869]/50' : ''
+            }`}
+          >
             <QRCodeSVG
               value={booking.passCode}
               size={Math.min(qrSize, 132)}
@@ -1139,7 +1196,11 @@ export function VipPassOverlay({
             />
           </div>
         </div>
-        <span className="mt-2.5 font-mono text-xs font-bold tracking-[0.18em] text-purple-100">
+        <span
+          className={`mt-2.5 font-mono text-xs font-bold tracking-[0.18em] ${
+            isOwnersTable ? 'text-[#F7DC9E]' : 'text-purple-100'
+          }`}
+        >
           {booking.passCode}
         </span>
         {booking.paymentReference && (
@@ -1147,16 +1208,35 @@ export function VipPassOverlay({
             InstaPay Ref: {booking.paymentReference}
           </span>
         )}
-        <p className="text-[11px] text-purple-200/80 mt-1">
-          <strong className="text-white">{booking.guestName}</strong> ({booking.guestCount} Pax) •{' '}
-          <span className="text-purple-300 font-semibold">{booking.promoterHandle}</span>
+        <p
+          className={`text-[11px] mt-1 ${
+            isOwnersTable ? 'text-[#F5D28E]/80' : 'text-purple-200/80'
+          }`}
+        >
+          <strong className={isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'}>
+            {booking.guestName}
+          </strong>{' '}
+          ({booking.guestCount} Pax) •{' '}
+          <span
+            className={`font-semibold ${
+              isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300'
+            }`}
+          >
+            {booking.promoterHandle}
+          </span>
         </p>
       </div>
 
-      <div className="pt-2.5 border-t border-dashed border-purple-400/25 flex items-center justify-between text-[11px] text-purple-200/80">
+      <div
+        className={`pt-2.5 border-t border-dashed flex items-center justify-between text-[11px] ${
+          isOwnersTable
+            ? 'border-[#E5B869]/30 text-[#F5D28E]/85'
+            : 'border-purple-400/25 text-purple-200/80'
+        }`}
+      >
         <span className="inline-flex items-center gap-1.5">
           <svg
-            className="w-3.5 h-3.5 text-purple-300"
+            className={`w-3.5 h-3.5 ${isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300'}`}
             viewBox="0 0 24 24"
             fill="none"
             aria-hidden="true"
@@ -1164,16 +1244,26 @@ export function VipPassOverlay({
             <path
               d="M5 3.5L8.6 7.4C9.65 7.05 10.8 6.85 12 6.85C13.2 6.85 14.35 7.05 15.4 7.4L19 3.5L19.6 11.4C19.85 12.2 20 13.05 20 13.95C20 18.1 16.4 20.5 12 20.5C7.6 20.5 4 18.1 4 13.95C4 13.05 4.15 12.2 4.4 11.4L5 3.5Z"
               fill="#07040F"
-              stroke="#C084FC"
+              stroke={isOwnersTable ? '#E5B869' : '#C084FC'}
               strokeWidth="1.6"
               strokeLinejoin="round"
             />
-            <path d="M8.1 12.6L10.4 13.5L8.5 14.3L8.1 12.6Z" fill="#E9D5FF" />
-            <path d="M15.9 12.6L13.6 13.5L15.5 14.3L15.9 12.6Z" fill="#E9D5FF" />
+            <path
+              d="M8.1 12.6L10.4 13.5L8.5 14.3L8.1 12.6Z"
+              fill={isOwnersTable ? '#F7DC9E' : '#E9D5FF'}
+            />
+            <path
+              d="M15.9 12.6L13.6 13.5L15.5 14.3L15.9 12.6Z"
+              fill={isOwnersTable ? '#F7DC9E' : '#E9D5FF'}
+            />
           </svg>
           <span>{isPayAtDoor ? 'Settle at VIP Door' : 'Verified by Nix'}</span>
         </span>
-        <span className="font-bold text-white tabular-nums">
+        <span
+          className={`font-bold tabular-nums ${
+            isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+          }`}
+        >
           Balance: {formatPHP(remainingBalanceDue)}
         </span>
       </div>
@@ -1933,15 +2023,35 @@ export function VipPassOverlay({
           >
             {/* Sleek Centered Pill Grab Handle */}
             <div className="flex justify-center pt-0.5 pb-1">
-              <div className="w-10 h-1 rounded-full bg-purple-400/40" />
+              <div
+                className={`w-10 h-1 rounded-full ${
+                  isOwnersTable ? 'bg-[#E5B869]/55' : 'bg-purple-400/40'
+                }`}
+              />
             </div>
 
             {/* Booth Identity, Server Avatar + Star Rating & Status Pill */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 space-y-1.5">
-                <h2 className="font-display font-extrabold text-sm text-white tracking-wide truncate leading-tight">
-                  {boothInfo.spaceLabel}
-                </h2>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {isOwnersTable && (
+                    <svg
+                      className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                    </svg>
+                  )}
+                  <h2
+                    className={`font-display font-extrabold text-sm tracking-wide truncate leading-tight ${
+                      isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+                    }`}
+                  >
+                    {boothInfo.spaceLabel}
+                  </h2>
+                </div>
                 <div className="flex items-center gap-2 min-w-0">
                   {/* Circular Server Avatar with Bottom-Right Live Status Dot */}
                   <div className="relative shrink-0 w-7 h-7">
@@ -2018,12 +2128,18 @@ export function VipPassOverlay({
                   {isTabSettled ? '100%' : minSpendMet ? 'Min Met' : `${minSpendPct}%`}
                 </span>
               </div>
-              <div className="w-full h-1.5 rounded-full bg-midnight/95 overflow-hidden border border-purple-500/15">
+              <div
+                className={`w-full h-1.5 rounded-full bg-midnight/95 overflow-hidden border ${
+                  isOwnersTable ? 'border-[#E5B869]/35' : 'border-purple-500/15'
+                }`}
+              >
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
                     minSpendMet
                       ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                      : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
+                      : isOwnersTable
+                        ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
+                        : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
                   }`}
                   style={{
                     width: `${Math.max(netOrderedPhp > 0 || isTabSettled ? 6 : 0, minSpendPct)}%`,

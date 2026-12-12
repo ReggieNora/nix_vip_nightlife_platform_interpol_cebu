@@ -1162,6 +1162,11 @@ export function StaffFloorStage({
   );
   const clockOutDashOffset = CLOCK_OUT_RING_CIRCUMFERENCE * (1 - clockOutProgress);
   const isPouringOrb = heroAction.kind === 'pouring' && !isClockOutOverride;
+  const isFocusedOwners = Boolean(
+    focusedBooth && normalizeBoothCode(focusedBooth.code) === "OWNER'S TABLE"
+  );
+  const ownersArcPct = Math.max(0, Math.min(100, focusedTabMetrics.minSpendPct));
+  const ownersArcDashOffset = CLOCK_OUT_RING_CIRCUMFERENCE * (1 - ownersArcPct / 100);
 
   // Count any other booths with urgent pages or ready pickups so the server has peripheral awareness
   const otherUrgentCount = useMemo(() => {
@@ -1345,16 +1350,62 @@ export function StaffFloorStage({
             </>
           )}
 
+          {/* Owner's Table Champagne-Gold Consumable Progress Arc Around Hero Orb */}
+          {!isClockOutOverride && isFocusedOwners && (
+            <svg
+              className="pointer-events-none absolute w-[220px] h-[220px] -rotate-90 z-20 overflow-visible"
+              viewBox="0 0 220 220"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="floor-orb-owners-gold-arc" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#C8943E" />
+                  <stop offset="55%" stopColor="#E5B869" />
+                  <stop offset="100%" stopColor="#F7DC9E" />
+                </linearGradient>
+              </defs>
+              <circle
+                cx="110"
+                cy="110"
+                r={CLOCK_OUT_RING_RADIUS}
+                fill="none"
+                stroke="rgba(229, 184, 105, 0.24)"
+                strokeWidth="3.5"
+              />
+              <circle
+                cx="110"
+                cy="110"
+                r={CLOCK_OUT_RING_RADIUS}
+                fill="none"
+                stroke="url(#floor-orb-owners-gold-arc)"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeDasharray={CLOCK_OUT_RING_CIRCUMFERENCE}
+                strokeDashoffset={ownersArcDashOffset}
+                style={{
+                  transition: 'stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  filter: 'drop-shadow(0 0 10px rgba(229, 184, 105, 0.65))',
+                }}
+              />
+            </svg>
+          )}
+
           {!isClockOutOverride && heroAction.kind === 'idle_add_drink' && (
             <>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-56 h-56 rounded-full bg-purple-500/15 animate-ping"
+                className={`pointer-events-none absolute w-56 h-56 rounded-full animate-ping ${
+                  isFocusedOwners ? 'bg-[#E5B869]/15' : 'bg-purple-500/15'
+                }`}
                 style={{ animationDuration: '2.9s' }}
               />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-52 h-52 rounded-full border border-purple-400/30 shadow-[0_0_50px_rgba(168,85,247,0.36)]"
+                className={`pointer-events-none absolute w-52 h-52 rounded-full border ${
+                  isFocusedOwners
+                    ? 'border-[#E5B869]/75 shadow-[0_0_52px_rgba(229,184,105,0.42)]'
+                    : 'border-purple-400/30 shadow-[0_0_50px_rgba(168,85,247,0.36)]'
+                }`}
               />
             </>
           )}
@@ -1396,7 +1447,9 @@ export function StaffFloorStage({
                           ? 'active:scale-95 bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/65 shadow-[0_0_40px_rgba(251,191,36,0.36),inset_0_2px_18px_rgba(255,255,255,0.25)]'
                           : heroAction.kind === 'order_sent'
                             ? 'active:scale-95 bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-2 border-violet-300/65 shadow-[0_0_44px_rgba(139,92,246,0.45),inset_0_2px_18px_rgba(255,255,255,0.25)]'
-                            : 'active:scale-95 bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
+                            : isFocusedOwners
+                              ? 'active:scale-95 bg-gradient-to-br from-[#35240C] via-[#6B4A18] to-[#261907] border-2 border-[#E5B869]/85 shadow-[0_0_56px_rgba(229,184,105,0.45),inset_0_2px_20px_rgba(247,220,158,0.34)] hover:brightness-110'
+                              : 'active:scale-95 bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110'
             }`}
           >
             {/* Priority 4 Interior: Concave Meniscus Champagne-Amber SVG Wave + Clipped Bubbles */}
@@ -1724,7 +1777,11 @@ export function StaffFloorStage({
       <div
         style={{ transform: drawerTransform }}
         onWheel={drawerSnap === 'peek' ? handleDrawerWheel : undefined}
-        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-t border-x border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)] overflow-hidden ${
+        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden ${
+          isFocusedOwners && !isOverviewOpen
+            ? 'bg-gradient-to-b from-[#1B140A] via-[#130E08] to-midnight border-[#E5B869]/65 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(229,184,105,0.22)]'
+            : 'bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)]'
+        } ${
           isDraggingVertical
             ? 'transition-none'
             : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
@@ -1751,7 +1808,12 @@ export function StaffFloorStage({
         >
           {/* Sleek Centered Pill Grab Handle */}
           <div className="flex justify-center pb-2.5">
-            <span className="w-10 h-1 rounded-full bg-purple-400/40" aria-hidden="true" />
+            <span
+              className={`w-10 h-1 rounded-full ${
+                isFocusedOwners && !isOverviewOpen ? 'bg-[#E5B869]/60' : 'bg-purple-400/40'
+              }`}
+              aria-hidden="true"
+            />
           </div>
 
           {isOverviewOpen ? (
@@ -1809,17 +1871,41 @@ export function StaffFloorStage({
                     const netOrdered = bState?.netOrderedPhp ?? 0;
                     const minPct = bState?.minSpendPct ?? booth.pct;
                     const pendingCompsCount = bState?.pendingCompsCount ?? 0;
+                    const isBoothOwners = bCode === "OWNER'S TABLE";
 
                     return (
                       <div key={booth.code} className="w-full shrink-0 px-4">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <h2 className="font-display font-extrabold text-[15px] text-white leading-tight truncate">
+                              {isBoothOwners && (
+                                <svg
+                                  className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
+                                  viewBox="0 0 24 24"
+                                  fill="currentColor"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                                </svg>
+                              )}
+                              <h2
+                                className={`font-display font-extrabold text-[15px] leading-tight truncate ${
+                                  isBoothOwners ? 'text-[#F7DC9E]' : 'text-white'
+                                }`}
+                              >
                                 {booth.code} • {getZoneDisplayLabel(booth.zone)}
                               </h2>
+                              {isBoothOwners && (
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#E5B869]/15 text-[#F5D28E] border border-[#E5B869]/40 text-[8.5px] font-extrabold uppercase tracking-wider leading-none">
+                                  FLAGSHIP
+                                </span>
+                              )}
                             </div>
-                            <p className="text-[11px] text-purple-200/80 font-medium truncate mt-0.5">
+                            <p
+                              className={`text-[11px] font-medium truncate mt-0.5 ${
+                                isBoothOwners ? 'text-[#F5D28E]/80' : 'text-purple-200/80'
+                              }`}
+                            >
                               {booth.guestName}
                               {pendingCompsCount > 0 && !isSettled && (
                                 <span className="ml-1.5 text-[10px] font-bold text-amber-300">
@@ -1830,9 +1916,19 @@ export function StaffFloorStage({
                           </div>
 
                           <span
-                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${badge.className}`}
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${
+                              isBoothOwners && !badge.isUrgent && !isSettled
+                                ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/45'
+                                : badge.className
+                            }`}
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isBoothOwners && !badge.isUrgent && !isSettled
+                                  ? 'bg-[#E5B869] shadow-[0_0_6px_rgba(229,184,105,0.85)]'
+                                  : badge.dotClass
+                              }`}
+                            />
                             {badge.label}
                           </span>
                         </div>
@@ -1840,24 +1936,38 @@ export function StaffFloorStage({
                         {/* Minimum Spend Progress Bar */}
                         <div className="mt-2.5 space-y-1">
                           <div className="flex items-center justify-between text-[11px] tabular-nums">
-                            <span className="font-semibold text-purple-200/90">
+                            <span
+                              className={`font-semibold ${
+                                isBoothOwners ? 'text-[#F7DC9E]/90' : 'text-purple-200/90'
+                              }`}
+                            >
                               {isSettled
                                 ? 'Tab Settled • ₱0 Due'
                                 : minRemaining === 0
                                   ? 'Minimum Spend Met'
                                   : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
                             </span>
-                            <span className="text-purple-300/75 font-semibold">
+                            <span
+                              className={`font-semibold ${
+                                isBoothOwners ? 'text-[#E5B869]' : 'text-purple-300/75'
+                              }`}
+                            >
                               {formatPhpCurrency(netOrdered)} /{' '}
                               {formatPhpCurrency(booth.minSpendPhp)}
                             </span>
                           </div>
-                          <div className="w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border border-purple-500/15">
+                          <div
+                            className={`w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border ${
+                              isBoothOwners ? 'border-[#E5B869]/35' : 'border-purple-500/15'
+                            }`}
+                          >
                             <div
                               className={`h-full rounded-full transition-all duration-300 ${
                                 isSettled || minPct >= 100
                                   ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                                  : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
+                                  : isBoothOwners
+                                    ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
+                                    : 'bg-gradient-to-r from-violet-500 via-purple-500 to-fuchsia-500'
                               }`}
                               style={{ width: `${minPct}%` }}
                             />
@@ -1901,8 +2011,10 @@ export function StaffFloorStage({
                   >
                     {booths.map((b, idx) => {
                       const isActive = idx === focusedIndex;
-                      const bState = boothStateByCode.get(normalizeBoothCode(b.code));
+                      const bNorm = normalizeBoothCode(b.code);
+                      const bState = boothStateByCode.get(bNorm);
                       const hasUrgent = Boolean(bState?.pendingPage || bState?.readyTicket);
+                      const isDotOwners = bNorm === "OWNER'S TABLE";
                       return (
                         <button
                           key={b.code}
@@ -1919,10 +2031,14 @@ export function StaffFloorStage({
                             isActive
                               ? hasUrgent
                                 ? 'w-4 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
-                                : 'w-4 bg-purple-300 shadow-[0_0_8px_rgba(216,180,254,0.6)]'
+                                : isDotOwners
+                                  ? 'w-4 bg-[#E5B869] shadow-[0_0_8px_rgba(229,184,105,0.75)]'
+                                  : 'w-4 bg-purple-300 shadow-[0_0_8px_rgba(216,180,254,0.6)]'
                               : hasUrgent
                                 ? 'w-1.5 bg-fuchsia-400 animate-pulse'
-                                : 'w-1.5 bg-white/20 hover:bg-white/40'
+                                : isDotOwners
+                                  ? 'w-1.5 bg-[#E5B869]/50 hover:bg-[#E5B869]/80'
+                                  : 'w-1.5 bg-white/20 hover:bg-white/40'
                           }`}
                         />
                       );
@@ -2195,10 +2311,13 @@ export function StaffFloorStage({
                       ? 'Open'
                       : booth.guestName;
 
+                  const isOwners = spec.code === "OWNER'S TABLE";
                   const telemetryLabel = isSettled
                     ? '₱0 due'
                     : isOpenBooth
-                      ? `${formatPhpCurrency(booth.minSpendPhp)} min`
+                      ? isOwners
+                        ? `${formatPhpCurrency(booth.minSpendPhp)} • ${spec.maxPax} PAX`
+                        : `${formatPhpCurrency(booth.minSpendPhp)} min`
                       : minRemaining > 0
                         ? `${formatPhpCurrency(minRemaining)} left`
                         : `${formatPhpCurrency(balanceDue)} due`;
@@ -2211,27 +2330,60 @@ export function StaffFloorStage({
                       onClick={() => handleSelectOverviewBooth(booth.code)}
                       aria-label={`${spec.name} — ${guestDisplay}, ${telemetryLabel}`}
                       className={`group absolute overflow-hidden rounded-xl px-2 pt-1.5 pb-2 border text-left flex flex-col justify-between transition-all duration-200 active:scale-[0.97] ${
-                        isFocused
-                          ? 'z-20 bg-[#1B1036] border-amber-300/85 ring-2 ring-purple-400/75 shadow-[0_0_24px_rgba(168,85,247,0.45),0_0_16px_rgba(251,191,36,0.3)]'
-                          : hasPendingPage
-                            ? 'z-10 bg-fuchsia-950/60 border-fuchsia-400/75 shadow-[0_0_18px_rgba(232,121,249,0.32)]'
-                            : isAssignedToActiveServer
-                              ? 'z-10 bg-[#140C29]/95 border-purple-400/40 hover:border-purple-300/70'
-                              : 'z-10 bg-[#0E091C]/90 border-white/[0.11] opacity-80 hover:opacity-100 hover:border-purple-400/45'
+                        isOwners
+                          ? isFocused
+                            ? 'z-20 bg-[#1B1409] border-[#E5B869] ring-2 ring-[#F5D28E]/80 shadow-[0_0_26px_rgba(229,184,105,0.48)]'
+                            : hasPendingPage
+                              ? 'z-10 bg-[#1F140B] border-fuchsia-400/80 shadow-[0_0_22px_rgba(229,184,105,0.34),0_0_16px_rgba(232,121,249,0.3)]'
+                              : 'z-10 bg-[#161108] border-[#E5B869]/80 shadow-[0_0_22px_rgba(229,184,105,0.28)] hover:border-[#F5D28E]'
+                          : isFocused
+                            ? 'z-20 bg-[#1B1036] border-amber-300/85 ring-2 ring-purple-400/75 shadow-[0_0_24px_rgba(168,85,247,0.45),0_0_16px_rgba(251,191,36,0.3)]'
+                            : hasPendingPage
+                              ? 'z-10 bg-fuchsia-950/60 border-fuchsia-400/75 shadow-[0_0_18px_rgba(232,121,249,0.32)]'
+                              : isAssignedToActiveServer
+                                ? 'z-10 bg-[#140C29]/95 border-purple-400/40 hover:border-purple-300/70'
+                                : 'z-10 bg-[#0E091C]/90 border-white/[0.11] opacity-80 hover:opacity-100 hover:border-purple-400/45'
                       }`}
                     >
-                      {/* Top Row: Crisp Booth Code + Status Dot */}
+                      {/* Top Row: Crisp Booth Code + Flagship Crown (Owner's) + Status Dot */}
                       <div className="flex items-center justify-between gap-1 w-full min-w-0">
-                        <span className="font-display font-extrabold text-[10.5px] tracking-wide text-white leading-none truncate">
-                          {spec.shortLabel}
+                        <span
+                          className={`inline-flex items-center gap-1 font-display font-extrabold text-[10.5px] tracking-wide leading-none truncate ${
+                            isOwners ? 'text-[#F7DC9E]' : 'text-white'
+                          }`}
+                        >
+                          {isOwners && (
+                            <svg
+                              className="w-2.5 h-2.5 text-[#E5B869] shrink-0"
+                              viewBox="0 0 24 24"
+                              fill="currentColor"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                            </svg>
+                          )}
+                          <span className="truncate">{spec.shortLabel}</span>
                         </span>
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isOwners && (
+                            <span className="px-1 py-0.5 rounded bg-[#E5B869]/15 text-[#F5D28E] border border-[#E5B869]/40 text-[7px] font-extrabold uppercase tracking-wider leading-none">
+                              FLAGSHIP
+                            </span>
+                          )}
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
+                        </div>
                       </div>
 
-                      {/* Middle Row: Clean 11px Medium White Guest Name */}
+                      {/* Middle Row: Clean 11px Medium Guest Name */}
                       <p
                         className={`text-[11px] font-medium leading-tight truncate ${
-                          isOpenBooth ? 'text-purple-200/55' : 'text-white'
+                          isOwners
+                            ? isOpenBooth
+                              ? 'text-[#F5D28E]/65'
+                              : 'text-[#F7DC9E]'
+                            : isOpenBooth
+                              ? 'text-purple-200/55'
+                              : 'text-white'
                         }`}
                       >
                         {guestDisplay}
@@ -2242,9 +2394,11 @@ export function StaffFloorStage({
                         className={`text-[9.5px] font-semibold leading-none tabular-nums truncate ${
                           isSettled
                             ? 'text-emerald-300'
-                            : isHeldBooth
-                              ? 'text-amber-200/90'
-                              : 'text-purple-200/75'
+                            : isOwners
+                              ? 'text-[#F5D28E]'
+                              : isHeldBooth
+                                ? 'text-amber-200/90'
+                                : 'text-purple-200/75'
                         }`}
                       >
                         {telemetryLabel}
@@ -2259,13 +2413,15 @@ export function StaffFloorStage({
                           className={`h-full transition-all duration-300 ${
                             isSettled || minPct >= 100
                               ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                              : isHeldBooth
-                                ? 'bg-gradient-to-r from-amber-400 to-amber-300'
-                                : hasPendingPage
-                                  ? 'bg-gradient-to-r from-fuchsia-400 to-purple-400'
-                                  : isFocused
-                                    ? 'bg-gradient-to-r from-amber-300 via-purple-400 to-fuchsia-400'
-                                    : 'bg-gradient-to-r from-violet-500 to-purple-400'
+                              : isOwners
+                                ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
+                                : isHeldBooth
+                                  ? 'bg-gradient-to-r from-amber-400 to-amber-300'
+                                  : hasPendingPage
+                                    ? 'bg-gradient-to-r from-fuchsia-400 to-purple-400'
+                                    : isFocused
+                                      ? 'bg-gradient-to-r from-amber-300 via-purple-400 to-fuchsia-400'
+                                      : 'bg-gradient-to-r from-violet-500 to-purple-400'
                           }`}
                           style={{ width: `${isOpenBooth ? 0 : Math.max(minPct, 6)}%` }}
                         />

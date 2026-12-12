@@ -1055,26 +1055,32 @@ export function GmCommandDeck({
                   const isOwners = spec.code === "OWNER'S TABLE";
 
                   const fill = isSelectedForAssign
-                    ? 'rgba(245, 158, 11, 0.30)'
+                    ? 'rgba(229, 184, 105, 0.34)'
                     : isHighlighted
-                      ? 'rgba(168, 85, 247, 0.34)'
+                      ? isOwners
+                        ? 'rgba(229, 184, 105, 0.28)'
+                        : 'rgba(168, 85, 247, 0.34)'
                       : booth.hasPendingPage
                         ? 'rgba(217, 70, 239, 0.28)'
-                        : booth.isSettled
-                          ? 'rgba(16, 185, 129, 0.22)'
-                          : booth.isActive
-                            ? 'rgba(139, 92, 246, 0.22)'
-                            : 'rgba(255, 255, 255, 0.04)';
+                        : isOwners
+                          ? '#161108'
+                          : booth.isSettled
+                            ? 'rgba(16, 185, 129, 0.22)'
+                            : booth.isActive
+                              ? 'rgba(139, 92, 246, 0.22)'
+                              : 'rgba(255, 255, 255, 0.04)';
 
                   const stroke = isSelectedForAssign || isHighlighted
-                    ? '#FCD34D'
+                    ? '#F7DC9E'
                     : booth.hasPendingPage
                       ? '#E879F9'
-                      : booth.isSettled
-                        ? '#34D399'
-                        : booth.isActive
-                          ? '#A855F7'
-                          : 'rgba(168, 85, 247, 0.34)';
+                      : isOwners
+                        ? '#E5B869'
+                        : booth.isSettled
+                          ? '#34D399'
+                          : booth.isActive
+                            ? '#A855F7'
+                            : 'rgba(168, 85, 247, 0.34)';
 
                   const dotFill = booth.hasPendingPage
                     ? '#E879F9'
@@ -1112,8 +1118,16 @@ export function GmCommandDeck({
                         rx="9"
                         fill={fill}
                         stroke={stroke}
-                        strokeWidth={isSelectedForAssign || isHighlighted ? '2.2' : '1.4'}
+                        strokeWidth={
+                          isSelectedForAssign || isHighlighted ? '2.2' : isOwners ? '1.8' : '1.4'
+                        }
                       />
+                      {isOwners && (
+                        <path
+                          d={`M ${spec.svgX + 6.5} ${spec.svgY + 11.2} L ${spec.svgX + 5.5} ${spec.svgY + 7.0} L ${spec.svgX + 7.8} ${spec.svgY + 8.9} L ${spec.svgX + 9.3} ${spec.svgY + 6.5} L ${spec.svgX + 10.8} ${spec.svgY + 8.9} L ${spec.svgX + 13.1} ${spec.svgY + 7.0} L ${spec.svgX + 12.1} ${spec.svgY + 11.2} Z`}
+                          fill="#E5B869"
+                        />
+                      )}
                       <circle
                         cx={spec.svgX + spec.svgW - 9}
                         cy={spec.svgY + 9}
@@ -1124,7 +1138,7 @@ export function GmCommandDeck({
                         x={spec.svgX + spec.svgW / 2}
                         y={spec.svgY + (isOwners ? 25 : 22)}
                         textAnchor="middle"
-                        fill="#FFFFFF"
+                        fill={isOwners ? '#F7DC9E' : '#FFFFFF'}
                         fontSize={isOwners ? '8.4' : '10.2'}
                         fontWeight="800"
                       >
@@ -1134,7 +1148,7 @@ export function GmCommandDeck({
                         x={spec.svgX + spec.svgW / 2}
                         y={spec.svgY + (isOwners ? 41 : 37)}
                         textAnchor="middle"
-                        fill="#FDE68A"
+                        fill={isOwners ? '#F5D28E' : '#FDE68A'}
                         fontSize="8.2"
                         fontWeight="700"
                       >

@@ -125,6 +125,20 @@ export function GuestFloorplan({
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
+            <linearGradient id="ownersGoldSurface" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#1E170B" />
+              <stop offset="55%" stopColor="#161108" />
+              <stop offset="100%" stopColor="#100C05" />
+            </linearGradient>
+            <filter id="ownersGoldGlow" x="-35%" y="-35%" width="170%" height="170%">
+              <feDropShadow
+                dx="0"
+                dy="0"
+                stdDeviation="5.5"
+                floodColor="#E5B869"
+                floodOpacity="0.42"
+              />
+            </filter>
           </defs>
 
           {/* Outer Dark-Obsidian Architectural Enclosure (#090612) */}
@@ -438,25 +452,34 @@ export function GuestFloorplan({
           <g id="svg-tables-layer">
             {tables.map((t) => {
               const isSelected = selectedTableId === t.id && t.status === 'available';
-              const isOwners = t.id === "OWNER'S TABLE";
+              const isOwners =
+                t.id === "OWNER'S TABLE" || t.name.toUpperCase().includes('OWNER');
               const isTopFlagship = isOwners || t.id === 'VVIP 1';
 
-              let fill = '#130D24';
-              let stroke = '#33205C';
-              let textFill = '#7C65AD';
+              let fill = isOwners ? '#161108' : '#130D24';
+              let stroke = isOwners ? 'rgba(229, 184, 105, 0.55)' : '#33205C';
+              let textFill = isOwners ? '#C9A25C' : '#7C65AD';
               let glowClass = '';
               let subText = 'FULL';
 
               if (t.status === 'available') {
-                fill = isSelected ? 'rgba(192, 132, 252, 0.34)' : 'rgba(139, 92, 246, 0.18)';
-                stroke = isSelected ? '#F3E8FF' : isTopFlagship ? '#F59E0B' : '#A855F7';
-                textFill = '#FFFFFF';
-                glowClass = isSelected ? 'svg-booth-selected' : 'svg-booth-avail';
-                subText = formatCompactPrice(t.minSpend);
+                if (isOwners) {
+                  fill = isSelected ? '#241B0C' : 'url(#ownersGoldSurface)';
+                  stroke = isSelected ? '#F7DC9E' : '#E5B869';
+                  textFill = '#F7DC9E';
+                  glowClass = isSelected ? 'svg-booth-selected' : '';
+                  subText = `${formatCompactPrice(t.minSpend)} • ${t.capacity}P`;
+                } else {
+                  fill = isSelected ? 'rgba(192, 132, 252, 0.34)' : 'rgba(139, 92, 246, 0.18)';
+                  stroke = isSelected ? '#F3E8FF' : isTopFlagship ? '#F59E0B' : '#A855F7';
+                  textFill = '#FFFFFF';
+                  glowClass = isSelected ? 'svg-booth-selected' : 'svg-booth-avail';
+                  subText = formatCompactPrice(t.minSpend);
+                }
               } else if (t.status === 'held') {
-                fill = 'rgba(245, 158, 11, 0.16)';
-                stroke = '#F59E0B';
-                textFill = '#FCD34D';
+                fill = isOwners ? 'rgba(229, 184, 105, 0.2)' : 'rgba(245, 158, 11, 0.16)';
+                stroke = isOwners ? '#E5B869' : '#F59E0B';
+                textFill = isOwners ? '#F7DC9E' : '#FCD34D';
                 glowClass = 'amber-pulse';
                 subText = 'HELD';
               }
@@ -480,6 +503,7 @@ export function GuestFloorplan({
                       onSelectTable(t);
                     }
                   }}
+                  filter={isOwners && t.status !== 'booked' ? 'url(#ownersGoldGlow)' : undefined}
                   className={`${
                     t.status === 'available' ? 'cursor-pointer' : 'cursor-not-allowed'
                   } transition-opacity duration-200 ${glowClass}`}
@@ -492,14 +516,21 @@ export function GuestFloorplan({
                     rx="9"
                     fill={fill}
                     stroke={stroke}
-                    strokeWidth={isSelected ? '2.4' : '1.5'}
+                    strokeOpacity={isOwners && !isSelected && t.status === 'available' ? 0.85 : 1}
+                    strokeWidth={isSelected ? '2.4' : isOwners ? '1.8' : '1.5'}
                   />
                   {/* Subtle Architectural Booth Couch Outline Inside */}
                   {isTopFlagship ? (
                     <path
                       d={`M ${t.x + 6} ${t.y + t.h - 6} L ${t.x + 6} ${t.y + 6} L ${t.x + t.w - 6} ${t.y + 6} L ${t.x + t.w - 6} ${t.y + t.h - 6}`}
                       fill="none"
-                      stroke={t.status === 'available' ? 'rgba(253,230,138,0.28)' : 'rgba(255,255,255,0.08)'}
+                      stroke={
+                        isOwners
+                          ? 'rgba(229,184,105,0.34)'
+                          : t.status === 'available'
+                            ? 'rgba(253,230,138,0.28)'
+                            : 'rgba(255,255,255,0.08)'
+                      }
                       strokeWidth="3"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -517,35 +548,63 @@ export function GuestFloorplan({
 
                   {isOwners ? (
                     <>
+                      {/* Champagne-Gold Flagship Crown Pill Badge */}
+                      <rect
+                        x={t.x + t.w / 2 - 24}
+                        y={t.y + 3}
+                        width="48"
+                        height="11"
+                        rx="5.5"
+                        fill="rgba(229,184,105,0.18)"
+                        stroke="rgba(229,184,105,0.5)"
+                        strokeWidth="0.7"
+                      />
+                      <path
+                        d={`M ${t.x + t.w / 2 - 19.5} ${t.y + 10.6} L ${t.x + t.w / 2 - 20.5} ${t.y + 6.4} L ${t.x + t.w / 2 - 18.2} ${t.y + 8.3} L ${t.x + t.w / 2 - 16.7} ${t.y + 5.9} L ${t.x + t.w / 2 - 15.2} ${t.y + 8.3} L ${t.x + t.w / 2 - 12.9} ${t.y + 6.4} L ${t.x + t.w / 2 - 13.9} ${t.y + 10.6} Z`}
+                        fill="#F5D28E"
+                      />
+                      <text
+                        x={t.x + t.w / 2 + 5}
+                        y={t.y + 10.5}
+                        textAnchor="middle"
+                        fill="#F5D28E"
+                        fontSize="5.4"
+                        fontWeight="800"
+                        letterSpacing="0.8"
+                      >
+                        FLAGSHIP
+                      </text>
+
                       <text
                         x={t.x + t.w / 2}
-                        y={t.y + 23}
+                        y={t.y + 27}
                         textAnchor="middle"
                         fill={textFill}
-                        fontSize="8.8"
+                        fontSize="8.6"
                         fontWeight="800"
-                        letterSpacing="0.5"
+                        letterSpacing="0.6"
                       >
                         OWNER&apos;S
                       </text>
                       <text
                         x={t.x + t.w / 2}
-                        y={t.y + 34}
+                        y={t.y + 37}
                         textAnchor="middle"
                         fill={textFill}
-                        fontSize="8.2"
+                        fontSize="8"
                         fontWeight="800"
-                        letterSpacing="0.5"
+                        letterSpacing="0.6"
                       >
                         TABLE
                       </text>
                       <text
                         x={t.x + t.w / 2}
-                        y={t.y + 49}
+                        y={t.y + 51}
                         textAnchor="middle"
-                        fill={isSelected ? '#F3E8FF' : t.status === 'available' ? '#FDE68A' : textFill}
-                        fontSize="8.5"
+                        fill={t.status === 'available' ? '#F5D28E' : textFill}
+                        fontSize="7.4"
                         fontWeight="700"
+                        letterSpacing="0.3"
                       >
                         {subText}
                       </text>

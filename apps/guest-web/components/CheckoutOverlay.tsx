@@ -217,23 +217,85 @@ export function CheckoutOverlay({
       >
         <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
           {/* Selected Booth Card */}
-          <div className="rounded-2xl bg-gradient-to-r from-plum to-velvet border border-purple-400/35 p-3.5 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-purple-300 font-semibold">
-                {dateLabel} • {doorsOpen}
-              </span>
-              <h2 className="font-display font-extrabold text-lg text-white">{table.name}</h2>
-              <p className="text-[11px] text-purple-200/75">
-                Consumable {formatPHP(table.minSpend)} • Up to {table.capacity} Guests
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="text-[10px] text-purple-300/70 block">Deposit</span>
-              <span className="font-display font-extrabold text-lg text-purple-200 tabular-nums">
-                {formatPHP(table.deposit)}
-              </span>
-            </div>
-          </div>
+          {(() => {
+            const isOwners =
+              table.id === "OWNER'S TABLE" || table.name.toUpperCase().includes('OWNER');
+            return (
+              <div
+                className={`rounded-2xl p-3.5 flex items-center justify-between border ${
+                  isOwners
+                    ? 'bg-[#161108] border-[#E5B869]/80 shadow-[0_0_22px_rgba(229,184,105,0.26)]'
+                    : 'bg-gradient-to-r from-plum to-velvet border-purple-400/35'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`text-[10px] uppercase tracking-wider font-semibold ${
+                        isOwners ? 'text-[#E5B869]' : 'text-purple-300'
+                      }`}
+                    >
+                      {dateLabel} • {doorsOpen}
+                    </span>
+                    {isOwners && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#E5B869]/15 text-[#F5D28E] border border-[#E5B869]/40 text-[9px] font-extrabold uppercase tracking-wider">
+                        <svg
+                          className="w-2.5 h-2.5 text-[#E5B869]"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                        </svg>
+                        FLAGSHIP
+                      </span>
+                    )}
+                  </div>
+                  <h2
+                    className={`font-display font-extrabold text-lg mt-0.5 ${
+                      isOwners ? 'text-[#F7DC9E]' : 'text-white'
+                    }`}
+                  >
+                    {table.name}
+                  </h2>
+                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums ${
+                        isOwners ? 'text-[#F5D28E]' : 'text-purple-200/75'
+                      }`}
+                    >
+                      Consumable {formatPHP(table.minSpend)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider border ${
+                        isOwners
+                          ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/40'
+                          : 'bg-white/[0.06] text-purple-200/85 border-purple-400/20'
+                      }`}
+                    >
+                      {table.capacity} PAX LIMIT
+                    </span>
+                  </div>
+                </div>
+                <div className="text-right shrink-0 pl-2">
+                  <span
+                    className={`text-[10px] block ${
+                      isOwners ? 'text-[#E5B869]/75' : 'text-purple-300/70'
+                    }`}
+                  >
+                    Deposit
+                  </span>
+                  <span
+                    className={`font-display font-extrabold text-lg tabular-nums ${
+                      isOwners ? 'text-[#F7DC9E]' : 'text-purple-200'
+                    }`}
+                  >
+                    {formatPHP(table.deposit)}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Zero-Login Fields */}
           <div className="space-y-2.5">
