@@ -133,9 +133,8 @@ function normalizeBoothCode(code: string | null | undefined): string {
 }
 
 function getZoneDisplayLabel(zone: StaffTableSnapshot['zone']): string {
-  if (zone === 'dj') return 'DJ Flagship VIP';
-  if (zone === 'vip') return 'Mezzanine VIP';
-  return 'Mezzanine VIP';
+  if (zone === 'dj') return 'Beside DJ';
+  return 'Mezzanine';
 }
 
 function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
@@ -1875,44 +1874,26 @@ export function StaffFloorStage({
 
                     return (
                       <div key={booth.code} className="w-full shrink-0 px-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              {isBoothOwners && (
-                                <svg
-                                  className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
-                                  viewBox="0 0 24 24"
-                                  fill="currentColor"
-                                  aria-hidden="true"
-                                >
-                                  <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
-                                </svg>
-                              )}
-                              <h2
-                                className={`font-display font-extrabold text-[15px] leading-tight truncate ${
-                                  isBoothOwners ? 'text-[#F7DC9E]' : 'text-white'
-                                }`}
+                        {/* Row 1: Crown + Booth Name (Left, zero truncation) | Status Pill (Right) */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {isBoothOwners && (
+                              <svg
+                                className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                aria-hidden="true"
                               >
-                                {booth.code} • {getZoneDisplayLabel(booth.zone)}
-                              </h2>
-                              {isBoothOwners && (
-                                <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#E5B869]/15 text-[#F5D28E] border border-[#E5B869]/40 text-[8.5px] font-extrabold uppercase tracking-wider leading-none">
-                                  FLAGSHIP
-                                </span>
-                              )}
-                            </div>
-                            <p
-                              className={`text-[11px] font-medium truncate mt-0.5 ${
-                                isBoothOwners ? 'text-[#F5D28E]/80' : 'text-purple-200/80'
+                                <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                              </svg>
+                            )}
+                            <h2
+                              className={`font-display font-extrabold text-[15px] leading-tight whitespace-nowrap ${
+                                isBoothOwners ? 'text-[#F7DC9E]' : 'text-white'
                               }`}
                             >
-                              {booth.guestName}
-                              {pendingCompsCount > 0 && !isSettled && (
-                                <span className="ml-1.5 text-[10px] font-bold text-amber-300">
-                                  • Pending Comp
-                                </span>
-                              )}
-                            </p>
+                              {booth.code}
+                            </h2>
                           </div>
 
                           <span
@@ -1932,6 +1913,20 @@ export function StaffFloorStage({
                             {badge.label}
                           </span>
                         </div>
+
+                        {/* Row 2: Guest Name • Concise Zone Subtitle */}
+                        <p
+                          className={`text-xs font-medium truncate mt-0.5 ${
+                            isBoothOwners ? 'text-[#C8B99E]' : 'text-purple-200/80'
+                          }`}
+                        >
+                          {booth.guestName} • {getZoneDisplayLabel(booth.zone)}
+                          {pendingCompsCount > 0 && !isSettled && (
+                            <span className="ml-1.5 text-[11px] font-bold text-amber-300">
+                              • Pending Comp
+                            </span>
+                          )}
+                        </p>
 
                         {/* Minimum Spend Progress Bar */}
                         <div className="mt-2.5 space-y-1">
