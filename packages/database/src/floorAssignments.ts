@@ -21,7 +21,7 @@ export interface FloorServerProfile {
 }
 
 export interface FloorSectionDefinition {
-  id: 'dj' | 'center_vip' | 'upper_rail';
+  id: 'dj_front' | 'mezzanine_vip';
   label: string;
   subtitle: string;
   boothCodes: string[];
@@ -41,7 +41,7 @@ export interface ServerRatingSummary {
   liveCount: number;
 }
 
-export const FLOOR_ASSIGNMENTS_STORAGE_KEY = 'nix_interpol_floor_assignments_v1';
+export const FLOOR_ASSIGNMENTS_STORAGE_KEY = 'nix_interpol_floor_assignments_v2_mezz';
 export const FLOOR_ASSIGNMENTS_CHANNEL_NAME = 'nix_interpol_floor_assignments_sync_v1';
 export const FLOOR_ASSIGNMENTS_LOCAL_EVENT = 'nix:floor_assignments:updated';
 
@@ -119,52 +119,38 @@ export const INTERPOL_FLOOR_SERVERS: readonly FloorServerProfile[] = [
 
 export const INTERPOL_FLOOR_SECTIONS: readonly FloorSectionDefinition[] = [
   {
-    id: 'dj',
-    label: 'DJ Booths',
-    subtitle: 'Flagship Skyboxes',
-    boothCodes: ['DJ1', 'DJ2'],
+    id: 'dj_front',
+    label: 'DJ Flagship Tables',
+    subtitle: '₱12,000 Min • Up to 10 Pax',
+    boothCodes: ["OWNER'S TABLE", 'VVIP 1'],
   },
   {
-    id: 'center_vip',
-    label: 'Center VIP',
-    subtitle: 'Main Floor Couches',
-    boothCodes: ['V1', 'V2', 'V3', 'V4'],
-  },
-  {
-    id: 'upper_rail',
-    label: 'Upper Rail',
-    subtitle: 'Elevated VIP Rail',
-    boothCodes: ['V5', 'V6', 'V7'],
+    id: 'mezzanine_vip',
+    label: 'Mezzanine VIP Row',
+    subtitle: '₱6,500 – ₱8,500 Min • Up to 8 Pax',
+    boothCodes: ['VIP 1', 'VIP 2', 'VIP 3', 'VIP 4', 'VIP 5'],
   },
 ] as const;
 
 export const INTERPOL_GM_BOOTH_CODES: readonly string[] = [
-  'DJ1',
-  'DJ2',
-  'V1',
-  'V2',
-  'V3',
-  'V4',
-  'V5',
-  'V6',
-  'V7',
+  "OWNER'S TABLE",
+  'VVIP 1',
+  'VIP 1',
+  'VIP 2',
+  'VIP 3',
+  'VIP 4',
+  'VIP 5',
 ] as const;
 
 export function createDefaultFloorAssignments(): Record<string, FloorServerKey> {
   return {
-    DJ1: 'marco',
-    DJ2: 'marco',
-    V1: 'marco',
-    V2: 'elena',
-    V3: 'elena',
-    V4: 'marco',
-    V5: 'ken',
-    V6: 'ken',
-    V7: 'rico',
-    H1: 'ken',
-    H2: 'rico',
-    H3: 'bea',
-    H4: 'bea',
+    "OWNER'S TABLE": 'marco',
+    'VVIP 1': 'marco',
+    'VIP 1': 'marco',
+    'VIP 2': 'elena',
+    'VIP 3': 'elena',
+    'VIP 4': 'ken',
+    'VIP 5': 'rico',
   };
 }
 
@@ -190,7 +176,7 @@ export function getAssignedServerForBooth(
   boothCode: string,
   assignments?: Record<string, string> | null
 ): FloorServerProfile {
-  const code = normalizeBoothCode(boothCode) || 'V4';
+  const code = normalizeBoothCode(boothCode) || 'VIP 1';
   const assignedKey = assignments?.[code];
   if (assignedKey) {
     return resolveFloorServer(assignedKey);
@@ -477,7 +463,7 @@ function readLocalServerRatings(): ServerRatingEntry[] {
       .filter((item) => item && typeof item === 'object')
       .map((item, idx) => ({
         id: String(item.id || `lr-${idx}-${item.created_at || ''}`),
-        booth_id: normalizeBoothCode(String(item.booth_id || 'V4')) || 'V4',
+        booth_id: normalizeBoothCode(String(item.booth_id || 'VIP 1')) || 'VIP 1',
         server_name: String(item.server_name || 'Marco').trim(),
         rating: Math.max(1, Math.min(5, Number(item.rating ?? 5))),
         created_at: String(item.created_at || new Date().toISOString()),
@@ -596,7 +582,7 @@ export function useServerRatings(options: { venueId?: string; enabled?: boolean 
     }) => {
       const entry: ServerRatingEntry = {
         id: `rating-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        booth_id: normalizeBoothCode(input.booth_id) || 'V4',
+        booth_id: normalizeBoothCode(input.booth_id) || 'VIP 1',
         server_name: input.server_name.trim() || 'Marco',
         rating: Math.max(1, Math.min(5, Math.round(input.rating))),
         created_at: input.created_at || new Date().toISOString(),

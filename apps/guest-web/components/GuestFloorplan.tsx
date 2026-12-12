@@ -1,6 +1,5 @@
 'use client';
 
-import { ZONES } from '@/lib/mock-data';
 import type { FloorplanTable, ZoneFilter } from '@/lib/types';
 import { EventPromoBanner } from './EventPromoBanner';
 
@@ -18,14 +17,19 @@ interface GuestFloorplanProps {
   onReturnToVipBooth?: () => void;
 }
 
+function formatCompactPrice(amount: number): string {
+  const k = amount / 1000;
+  return Number.isInteger(k) ? `₱${k}k` : `₱${k.toFixed(1)}k`;
+}
+
 export function GuestFloorplan({
   selectedDate,
   tables,
-  selectedZone,
+  selectedZone: _selectedZone,
   selectedTableId,
   hasActivePass,
   checkedInBoothLabel,
-  onSelectZone,
+  onSelectZone: _onSelectZone,
   onSelectTable,
   onOpenPolicies,
   onOpenMyPass,
@@ -62,34 +66,14 @@ export function GuestFloorplan({
         </div>
       )}
 
-      {/* Centered Zone Filter Pills & Seat Chart Legend Strip (Blended seamlessly) */}
-      <div className="relative z-20 shrink-0 px-3 pt-1 pb-1.5 flex flex-col items-center justify-center gap-1.5 bg-transparent">
-        <div
-          className="flex items-center justify-center flex-wrap gap-1.5"
-          role="group"
-          aria-label="Filter booths by zone"
-        >
-          {ZONES.map((z) => {
-            const active = z.id === selectedZone;
-            return (
-              <button
-                key={z.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onSelectZone(z.id)}
-                className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold transition-all ${
-                  active
-                    ? 'bg-purple-500 text-white shadow'
-                    : 'bg-plum text-purple-300/75 hover:text-white border border-purple-500/15'
-                }`}
-              >
-                {z.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* Single Mezzanine VIP Scope Label & Seat Chart Legend Strip (Zero Secondary Floor Tabs) */}
+      <div className="relative z-20 shrink-0 px-3 pt-1 pb-1.5 flex items-center justify-between gap-2 bg-transparent">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#120B24] border border-purple-500/25 text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shadow-[0_0_6px_#a855f7]" />
+          Mezzanine VIP
+        </span>
 
-        <div className="flex items-center justify-center gap-3.5 text-[10px] font-medium text-purple-200/75">
+        <div className="flex items-center justify-end gap-3 text-[10px] font-medium text-purple-200/75">
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_6px_#a855f7]" />
             Open
@@ -99,7 +83,7 @@ export function GuestFloorplan({
             Held
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-purple-950 border border-purple-700/50" />
+            <span className="w-2 h-2 rounded-full bg-[#18102b] border border-purple-700/50" />
             Full
           </span>
         </div>
@@ -108,163 +92,367 @@ export function GuestFloorplan({
       {/* Dynamic Upward-Faded Event Promotional Banner */}
       <EventPromoBanner selectedDate={selectedDate} />
 
-      {/* Centered SVG Floorplan Canvas (Balanced equally top & bottom without stretching) */}
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center px-3 py-1 relative overflow-hidden">
+      {/* Centered Architectural Interpol Mezzanine VIP Floorplan Canvas (#090612) */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center px-2.5 py-1 relative overflow-hidden">
         <svg
           id="club-floorplan-svg"
-          viewBox="0 0 360 440"
+          viewBox="0 0 360 450"
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="Interpol Cebu interactive VIP floorplan"
+          aria-label="Interpol Cebu Mezzanine VIP interactive floorplan"
           className="w-full h-full max-h-full select-none"
         >
           <defs>
-            <radialGradient id="midnightDjGlow" cx="50%" cy="0%" r="75%">
-              <stop offset="0%" stopColor="#9333EA" stopOpacity="0.38" />
-              <stop offset="55%" stopColor="#4C1D95" stopOpacity="0.12" />
-              <stop offset="100%" stopColor="#07040F" stopOpacity="0" />
+            <radialGradient id="mezzDjNeonGlow" cx="39%" cy="8%" r="48%">
+              <stop offset="0%" stopColor="#A855F7" stopOpacity="0.42" />
+              <stop offset="45%" stopColor="#6D28D9" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#090612" stopOpacity="0" />
             </radialGradient>
-            <pattern id="purpleGrid" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path
-                d="M 20 0 L 0 0 0 20"
-                fill="none"
-                stroke="rgba(168,85,247,0.06)"
-                strokeWidth="0.7"
-              />
-            </pattern>
+            <linearGradient id="mezzGoldRail" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.72" />
+              <stop offset="50%" stopColor="#FBBF24" stopOpacity="0.48" />
+              <stop offset="100%" stopColor="#D97706" stopOpacity="0.7" />
+            </linearGradient>
+            <linearGradient id="mezzVioletStrip" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#D946EF" stopOpacity="0.82" />
+              <stop offset="50%" stopColor="#A855F7" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#C026D3" stopOpacity="0.82" />
+            </linearGradient>
+            <filter id="djGlowFilter" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
           </defs>
 
-          {/* Club Floor Background */}
+          {/* Outer Dark-Obsidian Architectural Enclosure (#090612) */}
           <rect
-            x="4"
-            y="4"
-            width="352"
-            height="432"
-            rx="22"
-            fill="#0B0618"
-            stroke="rgba(168,85,247,0.22)"
+            x="6"
+            y="6"
+            width="348"
+            height="438"
+            rx="18"
+            fill="#090612"
+            stroke="rgba(168,85,247,0.24)"
             strokeWidth="1.5"
           />
-          <rect x="4" y="4" width="352" height="432" rx="22" fill="url(#purpleGrid)" />
-          <rect x="4" y="4" width="352" height="225" rx="22" fill="url(#midnightDjGlow)" />
+          <rect x="6" y="6" width="348" height="240" rx="18" fill="url(#mezzDjNeonGlow)" />
 
-          {/* DJ BOOTH */}
-          <path
-            d="M 96 14 L 264 14 L 246 52 L 114 52 Z"
-            fill="#180D30"
-            stroke="#A855F7"
-            strokeWidth="1.6"
-          />
-          <text
-            x="180"
-            y="36"
-            textAnchor="middle"
-            fill="#E9D5FF"
-            fontSize="10.5"
-            fontWeight="800"
-            letterSpacing="2.8"
-          >
-            DJ BOOTH
-          </text>
-
-          {/* DANCEFLOOR */}
+          {/* Architectural Inner Structural Frame */}
           <rect
-            x="108"
-            y="132"
-            width="144"
-            height="130"
-            rx="16"
-            fill="rgba(139,92,246,0.05)"
-            stroke="rgba(168,85,247,0.18)"
-            strokeDasharray="4 4"
-          />
-          <text
-            x="180"
-            y="193"
-            textAnchor="middle"
-            fill="#7E5BEF"
-            fontSize="10.5"
-            fontWeight="800"
-            letterSpacing="2.5"
-          >
-            DANCEFLOOR
-          </text>
-          <text
-            x="180"
-            y="209"
-            textAnchor="middle"
-            fill="#5B3FA8"
-            fontSize="8"
-            fontWeight="600"
-            letterSpacing="1.2"
-          >
-            LASER &amp; LED RIG
-          </text>
-
-          {/* MAIN BAR */}
-          <rect
-            x="20"
-            y="364"
-            width="118"
-            height="54"
-            rx="10"
-            fill="#150C2B"
-            stroke="rgba(168,85,247,0.24)"
-            strokeWidth="1.2"
-          />
-          <text
-            x="79"
-            y="395"
-            textAnchor="middle"
-            fill="#C4B5FD"
-            fontSize="9.5"
-            fontWeight="700"
-            letterSpacing="1.8"
-          >
-            MAIN BAR
-          </text>
-
-          {/* VIP VELVET ROPE ENTRANCE */}
-          <rect
-            x="234"
-            y="398"
-            width="104"
-            height="22"
-            rx="6"
-            fill="rgba(168,85,247,0.16)"
-            stroke="rgba(192,132,252,0.45)"
+            x="14"
+            y="14"
+            width="332"
+            height="422"
+            rx="12"
+            fill="#0D0919"
+            stroke="rgba(255,255,255,0.06)"
             strokeWidth="1"
           />
-          <text
-            x="286"
-            y="412"
-            textAnchor="middle"
-            fill="#E9D5FF"
-            fontSize="8.5"
-            fontWeight="700"
-            letterSpacing="1.4"
-          >
-            VIP ENTRANCE
-          </text>
 
-          {/* Dynamic Booth Nodes */}
+          {/* Subtle Floor Tile Grid on Main Dancefloor */}
+          <g stroke="rgba(255,255,255,0.03)" strokeWidth="0.75">
+            <line x1="86" y1="90" x2="86" y2="394" />
+            <line x1="158" y1="90" x2="158" y2="394" />
+            <line x1="14" y1="165" x2="236" y2="165" />
+            <line x1="14" y1="240" x2="236" y2="240" />
+            <line x1="14" y1="315" x2="236" y2="315" />
+          </g>
+
+          {/* TOP-CENTER: DJ BOOTH WITH NEON VIOLET GLOW */}
+          <g>
+            {/* Top Neon Violet Bar */}
+            <line
+              x1="106"
+              y1="20"
+              x2="176"
+              y2="20"
+              stroke="#C084FC"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              filter="url(#djGlowFilter)"
+            />
+            {/* Angled DJ Console Body */}
+            <path
+              d="M 104 20 L 178 20 L 178 56 L 164 68 L 118 68 L 104 56 Z"
+              fill="#140B29"
+              stroke="#A855F7"
+              strokeWidth="1.5"
+            />
+            {/* Minimalist Dual Turntable Console Detail */}
+            <rect
+              x="114"
+              y="28"
+              width="54"
+              height="16"
+              rx="3"
+              fill="#090612"
+              stroke="rgba(192,132,252,0.35)"
+              strokeWidth="0.8"
+            />
+            <circle cx="124" cy="36" r="5" fill="none" stroke="rgba(216,180,254,0.55)" strokeWidth="0.9" />
+            <circle cx="124" cy="36" r="1.5" fill="#C084FC" />
+            <circle cx="158" cy="36" r="5" fill="none" stroke="rgba(216,180,254,0.55)" strokeWidth="0.9" />
+            <circle cx="158" cy="36" r="1.5" fill="#C084FC" />
+            <rect x="136" y="31" width="10" height="10" rx="1.5" fill="rgba(168,85,247,0.25)" />
+            {/* Front Angled Neon Violet Edge */}
+            <path
+              d="M 106 56 L 118 67 L 164 67 L 176 56"
+              fill="none"
+              stroke="#D946EF"
+              strokeWidth="2"
+              strokeLinecap="round"
+              filter="url(#djGlowFilter)"
+            />
+            <text
+              x="141"
+              y="58"
+              textAnchor="middle"
+              fill="#F3E8FF"
+              fontSize="10"
+              fontWeight="800"
+              letterSpacing="2"
+            >
+              DJ
+            </text>
+          </g>
+
+          {/* TOP-RIGHT: FEMALE CR */}
+          <g>
+            <rect
+              x="272"
+              y="20"
+              width="70"
+              height="44"
+              rx="6"
+              fill="#120C22"
+              stroke="rgba(148,163,184,0.22)"
+              strokeWidth="1"
+            />
+            <text
+              x="307"
+              y="45"
+              textAnchor="middle"
+              fill="rgba(203,213,225,0.68)"
+              fontSize="7.5"
+              fontWeight="700"
+              letterSpacing="1"
+            >
+              FEMALE CR
+            </text>
+          </g>
+
+          {/* CENTER DANCEFLOOR WATERMARK: INTERPOL */}
+          <g opacity="0.22" pointerEvents="none">
+            <text
+              x="126"
+              y="232"
+              textAnchor="middle"
+              fill="#E9D5FF"
+              fontSize="21"
+              fontWeight="800"
+              letterSpacing="4.5"
+            >
+              INTERPOL
+            </text>
+            <text
+              x="126"
+              y="249"
+              textAnchor="middle"
+              fill="#A855F7"
+              fontSize="7.5"
+              fontWeight="700"
+              letterSpacing="2.8"
+            >
+              CEBU • MAIN FLOOR
+            </text>
+          </g>
+
+          {/* RIGHT CORRIDOR: MEZZANINE WALKWAY + NEON ACCENT RAILS */}
+          <g>
+            <rect
+              x="236"
+              y="84"
+              width="29"
+              height="312"
+              fill="rgba(255,255,255,0.02)"
+            />
+            {/* Warm Champagne-Gold Mezzanine Edge Line */}
+            <line
+              x1="236"
+              y1="84"
+              x2="236"
+              y2="396"
+              stroke="url(#mezzGoldRail)"
+              strokeWidth="1.6"
+            />
+            {/* Neon Violet Booth Partition Accent Line */}
+            <line
+              x1="265"
+              y1="84"
+              x2="265"
+              y2="366"
+              stroke="url(#mezzVioletStrip)"
+              strokeWidth="2.2"
+            />
+            <text
+              x="251"
+              y="232"
+              textAnchor="middle"
+              fill="rgba(233,213,255,0.58)"
+              fontSize="9"
+              fontWeight="800"
+              letterSpacing="2.6"
+              transform="rotate(90 251 232)"
+            >
+              MEZZANINE
+            </text>
+          </g>
+
+          {/* LOWER-RIGHT: BAR + 3 BAR STOOLS */}
+          <g>
+            <circle cx="255" cy="386" r="4.5" fill="#18102B" stroke="rgba(251,191,36,0.45)" strokeWidth="1" />
+            <circle cx="255" cy="401" r="4.5" fill="#18102B" stroke="rgba(251,191,36,0.45)" strokeWidth="1" />
+            <circle cx="255" cy="416" r="4.5" fill="#18102B" stroke="rgba(251,191,36,0.45)" strokeWidth="1" />
+            <rect
+              x="264"
+              y="374"
+              width="31"
+              height="54"
+              rx="5"
+              fill="#150E26"
+              stroke="rgba(251,191,36,0.48)"
+              strokeWidth="1.2"
+            />
+            <text
+              x="279.5"
+              y="404"
+              textAnchor="middle"
+              fill="#FDE68A"
+              fontSize="8.5"
+              fontWeight="800"
+              letterSpacing="1.2"
+            >
+              BAR
+            </text>
+          </g>
+
+          {/* BOTTOM-RIGHT: MALE CR */}
+          <g>
+            <rect
+              x="301"
+              y="382"
+              width="41"
+              height="48"
+              rx="6"
+              fill="#120C22"
+              stroke="rgba(148,163,184,0.22)"
+              strokeWidth="1"
+            />
+            <text
+              x="321.5"
+              y="404"
+              textAnchor="middle"
+              fill="rgba(203,213,225,0.68)"
+              fontSize="7.2"
+              fontWeight="700"
+              letterSpacing="0.8"
+            >
+              MALE
+            </text>
+            <text
+              x="321.5"
+              y="415"
+              textAnchor="middle"
+              fill="rgba(203,213,225,0.68)"
+              fontSize="7.2"
+              fontWeight="700"
+              letterSpacing="0.8"
+            >
+              CR
+            </text>
+          </g>
+
+          {/* BOTTOM-LEFT: STAIRS */}
+          <g>
+            <rect
+              x="22"
+              y="354"
+              width="48"
+              height="76"
+              rx="6"
+              fill="#120C22"
+              stroke="rgba(251,191,36,0.34)"
+              strokeWidth="1.1"
+            />
+            {[364, 372, 380, 388, 396, 404].map((sy) => (
+              <line
+                key={sy}
+                x1="26"
+                y1={sy}
+                x2="66"
+                y2={sy}
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="1"
+              />
+            ))}
+            <text
+              x="46"
+              y="422"
+              textAnchor="middle"
+              fill="rgba(226,232,240,0.78)"
+              fontSize="7.8"
+              fontWeight="800"
+              letterSpacing="1.2"
+            >
+              STAIRS
+            </text>
+          </g>
+
+          {/* BOTTOM CORRIDOR: WALK WAY */}
+          <g>
+            <line
+              x1="74"
+              y1="396"
+              x2="236"
+              y2="396"
+              stroke="rgba(251,191,36,0.45)"
+              strokeWidth="1.4"
+            />
+            <text
+              x="160"
+              y="420"
+              textAnchor="middle"
+              fill="rgba(226,232,240,0.65)"
+              fontSize="8.5"
+              fontWeight="800"
+              letterSpacing="2.2"
+            >
+              WALK WAY
+            </text>
+          </g>
+
+          {/* 7 INTERACTIVE MEZZANINE VIP BOOTH NODES */}
           <g id="svg-tables-layer">
             {tables.map((t) => {
-              const dimmed = selectedZone !== 'all' && t.zone !== selectedZone;
               const isSelected = selectedTableId === t.id && t.status === 'available';
+              const isOwners = t.id === "OWNER'S TABLE";
+              const isTopFlagship = isOwners || t.id === 'VVIP 1';
 
-              let fill = '#120B24';
-              let stroke = '#311E59';
-              let textFill = '#6D549E';
+              let fill = '#130D24';
+              let stroke = '#33205C';
+              let textFill = '#7C65AD';
               let glowClass = '';
               let subText = 'FULL';
 
               if (t.status === 'available') {
-                fill = isSelected ? 'rgba(192, 132, 252, 0.36)' : 'rgba(139, 92, 246, 0.20)';
-                stroke = isSelected ? '#F3E8FF' : '#A855F7';
+                fill = isSelected ? 'rgba(192, 132, 252, 0.34)' : 'rgba(139, 92, 246, 0.18)';
+                stroke = isSelected ? '#F3E8FF' : isTopFlagship ? '#F59E0B' : '#A855F7';
                 textFill = '#FFFFFF';
                 glowClass = isSelected ? 'svg-booth-selected' : 'svg-booth-avail';
-                subText = `₱${t.minSpend / 1000}k`;
+                subText = formatCompactPrice(t.minSpend);
               } else if (t.status === 'held') {
                 fill = 'rgba(245, 158, 11, 0.16)';
                 stroke = '#F59E0B';
@@ -280,7 +468,7 @@ export function GuestFloorplan({
                   tabIndex={0}
                   aria-label={`${t.name} — ${
                     t.status === 'available'
-                      ? `Open, ₱${t.minSpend.toLocaleString('en-PH')} minimum`
+                      ? `Open, ₱${t.minSpend.toLocaleString('en-PH')} consumable, up to ${t.capacity} pax`
                       : t.status === 'held'
                         ? 'Currently held'
                         : 'Fully booked'
@@ -295,38 +483,97 @@ export function GuestFloorplan({
                   className={`${
                     t.status === 'available' ? 'cursor-pointer' : 'cursor-not-allowed'
                   } transition-opacity duration-200 ${glowClass}`}
-                  style={{ opacity: dimmed ? 0.2 : 1 }}
                 >
                   <rect
                     x={t.x}
                     y={t.y}
                     width={t.w}
                     height={t.h}
-                    rx="10"
+                    rx="9"
                     fill={fill}
                     stroke={stroke}
                     strokeWidth={isSelected ? '2.4' : '1.5'}
                   />
-                  <text
-                    x={t.x + t.w / 2}
-                    y={t.y + t.h / 2 - 2}
-                    textAnchor="middle"
-                    fill={textFill}
-                    fontSize="11"
-                    fontWeight="800"
-                  >
-                    {t.id}
-                  </text>
-                  <text
-                    x={t.x + t.w / 2}
-                    y={t.y + t.h / 2 + 10}
-                    textAnchor="middle"
-                    fill={isSelected ? '#F3E8FF' : textFill}
-                    fontSize="8.5"
-                    fontWeight="600"
-                  >
-                    {subText}
-                  </text>
+                  {/* Subtle Architectural Booth Couch Outline Inside */}
+                  {isTopFlagship ? (
+                    <path
+                      d={`M ${t.x + 6} ${t.y + t.h - 6} L ${t.x + 6} ${t.y + 6} L ${t.x + t.w - 6} ${t.y + 6} L ${t.x + t.w - 6} ${t.y + t.h - 6}`}
+                      fill="none"
+                      stroke={t.status === 'available' ? 'rgba(253,230,138,0.28)' : 'rgba(255,255,255,0.08)'}
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ) : (
+                    <path
+                      d={`M ${t.x + t.w - 14} ${t.y + 6} L ${t.x + t.w - 6} ${t.y + 6} L ${t.x + t.w - 6} ${t.y + t.h - 6} L ${t.x + t.w - 14} ${t.y + t.h - 6}`}
+                      fill="none"
+                      stroke={t.status === 'available' ? 'rgba(233,213,255,0.28)' : 'rgba(255,255,255,0.08)'}
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+
+                  {isOwners ? (
+                    <>
+                      <text
+                        x={t.x + t.w / 2}
+                        y={t.y + 23}
+                        textAnchor="middle"
+                        fill={textFill}
+                        fontSize="8.8"
+                        fontWeight="800"
+                        letterSpacing="0.5"
+                      >
+                        OWNER&apos;S
+                      </text>
+                      <text
+                        x={t.x + t.w / 2}
+                        y={t.y + 34}
+                        textAnchor="middle"
+                        fill={textFill}
+                        fontSize="8.2"
+                        fontWeight="800"
+                        letterSpacing="0.5"
+                      >
+                        TABLE
+                      </text>
+                      <text
+                        x={t.x + t.w / 2}
+                        y={t.y + 49}
+                        textAnchor="middle"
+                        fill={isSelected ? '#F3E8FF' : t.status === 'available' ? '#FDE68A' : textFill}
+                        fontSize="8.5"
+                        fontWeight="700"
+                      >
+                        {subText}
+                      </text>
+                    </>
+                  ) : (
+                    <>
+                      <text
+                        x={t.x + t.w / 2}
+                        y={t.y + t.h / 2 - 2}
+                        textAnchor="middle"
+                        fill={textFill}
+                        fontSize="10.5"
+                        fontWeight="800"
+                      >
+                        {t.id}
+                      </text>
+                      <text
+                        x={t.x + t.w / 2}
+                        y={t.y + t.h / 2 + 11}
+                        textAnchor="middle"
+                        fill={isSelected ? '#F3E8FF' : t.status === 'available' ? '#E9D5FF' : textFill}
+                        fontSize="8.5"
+                        fontWeight="700"
+                      >
+                        {subText}
+                      </text>
+                    </>
+                  )}
                 </g>
               );
             })}
@@ -339,7 +586,7 @@ export function GuestFloorplan({
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-purple-400 animate-ping" />
           <span className="text-[11px] text-purple-100 font-semibold truncate">
-            {openCount} {openCount === 1 ? 'booth' : 'booths'} open
+            {openCount} of {tables.length} VIP {openCount === 1 ? 'booth' : 'booths'} open
           </span>
         </div>
 

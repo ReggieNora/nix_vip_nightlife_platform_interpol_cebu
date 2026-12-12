@@ -84,13 +84,20 @@ function generatePageUuid(): string {
 }
 
 /**
- * Normalizes booth / table identifiers across apps (`"Booth V4"`, `"VIP Couch V4"`, `"v4"` -> `"V4"`).
+ * Normalizes Mezzanine VIP booth identifiers across apps:
+ * `"Owner's Table"` -> `"OWNER'S TABLE"`, `"vvip1"` -> `"VVIP 1"`,
+ * `"VIP 4"` / `"V4"` / `"Booth VIP 4"` -> `"VIP 4"`.
  */
 export function normalizeBoothCode(value: string | null | undefined): string {
   const raw = String(value || '')
     .trim()
     .toUpperCase();
   if (!raw) return '';
+  if (raw.includes('OWNER')) return "OWNER'S TABLE";
+  const vvipMatch = raw.match(/\bVVIP[\s\-_]*1\b/);
+  if (vvipMatch) return 'VVIP 1';
+  const vipMatch = raw.match(/\bVIP[\s\-_]*([1-5])\b/);
+  if (vipMatch) return `VIP ${vipMatch[1]}`;
   const cleaned = raw
     .replace(/^VIP\s+COUCH\s+/, '')
     .replace(/^DJ\s+BOOTH\s+/, '')
@@ -98,8 +105,11 @@ export function normalizeBoothCode(value: string | null | undefined): string {
     .replace(/^BOOTH\s+/, '')
     .replace(/^TABLE\s+/, '')
     .trim();
-  const codeMatch = cleaned.match(/\b(DJ\d+|V\d+|H\d+|B\d+)\b/);
-  return codeMatch ? codeMatch[1] : cleaned;
+  const shortVip = cleaned.match(/^V([1-5])$/);
+  if (shortVip) return `VIP ${shortVip[1]}`;
+  if (cleaned === 'DJ1') return "OWNER'S TABLE";
+  if (cleaned === 'DJ2') return 'VVIP 1';
+  return cleaned;
 }
 
 export function getBoothPilotInfo(
@@ -109,26 +119,16 @@ export function getBoothPilotInfo(
   assignmentOverrides?: Record<string, string> | null,
   ratingOverrides?: Record<string, number> | null
 ): BoothPilotInfo {
-  const code = normalizeBoothCode(tableCode) || 'V4';
-  const inferredZone: BoothZone =
-    zone ??
-    (code.startsWith('DJ')
-      ? 'dj'
-      : code.startsWith('H') || code.startsWith('B')
-        ? 'hightop'
-        : 'vip');
+  const code = normalizeBoothCode(tableCode) || 'VIP 1';
+  const isFlagshipDj = code === "OWNER'S TABLE" || code === 'VVIP 1';
+  const inferredZone: BoothZone = zone ?? (isFlagshipDj ? 'dj' : 'vip');
 
-  const zoneLabel =
-    inferredZone === 'dj'
-      ? 'DJ Booth'
-      : inferredZone === 'hightop'
-        ? 'High-Top'
-        : 'VIP Couch';
+  const zoneLabel = isFlagshipDj ? 'DJ Flagship VIP' : 'Mezzanine VIP';
 
   const spaceLabel =
-    inferredZone === 'dj'
-      ? `${code} • ${zoneLabel}`
-      : `Booth ${code} • ${zoneLabel}`;
+    code === "OWNER'S TABLE"
+      ? "Owner's Table • DJ VIP"
+      : `${code} • ${zoneLabel}`;
 
   const serverProfile = getAssignedServerForBooth(code, assignmentOverrides);
   const liveRating =
@@ -199,7 +199,7 @@ function mapSupabaseTablePageRow(
   venueId = 'interpol-cebu'
 ): TablePageRequest {
   const boothId =
-    normalizeBoothCode(String(row.booth_id ?? row.table_code ?? 'V4')) || 'V4';
+    normalizeBoothCode(String(row.booth_id ?? row.table_code ?? 'VIP 1')) || 'VIP 1';
   const resolved = resolveKindFromRequestType(row.request_type ?? row.kind);
   const staffName = String(row.staff_name ?? row.assigned_host ?? 'Marco').trim() || 'Marco';
   const boothLabel =
@@ -229,7 +229,7 @@ function mapSupabaseTablePageRow(
 function toSupabaseTablePageRow(page: TablePageRequest) {
   return {
     id: page.id,
-    booth_id: normalizeBoothCode(page.table_code) || 'V4',
+    booth_id: normalizeBoothCode(page.table_code) || 'VIP 1',
     booth_label: page.table_label,
     staff_name: page.assigned_host,
     request_type: page.kind,

@@ -126,9 +126,9 @@ function normalizeBoothCode(code: string | null | undefined): string {
 }
 
 function getZoneDisplayLabel(zone: StaffTableSnapshot['zone']): string {
-  if (zone === 'dj') return 'DJ Booth';
-  if (zone === 'vip') return 'VIP Couch';
-  return 'High-Top';
+  if (zone === 'dj') return 'DJ Flagship VIP';
+  if (zone === 'vip') return 'Mezzanine VIP';
+  return 'Mezzanine VIP';
 }
 
 function isPickupReadyStatus(status: DrinkTicket['status']): boolean {

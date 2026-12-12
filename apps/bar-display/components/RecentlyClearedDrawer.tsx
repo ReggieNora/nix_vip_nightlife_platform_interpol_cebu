@@ -258,7 +258,7 @@ export function RecentlyClearedDrawer({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by booth (DJ1, V4), server, or bottle..."
+              placeholder="Filter by booth (VVIP 1, VIP 1–5), server, or bottle..."
               className="w-full px-3.5 py-2.5 rounded-xl bg-midnight border border-purple-500/25 text-xs text-white placeholder-purple-400/50 focus:outline-none focus:border-purple-400"
             />
           </div>

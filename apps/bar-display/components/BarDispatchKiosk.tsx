@@ -41,37 +41,36 @@ function writeArchivedTicketMap(map: Record<string, string>): void {
 const DEMO_SEED_TICKETS: DrinkTicket[] = [
   {
     id: 'seed-bar-01',
-    idempotency_key: 'seed-idem-dj1-001',
-    table_id: 'DJ1',
+    idempotency_key: 'seed-idem-owners-001',
+    table_id: "OWNER'S TABLE",
     staff_name: 'Marco (VIP Lead)',
     status: 'pending',
     notes: 'With Sparklers, Extra Ice',
     created_at: new Date(Date.now() - 95 * 1000).toISOString(),
     venue_id: INTERPOL_CEBU_BRAND.venueId,
     items: [
-      { sku_id: 'dj-1942', name: 'Don Julio 1942 Añejo', qty: 1, unit_price_php: 18500 },
-      { sku_id: 'chaser-calamansi', name: 'Calamansi, Lime & Salt Tray', qty: 2, unit_price_php: 250 },
-      { sku_id: 'chaser-ice-sparkler', name: 'Extra Ice Bucket + 4 Sparklers', qty: 1, unit_price_php: 600 },
+      { sku_id: 'don-julio-1942', name: 'Don Julio 1942', qty: 1, unit_price_php: 20000 },
+      { sku_id: 'cranberry-juice', name: 'Cranberry Juice', qty: 2, unit_price_php: 250 },
     ],
   },
   {
     id: 'seed-bar-02',
-    idempotency_key: 'seed-idem-v4-002',
-    table_id: 'V4',
+    idempotency_key: 'seed-idem-vip4-002',
+    table_id: 'VIP 4',
     staff_name: 'Bea (Runner)',
     status: 'preparing',
     notes: 'Chilled Glasses',
     created_at: new Date(Date.now() - 32 * 1000).toISOString(),
     venue_id: INTERPOL_CEBU_BRAND.venueId,
     items: [
-      { sku_id: 'greygoose-750', name: 'Grey Goose Vodka (750ml)', qty: 1, unit_price_php: 6500 },
-      { sku_id: 'mixer-cranberry', name: 'Cranberry Juice Pitcher', qty: 2, unit_price_php: 450 },
-      { sku_id: 'mixer-redbull-4', name: 'Red Bull Energy (4-Pack)', qty: 1, unit_price_php: 720 },
+      { sku_id: 'grey-goose', name: 'Grey Goose', qty: 1, unit_price_php: 4500 },
+      { sku_id: 'cranberry-juice', name: 'Cranberry Juice', qty: 2, unit_price_php: 250 },
+      { sku_id: 'red-bull', name: 'Red Bull', qty: 4, unit_price_php: 185 },
     ],
   },
 ];
 
-const DEMO_TABLES = ['DJ1', 'DJ2', 'V1', 'V3', 'V4', 'V5', 'V6'];
+const DEMO_TABLES = ["OWNER'S TABLE", 'VVIP 1', 'VIP 1', 'VIP 2', 'VIP 3', 'VIP 4', 'VIP 5'];
 const DEMO_SERVERS = ['Marco (VIP Lead)', 'Bea (Runner)', 'Ken (Floor)', 'Elena (VIP Host)'];
 
 // Rising champagne bubbles inside the concave meniscus of the w-64 Hero Bump Orb

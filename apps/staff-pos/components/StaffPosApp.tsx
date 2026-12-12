@@ -66,7 +66,15 @@ const CUSTOM_MIN_SPENDS_STORAGE_KEY = 'nix_interpol_booth_mins_v1';
 
 type StaffNavTab = 'order' | 'tickets' | 'promoters' | 'owner' | 'owner_ops';
 
-const BOOTH_PRIORITY_ORDER = ['DJ2', 'V4', 'DJ1', 'V1', 'V5', 'V6', 'V7', 'H1', 'V2', 'H3'];
+const BOOTH_PRIORITY_ORDER = [
+  "OWNER'S TABLE",
+  'VVIP 1',
+  'VIP 1',
+  'VIP 2',
+  'VIP 3',
+  'VIP 4',
+  'VIP 5',
+];
 
 function isPickupReadyStatus(status: DrinkTicket['status']): boolean {
   return status === 'ready' || status === 'poured' || status === 'completed';
@@ -351,7 +359,7 @@ function buildShiftClockOutSummary(
 export function StaffPosApp() {
   const [staffName, setStaffName] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StaffNavTab>('order');
-  const [selectedTableId, setSelectedTableId] = useState<string>('DJ2');
+  const [selectedTableId, setSelectedTableId] = useState<string>('VVIP 1');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [orderNotes, setOrderNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);

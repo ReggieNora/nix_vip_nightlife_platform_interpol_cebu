@@ -7,6 +7,7 @@ import {
   INTERPOL_FLOOR_SECTIONS,
   INTERPOL_FLOOR_SERVERS,
   INTERPOL_GM_BOOTH_CODES,
+  INTERPOL_MEZZANINE_VIP_BOOTHS,
   normalizeBoothCode,
   resolveFloorServer,
   type DrinkTicket,
@@ -316,7 +317,7 @@ export function GmCommandDeck({
         id: 'volume',
         eyebrow: "TONIGHT'S VOLUME",
         value: formatPhpCurrency(nightTotalVolumePhp),
-        sublabel: `${activeBoothCount} / 9 BOOTHS ACTIVE`,
+        sublabel: `${activeBoothCount} / ${INTERPOL_GM_BOOTH_CODES.length} BOOTHS ACTIVE`,
       },
       {
         id: 'open_tabs',
@@ -687,58 +688,10 @@ export function GmCommandDeck({
       ? `translate3d(0, calc(100% - ${DRAWER_PEEK_HEIGHT}px), 0)`
       : 'translate3d(0, 0, 0)';
 
-  const djBooths = gmBooths.filter((b) => b.code.startsWith('DJ'));
-  const centerVipBooths = gmBooths.filter((b) => ['V1', 'V2', 'V3', 'V4'].includes(b.code));
-  const upperRailBooths = gmBooths.filter((b) => ['V5', 'V6', 'V7'].includes(b.code));
-
-  const renderFloorMapNode = (booth: (typeof gmBooths)[number]) => {
-    const isHighlighted =
-      highlightedServerKey !== null && booth.assignedServer.key === highlightedServerKey;
-    const isDimmed =
-      highlightedServerKey !== null && booth.assignedServer.key !== highlightedServerKey;
-    const isSelectedForAssign = quickMapBoothCode === booth.code;
-
-    return (
-      <button
-        key={booth.code}
-        type="button"
-        onClick={() =>
-          setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code))
-        }
-        className={`relative rounded-2xl px-2.5 py-2 border text-left transition-all duration-200 active:scale-95 ${
-          isSelectedForAssign
-            ? 'bg-amber-500/20 border-amber-300/80 shadow-[0_0_22px_rgba(251,191,36,0.38)] scale-[1.03]'
-            : isHighlighted
-              ? 'bg-purple-500/25 border-amber-300/75 shadow-[0_0_22px_rgba(251,191,36,0.3),0_0_16px_rgba(168,85,247,0.35)]'
-              : booth.hasPendingPage
-                ? 'bg-fuchsia-950/55 border-fuchsia-400/65 shadow-[0_0_16px_rgba(232,121,249,0.28)]'
-                : booth.isSettled
-                  ? 'bg-emerald-950/35 border-emerald-400/45'
-                  : booth.isActive
-                    ? 'bg-white/[0.06] border-purple-400/30 hover:border-amber-300/55'
-                    : 'bg-white/[0.025] border-white/[0.08] hover:border-purple-400/35'
-        } ${isDimmed ? 'opacity-35' : 'opacity-100'}`}
-      >
-        <div className="flex items-center justify-between gap-1">
-          <span className="font-display font-extrabold text-xs text-white leading-none">
-            {booth.code}
-          </span>
-          <span className={`w-2 h-2 rounded-full shrink-0 ${booth.dotClass}`} />
-        </div>
-        <div className="mt-1.5 flex items-center gap-1 min-w-0">
-          <ServerAvatar
-            server={booth.assignedServer}
-            size="xs"
-            failedAvatars={failedAvatars}
-            onAvatarError={handleAvatarError}
-          />
-          <span className="text-[10px] font-semibold text-purple-100/90 truncate">
-            {booth.assignedServer.name}
-          </span>
-        </div>
-      </button>
-    );
-  };
+  const gmBoothByCode = useMemo(
+    () => new Map(gmBooths.map((b) => [b.code, b])),
+    [gmBooths]
+  );
 
   return (
     <div
@@ -753,7 +706,7 @@ export function GmCommandDeck({
         className="absolute inset-x-0 top-0 bottom-[128px] z-10 flex flex-col items-center justify-center px-4 bg-transparent"
       >
         {/* FIXED-HEIGHT STAGE VIEWPORT (LOCKS TOGGLE PILL TO IDENTICAL COORDINATES) */}
-        <div className="relative w-full h-[270px] min-h-[270px] flex items-center justify-center">
+        <div className="relative w-full h-[308px] min-h-[308px] flex items-center justify-center">
           {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
           <div
             onWheel={handleOrbWheel}
@@ -891,24 +844,24 @@ export function GmCommandDeck({
             </div>
           </div>
 
-          {/* MODE B: INTERACTIVE BORDERLESS INTERPOL VIP FLOOR MAP */}
+          {/* MODE B: INTERACTIVE DARK-OBSIDIAN MEZZANINE VIP ARCHITECTURAL FLOOR MAP */}
           <div
-            className={`absolute inset-0 flex flex-col justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute inset-0 flex flex-col items-center justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               stageMode === 'map'
                 ? 'opacity-100 scale-100 pointer-events-auto'
                 : 'opacity-0 scale-95 pointer-events-none'
             }`}
           >
-            {/* Clean Floor Map Header (No KPI Orb Button — Persistent Toggle Sits Below) */}
-            <div className="flex items-center justify-between gap-2 mb-2.5">
+            {/* Clean Floor Map Header */}
+            <div className="w-full flex items-center justify-between gap-2 mb-1.5 px-1">
               <div className="min-w-0">
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
-                  Interpol VIP Floor Map
+                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
+                  Mezzanine VIP Floor Map
                 </span>
-                <span className="text-[11px] text-purple-200/75 truncate block">
+                <span className="text-[10.5px] text-purple-200/75 truncate block">
                   {highlightedServerKey
-                    ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s section`
-                    : 'Tap any booth to reassign server'}
+                    ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s booths`
+                    : 'Tap any of the 7 VIP booths to reassign server'}
                 </span>
               </div>
 
@@ -916,36 +869,280 @@ export function GmCommandDeck({
                 <button
                   type="button"
                   onClick={() => setHighlightedServerKey(null)}
-                  className="shrink-0 px-2.5 py-1 rounded-full bg-white/[0.06] border border-purple-400/25 text-[10px] font-bold text-purple-200 hover:text-white"
+                  className="shrink-0 px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-purple-400/25 text-[10px] font-bold text-purple-200 hover:text-white"
                 >
                   All
                 </button>
               )}
             </div>
 
-            {/* Spatial Interpol Club Floor Layout (DJ1/DJ2 • V1–V4 • V5–V7) */}
-            <div className="space-y-2">
-              {/* Row 1: DJ Skyboxes flanking DJ Console */}
-              <div className="grid grid-cols-3 gap-2 items-center">
-                {djBooths[0] && renderFloorMapNode(djBooths[0])}
-                <div className="rounded-2xl py-2.5 px-2 bg-white/[0.03] border border-purple-500/20 text-center">
-                  <span className="block text-[9px] font-extrabold uppercase tracking-[0.22em] text-purple-300/80">
-                    DJ BOOTH
-                  </span>
-                  <span className="block text-[9px] text-purple-300/50 mt-0.5">Main Stage</span>
-                </div>
-                {djBooths[1] && renderFloorMapNode(djBooths[1])}
-              </div>
+            {/* Architectural Interpol Mezzanine VIP SVG (#090612) */}
+            <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+              <svg
+                viewBox="0 0 360 450"
+                preserveAspectRatio="xMidYMid meet"
+                role="img"
+                aria-label="Interpol Cebu Mezzanine VIP GM floor map"
+                className="h-full w-auto max-w-full select-none"
+              >
+                <defs>
+                  <radialGradient id="gmMezzDjGlow" cx="39%" cy="8%" r="48%">
+                    <stop offset="0%" stopColor="#A855F7" stopOpacity="0.4" />
+                    <stop offset="48%" stopColor="#6D28D9" stopOpacity="0.12" />
+                    <stop offset="100%" stopColor="#090612" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
 
-              {/* Row 2: Center VIP (V1–V4) */}
-              <div className="grid grid-cols-4 gap-1.5">
-                {centerVipBooths.map((b) => renderFloorMapNode(b))}
-              </div>
+                <rect
+                  x="6"
+                  y="6"
+                  width="348"
+                  height="438"
+                  rx="18"
+                  fill="#090612"
+                  stroke="rgba(245,158,11,0.28)"
+                  strokeWidth="1.4"
+                />
+                <rect x="6" y="6" width="348" height="230" rx="18" fill="url(#gmMezzDjGlow)" />
+                <rect
+                  x="14"
+                  y="14"
+                  width="332"
+                  height="422"
+                  rx="12"
+                  fill="#0D0919"
+                  stroke="rgba(255,255,255,0.06)"
+                  strokeWidth="1"
+                />
 
-              {/* Row 3: Upper Rail (V5–V7) */}
-              <div className="grid grid-cols-3 gap-2">
-                {upperRailBooths.map((b) => renderFloorMapNode(b))}
-              </div>
+                {/* DJ Booth (Top-Center Neon Violet) */}
+                <path
+                  d="M 104 20 L 178 20 L 178 56 L 164 68 L 118 68 L 104 56 Z"
+                  fill="#150C2B"
+                  stroke="#C084FC"
+                  strokeWidth="1.6"
+                />
+                <text
+                  x="141"
+                  y="51"
+                  textAnchor="middle"
+                  fill="#F3E8FF"
+                  fontSize="11"
+                  fontWeight="800"
+                  letterSpacing="2"
+                >
+                  DJ
+                </text>
+
+                {/* Landmarks: FEMALE CR, MEZZANINE, INTERPOL, BAR, MALE CR, STAIRS, WALK WAY */}
+                <rect
+                  x="272"
+                  y="20"
+                  width="70"
+                  height="44"
+                  rx="6"
+                  fill="#120C22"
+                  stroke="rgba(148,163,184,0.22)"
+                />
+                <text
+                  x="307"
+                  y="45"
+                  textAnchor="middle"
+                  fill="rgba(203,213,225,0.65)"
+                  fontSize="7.5"
+                  fontWeight="700"
+                >
+                  FEMALE CR
+                </text>
+
+                <text
+                  x="126"
+                  y="234"
+                  textAnchor="middle"
+                  fill="rgba(233,213,255,0.18)"
+                  fontSize="20"
+                  fontWeight="800"
+                  letterSpacing="4"
+                >
+                  INTERPOL
+                </text>
+
+                <line x1="236" y1="84" x2="236" y2="396" stroke="rgba(251,191,36,0.5)" strokeWidth="1.5" />
+                <line x1="265" y1="84" x2="265" y2="366" stroke="rgba(217,70,239,0.58)" strokeWidth="1.8" />
+                <text
+                  x="251"
+                  y="232"
+                  textAnchor="middle"
+                  fill="rgba(233,213,255,0.52)"
+                  fontSize="8.8"
+                  fontWeight="800"
+                  letterSpacing="2.4"
+                  transform="rotate(90 251 232)"
+                >
+                  MEZZANINE
+                </text>
+
+                <rect
+                  x="264"
+                  y="374"
+                  width="31"
+                  height="54"
+                  rx="5"
+                  fill="#150E26"
+                  stroke="rgba(251,191,36,0.45)"
+                />
+                <text x="279.5" y="404" textAnchor="middle" fill="#FDE68A" fontSize="8.2" fontWeight="800">
+                  BAR
+                </text>
+
+                <rect
+                  x="301"
+                  y="382"
+                  width="41"
+                  height="48"
+                  rx="6"
+                  fill="#120C22"
+                  stroke="rgba(148,163,184,0.22)"
+                />
+                <text x="321.5" y="404" textAnchor="middle" fill="rgba(203,213,225,0.65)" fontSize="7" fontWeight="700">
+                  MALE
+                </text>
+                <text x="321.5" y="414" textAnchor="middle" fill="rgba(203,213,225,0.65)" fontSize="7" fontWeight="700">
+                  CR
+                </text>
+
+                <rect
+                  x="22"
+                  y="354"
+                  width="48"
+                  height="76"
+                  rx="6"
+                  fill="#120C22"
+                  stroke="rgba(251,191,36,0.34)"
+                />
+                {[366, 376, 386, 396, 406].map((sy) => (
+                  <line key={sy} x1="26" y1={sy} x2="66" y2={sy} stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+                ))}
+                <text x="46" y="422" textAnchor="middle" fill="rgba(226,232,240,0.72)" fontSize="7.6" fontWeight="800">
+                  STAIRS
+                </text>
+
+                <line x1="74" y1="396" x2="236" y2="396" stroke="rgba(251,191,36,0.42)" strokeWidth="1.3" />
+                <text
+                  x="160"
+                  y="420"
+                  textAnchor="middle"
+                  fill="rgba(226,232,240,0.6)"
+                  fontSize="8.4"
+                  fontWeight="800"
+                  letterSpacing="2"
+                >
+                  WALK WAY
+                </text>
+
+                {/* 7 Interactive VIP Booth Nodes */}
+                {INTERPOL_MEZZANINE_VIP_BOOTHS.map((spec) => {
+                  const booth = gmBoothByCode.get(spec.code);
+                  if (!booth) return null;
+                  const isHighlighted =
+                    highlightedServerKey !== null &&
+                    booth.assignedServer.key === highlightedServerKey;
+                  const isDimmed =
+                    highlightedServerKey !== null &&
+                    booth.assignedServer.key !== highlightedServerKey;
+                  const isSelectedForAssign = quickMapBoothCode === booth.code;
+                  const isOwners = spec.code === "OWNER'S TABLE";
+
+                  const fill = isSelectedForAssign
+                    ? 'rgba(245, 158, 11, 0.30)'
+                    : isHighlighted
+                      ? 'rgba(168, 85, 247, 0.34)'
+                      : booth.hasPendingPage
+                        ? 'rgba(217, 70, 239, 0.28)'
+                        : booth.isSettled
+                          ? 'rgba(16, 185, 129, 0.22)'
+                          : booth.isActive
+                            ? 'rgba(139, 92, 246, 0.22)'
+                            : 'rgba(255, 255, 255, 0.04)';
+
+                  const stroke = isSelectedForAssign || isHighlighted
+                    ? '#FCD34D'
+                    : booth.hasPendingPage
+                      ? '#E879F9'
+                      : booth.isSettled
+                        ? '#34D399'
+                        : booth.isActive
+                          ? '#A855F7'
+                          : 'rgba(168, 85, 247, 0.34)';
+
+                  const dotFill = booth.hasPendingPage
+                    ? '#E879F9'
+                    : booth.hasReady
+                      ? '#34D399'
+                      : booth.hasPouring
+                        ? '#FBBF24'
+                        : booth.isSettled || booth.isActive
+                          ? '#34D399'
+                          : '#64748B';
+
+                  return (
+                    <g
+                      key={spec.code}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${spec.name} assigned to ${booth.assignedServer.name}. Tap to reassign.`}
+                      onClick={() =>
+                        setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code));
+                        }
+                      }}
+                      style={{ opacity: isDimmed ? 0.3 : 1 }}
+                      className="cursor-pointer transition-opacity duration-200"
+                    >
+                      <rect
+                        x={spec.svgX}
+                        y={spec.svgY}
+                        width={spec.svgW}
+                        height={spec.svgH}
+                        rx="9"
+                        fill={fill}
+                        stroke={stroke}
+                        strokeWidth={isSelectedForAssign || isHighlighted ? '2.2' : '1.4'}
+                      />
+                      <circle
+                        cx={spec.svgX + spec.svgW - 9}
+                        cy={spec.svgY + 9}
+                        r="3.2"
+                        fill={dotFill}
+                      />
+                      <text
+                        x={spec.svgX + spec.svgW / 2}
+                        y={spec.svgY + (isOwners ? 25 : 22)}
+                        textAnchor="middle"
+                        fill="#FFFFFF"
+                        fontSize={isOwners ? '8.4' : '10.2'}
+                        fontWeight="800"
+                      >
+                        {spec.shortLabel}
+                      </text>
+                      <text
+                        x={spec.svgX + spec.svgW / 2}
+                        y={spec.svgY + (isOwners ? 41 : 37)}
+                        textAnchor="middle"
+                        fill="#FDE68A"
+                        fontSize="8.2"
+                        fontWeight="700"
+                      >
+                        {booth.assignedServer.name}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
             </div>
 
             {/* Quick Two-Tap Assign Server Pill Bar (Anchored Overlay so Stage Height Stays Locked) */}

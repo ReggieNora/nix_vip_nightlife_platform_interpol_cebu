@@ -1,4 +1,4 @@
-import { VIP_PREORDER_BOTTLES } from '@nix/database';
+import { INTERPOL_MEZZANINE_VIP_BOOTHS, VIP_PREORDER_BOTTLES } from '@nix/database';
 import type { BottleItem, EventNight, FloorplanTable, PromoterRecord } from './types';
 
 export const VENUE_CONFIG = {
@@ -54,12 +54,7 @@ export const EVENT_NIGHTS: EventNight[] = [
   },
 ];
 
-export const ZONES = [
-  { id: 'all' as const, label: 'All' },
-  { id: 'vip' as const, label: 'VIP Couches' },
-  { id: 'dj' as const, label: 'DJ Booth' },
-  { id: 'hightop' as const, label: 'High-Tops' },
-];
+export const ZONES = [{ id: 'all' as const, label: 'Mezzanine VIP' }];
 
 export const BOTTLE_CATALOG: BottleItem[] = VIP_PREORDER_BOTTLES.map((item) => ({
   id: item.slug,
@@ -115,23 +110,42 @@ interface BaseTableTemplate {
   h: number;
 }
 
-const BASE_TABLES: BaseTableTemplate[] = [
-  { id: 'DJ1', name: 'DJ Skybox L1', zone: 'dj', capacity: 10, minSpend: 25000, deposit: 8000, vibe: 'Behind DJ Decks', satStatus: 'booked', satGuest: 'Carlo Reyes', satPromoter: 'marco', x: 18, y: 66, w: 74, h: 46 },
-  { id: 'DJ2', name: 'DJ Skybox R1', zone: 'dj', capacity: 10, minSpend: 25000, deposit: 8000, vibe: 'Front-row DJ view', satStatus: 'available', satGuest: null, satPromoter: null, x: 268, y: 66, w: 74, h: 46 },
+const SAT_STATUS_BY_CODE: Record<
+  string,
+  { status: 'available' | 'held' | 'booked'; guest: string | null; promoter: string | null }
+> = {
+  "OWNER'S TABLE": { status: 'booked', guest: 'Carlo Reyes', promoter: 'marco' },
+  'VVIP 1': { status: 'available', guest: null, promoter: null },
+  'VIP 1': { status: 'booked', guest: 'Bianca Lim', promoter: 'camille' },
+  'VIP 2': { status: 'held', guest: 'Pending GCash...', promoter: 'marco' },
+  'VIP 3': { status: 'available', guest: null, promoter: null },
+  'VIP 4': { status: 'available', guest: null, promoter: null },
+  'VIP 5': { status: 'booked', guest: 'Enzo Tan', promoter: 'javi' },
+};
 
-  { id: 'V1', name: 'VIP Couch V1', zone: 'vip', capacity: 8, minSpend: 18000, deposit: 5000, vibe: 'High Visibility', satStatus: 'booked', satGuest: 'Bianca Lim', satPromoter: 'camille', x: 18, y: 130, w: 70, h: 52 },
-  { id: 'V2', name: 'VIP Couch V2', zone: 'vip', capacity: 8, minSpend: 15000, deposit: 5000, vibe: 'Center Dancefloor', satStatus: 'held', satGuest: 'Pending GCash...', satPromoter: 'marco', x: 18, y: 196, w: 70, h: 52 },
-  { id: 'V3', name: 'VIP Couch V3', zone: 'vip', capacity: 8, minSpend: 15000, deposit: 5000, vibe: 'Velvet Lounge', satStatus: 'available', satGuest: null, satPromoter: null, x: 18, y: 262, w: 70, h: 52 },
-
-  { id: 'V4', name: 'VIP Couch V4', zone: 'vip', capacity: 8, minSpend: 15000, deposit: 5000, vibe: 'Front-row DJ view', satStatus: 'available', satGuest: null, satPromoter: null, x: 272, y: 130, w: 70, h: 52 },
-  { id: 'V5', name: 'VIP Couch V5', zone: 'vip', capacity: 8, minSpend: 15000, deposit: 5000, vibe: 'Center Dancefloor', satStatus: 'booked', satGuest: 'Enzo Tan', satPromoter: 'javi', x: 272, y: 196, w: 70, h: 52 },
-  { id: 'V6', name: 'VIP Couch V6', zone: 'vip', capacity: 6, minSpend: 12000, deposit: 4000, vibe: 'Private Corner', satStatus: 'booked', satGuest: 'Denise Ong', satPromoter: 'camille', x: 272, y: 262, w: 70, h: 52 },
-
-  { id: 'H1', name: 'High-Top H1', zone: 'hightop', capacity: 4, minSpend: 5000, deposit: 2000, vibe: 'Dancefloor Edge', satStatus: 'booked', satGuest: 'Paolo Go', satPromoter: 'javi', x: 110, y: 286, w: 42, h: 40 },
-  { id: 'H2', name: 'High-Top H2', zone: 'hightop', capacity: 4, minSpend: 5000, deposit: 2000, vibe: 'Dancefloor Edge', satStatus: 'available', satGuest: null, satPromoter: null, x: 159, y: 286, w: 42, h: 40 },
-  { id: 'H3', name: 'High-Top H3', zone: 'hightop', capacity: 4, minSpend: 5000, deposit: 2000, vibe: 'Near VIP Lane', satStatus: 'held', satGuest: 'Pending GCash...', satPromoter: 'IG Bio', x: 208, y: 286, w: 42, h: 40 },
-  { id: 'H4', name: 'Bar Table B1', zone: 'hightop', capacity: 4, minSpend: 4000, deposit: 1500, vibe: 'Quick Bar Access', satStatus: 'available', satGuest: null, satPromoter: null, x: 154, y: 372, w: 52, h: 40 },
-];
+const BASE_TABLES: BaseTableTemplate[] = INTERPOL_MEZZANINE_VIP_BOOTHS.map((booth) => {
+  const sat = SAT_STATUS_BY_CODE[booth.code] ?? {
+    status: 'available' as const,
+    guest: null,
+    promoter: null,
+  };
+  return {
+    id: booth.code,
+    name: booth.name,
+    zone: booth.zone,
+    capacity: booth.maxPax,
+    minSpend: booth.consumableMinimumPhp,
+    deposit: booth.depositPhp,
+    vibe: booth.vibe,
+    satStatus: sat.status,
+    satGuest: sat.guest,
+    satPromoter: sat.promoter,
+    x: booth.svgX,
+    y: booth.svgY,
+    w: booth.svgW,
+    h: booth.svgH,
+  };
+});
 
 export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Record<string, FloorplanTable[]> {
   const result: Record<string, FloorplanTable[]> = {};
@@ -164,9 +178,9 @@ export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Reco
       }
 
       const prebookedFri =
-        night.id === 'fri-4' && (t.id === 'V1' || t.id === 'V5' || t.id === 'H1')
+        night.id === 'fri-4' && (t.id === 'VIP 1' || t.id === 'VIP 5')
           ? 'booked'
-          : night.id === 'fri-11' && t.id === 'DJ1'
+          : night.id === 'fri-11' && t.id === "OWNER'S TABLE"
             ? 'booked'
             : 'available';
 

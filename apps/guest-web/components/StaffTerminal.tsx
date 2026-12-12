@@ -233,63 +233,67 @@ export function StaffTerminal({
           </div>
           <div className="flex-1 min-h-0 w-full flex items-center justify-center p-2 overflow-hidden">
             <svg
-              viewBox="0 0 360 440"
+              viewBox="0 0 360 450"
               preserveAspectRatio="xMidYMid meet"
               role="img"
-              aria-label="Live staff floorplan control"
+              aria-label="Live Mezzanine VIP floorplan control"
               className="max-h-full max-w-full w-auto h-full select-none"
             >
               <rect
-                x="4"
-                y="4"
-                width="352"
-                height="432"
-                rx="22"
-                fill="#0B0618"
-                stroke="rgba(168,85,247,0.22)"
+                x="6"
+                y="6"
+                width="348"
+                height="438"
+                rx="18"
+                fill="#090612"
+                stroke="rgba(168,85,247,0.24)"
                 strokeWidth="1.5"
               />
+              <rect
+                x="14"
+                y="14"
+                width="332"
+                height="422"
+                rx="12"
+                fill="#0D0919"
+                stroke="rgba(255,255,255,0.06)"
+                strokeWidth="1"
+              />
+              {/* DJ Booth */}
               <path
-                d="M 96 14 L 264 14 L 246 52 L 114 52 Z"
-                fill="#180D30"
+                d="M 104 20 L 178 20 L 178 56 L 164 68 L 118 68 L 104 56 Z"
+                fill="#140B29"
                 stroke="#A855F7"
-                strokeWidth="1.6"
+                strokeWidth="1.5"
               />
               <text
-                x="180"
-                y="36"
+                x="141"
+                y="50"
                 textAnchor="middle"
                 fill="#E9D5FF"
                 fontSize="10"
                 fontWeight="800"
-                letterSpacing="2.8"
+                letterSpacing="2"
               >
-                DJ BOOTH
+                DJ
               </text>
-              <rect
-                x="108"
-                y="132"
-                width="144"
-                height="130"
-                rx="16"
-                fill="rgba(139,92,246,0.05)"
-                stroke="rgba(168,85,247,0.18)"
-                strokeDasharray="4 4"
-              />
-              <text
-                x="180"
-                y="198"
-                textAnchor="middle"
-                fill="#7E5BEF"
-                fontSize="10"
-                fontWeight="800"
-                letterSpacing="2.5"
-              >
-                DANCEFLOOR
-              </text>
+              {/* Landmarks */}
+              <rect x="272" y="20" width="70" height="44" rx="6" fill="#120C22" stroke="rgba(148,163,184,0.22)" />
+              <text x="307" y="45" textAnchor="middle" fill="rgba(203,213,225,0.65)" fontSize="7.5" fontWeight="700">FEMALE CR</text>
+              <line x1="236" y1="84" x2="236" y2="396" stroke="rgba(251,191,36,0.48)" strokeWidth="1.4" />
+              <text x="251" y="232" textAnchor="middle" fill="rgba(233,213,255,0.5)" fontSize="8.5" fontWeight="800" letterSpacing="2.2" transform="rotate(90 251 232)">MEZZANINE</text>
+              <rect x="264" y="374" width="31" height="54" rx="5" fill="#150E26" stroke="rgba(251,191,36,0.42)" />
+              <text x="279.5" y="404" textAnchor="middle" fill="#FDE68A" fontSize="8" fontWeight="800">BAR</text>
+              <rect x="301" y="382" width="41" height="48" rx="6" fill="#120C22" stroke="rgba(148,163,184,0.22)" />
+              <text x="321.5" y="409" textAnchor="middle" fill="rgba(203,213,225,0.65)" fontSize="7" fontWeight="700">MALE CR</text>
+              <rect x="22" y="354" width="48" height="76" rx="6" fill="#120C22" stroke="rgba(251,191,36,0.34)" />
+              <text x="46" y="420" textAnchor="middle" fill="rgba(226,232,240,0.7)" fontSize="7.5" fontWeight="800">STAIRS</text>
+              <text x="160" y="420" textAnchor="middle" fill="rgba(226,232,240,0.6)" fontSize="8.2" fontWeight="800" letterSpacing="2">WALK WAY</text>
+              <text x="126" y="234" textAnchor="middle" fill="rgba(233,213,255,0.18)" fontSize="19" fontWeight="800" letterSpacing="4">INTERPOL</text>
 
               <g>
                 {tables.map((t) => {
+                  const isOwners = t.id === "OWNER'S TABLE";
                   let fill = 'rgba(139, 92, 246, 0.18)';
                   let stroke = '#A855F7';
                   let label = 'OPEN';
@@ -327,7 +331,7 @@ export function StaffTerminal({
                         y={t.y}
                         width={t.w}
                         height={t.h}
-                        rx="10"
+                        rx="9"
                         fill={fill}
                         stroke={stroke}
                         strokeWidth="1.6"
@@ -337,7 +341,7 @@ export function StaffTerminal({
                         y={t.y + t.h / 2 - 2}
                         textAnchor="middle"
                         fill="#FFFFFF"
-                        fontSize="11"
+                        fontSize={isOwners ? '8.5' : '10.5'}
                         fontWeight="800"
                       >
                         {t.id}

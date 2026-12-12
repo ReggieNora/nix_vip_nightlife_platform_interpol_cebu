@@ -1,7 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { clearTablePagesPilotState, resetDemoPatronsAndTickets } from '@nix/database';
+import {
+  clearTablePagesPilotState,
+  INTERPOL_MEZZANINE_VIP_BOOTHS,
+  resetDemoPatronsAndTickets,
+} from '@nix/database';
 import { getVenueId, isDemoMode } from './env';
 import {
   createSeedTablesByNight,
@@ -18,8 +22,11 @@ import type {
   SplitShare,
 } from './types';
 
-const STORAGE_KEY = 'nix_interpol_cebu_store_v1';
+const STORAGE_KEY = 'nix_interpol_cebu_store_v2_mezz';
 const CHECKIN_SESSION_KEY = 'nix_interpol_vip_checkin_v1';
+const MEZZANINE_BOOTH_CODE_SET = new Set<string>(
+  INTERPOL_MEZZANINE_VIP_BOOTHS.map((b) => b.code)
+);
 
 export interface PersistedCheckInSession {
   status: 'checked_in';
@@ -158,8 +165,8 @@ function mapSupabaseBookingRow(
     venueId: String(row.venue_id || existing?.venueId || 'interpol-cebu'),
     eventNightSlug,
     dateLabel: existing?.dateLabel || night.label,
-    tableId: String(row.table_code || existing?.tableId || 'V4'),
-    tableName: String(row.table_name || existing?.tableName || `VIP Booth ${row.table_code || 'V4'}`),
+    tableId: String(row.table_code || existing?.tableId || 'VIP 1'),
+    tableName: String(row.table_name || existing?.tableName || `${row.table_code || 'VIP 1'}`),
     minSpend: Number(row.min_spend_php ?? existing?.minSpend ?? 15000),
     deposit: Number(row.deposit_php ?? existing?.deposit ?? 5000),
     convenienceFee: Number(row.convenience_fee_php ?? existing?.convenienceFee ?? 0),
@@ -224,26 +231,28 @@ function saveDemoState(state: PersistedDemoState) {
 }
 
 function mapSupabaseTableRow(row: Record<string, unknown>): FloorplanTable {
+  const code = String(row.code);
+  const spec = INTERPOL_MEZZANINE_VIP_BOOTHS.find((b) => b.code === code);
   return {
-    id: String(row.code),
+    id: code,
     dbId: String(row.id),
     venueId: String(row.venue_id),
     eventNightSlug: String(row.event_night_slug),
-    name: String(row.name),
-    zone: row.zone as FloorplanTable['zone'],
-    capacity: Number(row.capacity),
-    minSpend: Number(row.min_spend_php),
-    deposit: Number(row.deposit_php),
-    vibe: String(row.vibe),
+    name: spec?.name ?? String(row.name),
+    zone: (spec?.zone ?? row.zone) as FloorplanTable['zone'],
+    capacity: spec?.maxPax ?? Number(row.capacity),
+    minSpend: spec?.consumableMinimumPhp ?? Number(row.min_spend_php),
+    deposit: spec?.depositPhp ?? Number(row.deposit_php),
+    vibe: spec?.vibe ?? String(row.vibe),
     status: row.status as BoothStatus,
     heldUntil: row.held_until ? String(row.held_until) : null,
     holdToken: row.hold_token ? String(row.hold_token) : null,
     guest: row.guest_name ? String(row.guest_name) : null,
     promoter: row.promoter_ref ? String(row.promoter_ref) : null,
-    x: Number(row.svg_x),
-    y: Number(row.svg_y),
-    w: Number(row.svg_w),
-    h: Number(row.svg_h),
+    x: spec?.svgX ?? Number(row.svg_x),
+    y: spec?.svgY ?? Number(row.svg_y),
+    w: spec?.svgW ?? Number(row.svg_w),
+    h: spec?.svgH ?? Number(row.svg_h),
   };
 }
 
@@ -375,12 +384,17 @@ export function useNixStore(selectedDate: string) {
         for (const night of EVENT_NIGHTS) {
           grouped[night.id] = [];
         }
+        let matchedMezzanineRows = 0;
         for (const row of liveData.tables) {
           const mapped = mapSupabaseTableRow(row);
+          if (!MEZZANINE_BOOTH_CODE_SET.has(mapped.id)) continue;
+          matchedMezzanineRows += 1;
           if (!grouped[mapped.eventNightSlug]) grouped[mapped.eventNightSlug] = [];
           grouped[mapped.eventNightSlug].push(mapped);
         }
-        setTablesByNight(grouped);
+        if (matchedMezzanineRows > 0) {
+          setTablesByNight(grouped);
+        }
 
         // If Supabase marks the patron's active booth as `seated`, sync their pass to checked_in
         setBookings((prev) =>

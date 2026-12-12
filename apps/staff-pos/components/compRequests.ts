@@ -79,15 +79,15 @@ export function computeBoothCompSummary(
 export function createDefaultCompRequests(nowMs: number = Date.now()): CompDiscountRequest[] {
   return [
     {
-      id: 'comp-demo-v1-greygoose',
-      tableCode: 'V1',
-      tableName: 'VIP Couch V1',
+      id: 'comp-demo-vip1-greygoose',
+      tableCode: 'VIP 1',
+      tableName: 'VIP 1',
       guestName: 'Bianca Lim',
       kind: 'item_comp',
-      itemSkuId: 'greygoose-750',
-      itemName: 'Grey Goose Vodka',
-      itemUnitPricePhp: 6500,
-      discountAmountPhp: 6500,
+      itemSkuId: 'grey-goose',
+      itemName: 'Grey Goose',
+      itemUnitPricePhp: 4500,
+      discountAmountPhp: 4500,
       offerSummary: 'Comp: Grey Goose Vodka (₱6,500)',
       reason: 'VIP Regular',
       note: 'Weekly VIP table host celebration',
