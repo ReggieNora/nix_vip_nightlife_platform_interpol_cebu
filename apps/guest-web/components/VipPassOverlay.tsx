@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   getBoothPilotInfo,
@@ -8,7 +8,6 @@ import {
   MENU_CATEGORIES,
   normalizeBoothCode,
   TABLE_PAGE_COOLDOWN_SECONDS,
-  TABLE_PAGE_OPTIONS,
   useFloorAssignments,
   useLiveMenuCatalog,
   useLiveTickets,
@@ -21,10 +20,70 @@ import {
 import { formatPHP } from '@/lib/mock-data';
 import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 
-const PAGER_WHEEL_SLOTS = TABLE_PAGE_OPTIONS;
-
-const PAGER_ITEM_HEIGHT = 54;
 const DRAWER_PEEK_HEIGHT = 120;
+const RADIAL_HOLD_MS = 300;
+const RADIAL_CHARGE_RING_RADIUS = 96;
+const RADIAL_CHARGE_RING_CIRCUMFERENCE = 2 * Math.PI * RADIAL_CHARGE_RING_RADIUS;
+
+interface RadialSatelliteSpec {
+  kind: TablePageKind;
+  label: string;
+  releaseHeadline: string;
+  sentHeadline: string;
+  dx: number;
+  dy: number;
+  activeBorderClass: string;
+  activeGlowClass: string;
+  activeBgClass: string;
+}
+
+// 4 Cardinal Satellite Action Orbs positioned at 12, 3, 6, and 9 o'clock (radius = 114px)
+const RADIAL_SATELLITES: readonly RadialSatelliteSpec[] = [
+  {
+    kind: 'bill_out',
+    label: 'Bill Out',
+    releaseHeadline: 'RELEASE TO BILL OUT',
+    sentHeadline: 'BILL OUT REQUESTED',
+    dx: 0,
+    dy: -114,
+    activeBorderClass: 'border-amber-300',
+    activeGlowClass: 'shadow-[0_0_28px_rgba(251,191,36,0.68)]',
+    activeBgClass: 'bg-gradient-to-br from-amber-500/85 to-amber-700/90 text-white',
+  },
+  {
+    kind: 'ice_mixers',
+    label: 'Ice & Mixers',
+    releaseHeadline: 'RELEASE FOR ICE & MIXERS',
+    sentHeadline: 'ICE & MIXERS SENT',
+    dx: 114,
+    dy: 0,
+    activeBorderClass: 'border-cyan-300',
+    activeGlowClass: 'shadow-[0_0_28px_rgba(34,211,238,0.68)]',
+    activeBgClass: 'bg-gradient-to-br from-cyan-500/85 to-indigo-700/90 text-white',
+  },
+  {
+    kind: 'order_bottle',
+    label: 'More Bottles',
+    releaseHeadline: 'RELEASE FOR MORE BOTTLES',
+    sentHeadline: 'BOTTLE REQUEST SENT',
+    dx: 0,
+    dy: 114,
+    activeBorderClass: 'border-fuchsia-300',
+    activeGlowClass: 'shadow-[0_0_28px_rgba(232,121,249,0.68)]',
+    activeBgClass: 'bg-gradient-to-br from-fuchsia-500/85 to-purple-700/90 text-white',
+  },
+  {
+    kind: 'fresh_glasses',
+    label: 'Fresh Glasses',
+    releaseHeadline: 'RELEASE FOR FRESH GLASSES',
+    sentHeadline: 'FRESH GLASSES SENT',
+    dx: -114,
+    dy: 0,
+    activeBorderClass: 'border-emerald-300',
+    activeGlowClass: 'shadow-[0_0_28px_rgba(52,211,153,0.68)]',
+    activeBgClass: 'bg-gradient-to-br from-emerald-500/85 to-teal-700/90 text-white',
+  },
+] as const;
 
 const STAR_RATING_LABELS: Record<number, string> = {
   5: '5.0 • Exceptional',
@@ -92,17 +151,6 @@ const MENISCUS_FIZZ_CLUSTERS: ReadonlyArray<{
   { x: 338, y: 31, r: 1.6, durationSec: 1.5, delaySec: 0.2 },
   { x: 374, y: 26, r: 1.5, durationSec: 1.15, delaySec: 1.3 },
 ];
-
-const PAGER_WHEEL_FADE_MASK = {
-  WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
-  maskImage:
-    'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
-  WebkitMaskRepeat: 'no-repeat',
-  maskRepeat: 'no-repeat',
-  WebkitMaskSize: '100% 100%',
-  maskSize: '100% 100%',
-} as const;
 
 interface VipPassOverlayProps {
   open: boolean;
@@ -201,8 +249,6 @@ export function VipPassOverlay({
       return Boolean(item.variants?.some((v) => v.toLowerCase().includes(query)));
     });
   }, [guestMenuCatalog, guestMenuCategory, guestMenuSearch]);
-  const [wheelIndex, setWheelIndex] = useState<number>(0);
-  const [wheelProgress, setWheelProgress] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const prevCooldownActiveRef = useRef(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -213,10 +259,30 @@ export function VipPassOverlay({
     maxTranslateY: number;
     moved: boolean;
   } | null>(null);
-  const pagerWheelRef = useRef<HTMLDivElement | null>(null);
-  const pagerPointerDownRef = useRef<{ x: number; y: number; scrollTop: number } | null>(null);
-  const pagerDraggedRef = useRef(false);
-  const pagerLastScrollAtRef = useRef(0);
+
+  // Press-and-Hold Radial Satellite Menu state & refs
+  const [radialPhase, setRadialPhase] = useState<'idle' | 'charging' | 'open'>('idle');
+  const [radialChargeProgress, setRadialChargeProgress] = useState<number>(0);
+  const [activeSatelliteKind, setActiveSatelliteKind] = useState<TablePageKind | null>(null);
+  const [lastDispatchedConfirm, setLastDispatchedConfirm] = useState<{
+    headline: string;
+    subLabel: string;
+  } | null>(null);
+  const orbButtonRef = useRef<HTMLButtonElement | null>(null);
+  const radialRafRef = useRef<number | null>(null);
+  const confirmToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeSatelliteKindRef = useRef<TablePageKind | null>(null);
+  const orbGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    centerX: number;
+    centerY: number;
+    startMs: number;
+    opened: boolean;
+    dragged: boolean;
+  } | null>(null);
+
   const lastLiveMsgRef = useRef('');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -228,7 +294,7 @@ export function VipPassOverlay({
     pollIntervalMs: 2000,
   });
 
-  const { pages, approvedComps, tablePagerSyncStatus, sendPage } = useTablePages({
+  const { pages, approvedComps, sendPage } = useTablePages({
     venueId,
     pollIntervalMs: 2500,
     enabled: open && Boolean(booking) && isCheckedIn,
@@ -252,8 +318,20 @@ export function VipPassOverlay({
       setDrawerSnap('peek');
       setDrawerDragY(null);
       drawerDragRef.current = null;
-      setWheelIndex(0);
-      setWheelProgress(0);
+      setRadialPhase('idle');
+      setRadialChargeProgress(0);
+      setActiveSatelliteKind(null);
+      activeSatelliteKindRef.current = null;
+      orbGestureRef.current = null;
+      setLastDispatchedConfirm(null);
+      if (radialRafRef.current !== null) {
+        cancelAnimationFrame(radialRafRef.current);
+        radialRafRef.current = null;
+      }
+      if (confirmToastTimerRef.current) {
+        clearTimeout(confirmToastTimerRef.current);
+        confirmToastTimerRef.current = null;
+      }
       if (bellRingTimerRef.current) {
         clearTimeout(bellRingTimerRef.current);
         bellRingTimerRef.current = null;
@@ -284,11 +362,16 @@ export function VipPassOverlay({
       prevInFlightRef.current = null;
       hasSeenUnsettledRef.current = false;
       triggeredSettlementKeyRef.current = null;
-      if (pagerWheelRef.current) {
-        pagerWheelRef.current.scrollTop = 0;
-      }
     }
     return () => {
+      if (radialRafRef.current !== null) {
+        cancelAnimationFrame(radialRafRef.current);
+        radialRafRef.current = null;
+      }
+      if (confirmToastTimerRef.current) {
+        clearTimeout(confirmToastTimerRef.current);
+        confirmToastTimerRef.current = null;
+      }
       if (bellRingTimerRef.current) {
         clearTimeout(bellRingTimerRef.current);
         bellRingTimerRef.current = null;
@@ -366,53 +449,6 @@ export function VipPassOverlay({
       setDrawerSnap(deltaY > threshold ? 'peek' : 'expanded');
     } else {
       setDrawerSnap(deltaY < -threshold ? 'expanded' : 'peek');
-    }
-  };
-
-  const scrollPagerWheelTo = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
-    const clamped = Math.max(0, Math.min(PAGER_WHEEL_SLOTS.length - 1, index));
-    const el = pagerWheelRef.current;
-    if (el) {
-      el.scrollTo({ top: clamped * PAGER_ITEM_HEIGHT, behavior });
-    }
-    setWheelIndex(clamped);
-    if (behavior === 'auto') {
-      setWheelProgress(clamped);
-    }
-  }, []);
-
-  const handlePagerWheelScroll = useCallback(() => {
-    const el = pagerWheelRef.current;
-    if (!el) return;
-    pagerLastScrollAtRef.current = Date.now();
-    const raw = el.scrollTop / PAGER_ITEM_HEIGHT;
-    const clamped = Math.max(0, Math.min(PAGER_WHEEL_SLOTS.length - 1, raw));
-    setWheelProgress(clamped);
-    setWheelIndex(Math.round(clamped));
-  }, []);
-
-  const handleCyclePagerOption = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      const nextIndex = (wheelIndex + 1) % PAGER_WHEEL_SLOTS.length;
-      scrollPagerWheelTo(nextIndex, 'smooth');
-    },
-    [scrollPagerWheelTo, wheelIndex]
-  );
-
-  const handlePagerWheelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      scrollPagerWheelTo(wheelIndex + 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      scrollPagerWheelTo(wheelIndex - 1);
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      scrollPagerWheelTo(0);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      scrollPagerWheelTo(PAGER_WHEEL_SLOTS.length - 1);
     }
   };
 
@@ -946,8 +982,6 @@ export function VipPassOverlay({
           Math.max(booking.minSpend, unsettledGrossPhp) - approvedCompsPhp - booking.deposit
         );
 
-  const selectedPagerOption = PAGER_WHEEL_SLOTS[wheelIndex] ?? PAGER_WHEEL_SLOTS[0];
-
   const handleSendTablePage = async (kind: TablePageKind) => {
     if (sendingKind || cooldownRemainingSec > 0 || ackCelebration) return;
     if (bellRingTimerRef.current) {
@@ -970,11 +1004,174 @@ export function VipPassOverlay({
         assignedHostOverride: boothInfo.assignedServer.name,
       });
       setNowMs(Date.now());
-      scrollPagerWheelTo(0, 'auto');
-      onToast(`Sent "${created.label}" to ${created.assigned_host}`, 'success');
+      const satSpec = RADIAL_SATELLITES.find((s) => s.kind === kind);
+      const serverName = created.assigned_host || boothInfo.assignedServer.name;
+      if (confirmToastTimerRef.current) {
+        clearTimeout(confirmToastTimerRef.current);
+      }
+      setLastDispatchedConfirm({
+        headline: satSpec ? satSpec.sentHeadline : `${serverName.toUpperCase()} NOTIFIED`,
+        subLabel:
+          kind === 'need_server'
+            ? 'HEADING TO YOUR BOOTH'
+            : `SENT TO ${serverName.toUpperCase()}`,
+      });
+      confirmToastTimerRef.current = setTimeout(() => {
+        setLastDispatchedConfirm(null);
+        confirmToastTimerRef.current = null;
+      }, 2800);
+      onToast(
+        kind === 'need_server'
+          ? `${serverName} notified • Heading to your booth`
+          : `Sent "${created.label}" to ${serverName}`,
+        'success'
+      );
     } finally {
       setSendingKind(null);
     }
+  };
+
+  const resetRadialMenu = () => {
+    if (radialRafRef.current !== null) {
+      cancelAnimationFrame(radialRafRef.current);
+      radialRafRef.current = null;
+    }
+    orbGestureRef.current = null;
+    activeSatelliteKindRef.current = null;
+    setActiveSatelliteKind(null);
+    setRadialPhase('idle');
+    setRadialChargeProgress(0);
+  };
+
+  const handleHeroOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isPagerLocked || ackCelebration || sendingKind) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    const rect = orbButtonRef.current?.getBoundingClientRect();
+    const centerX = rect ? rect.left + rect.width / 2 : e.clientX;
+    const centerY = rect ? rect.top + rect.height / 2 : e.clientY;
+    const startMs = performance.now();
+
+    orbGestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      centerX,
+      centerY,
+      startMs,
+      opened: false,
+      dragged: false,
+    };
+    activeSatelliteKindRef.current = null;
+    setActiveSatelliteKind(null);
+    setRadialPhase('charging');
+    setRadialChargeProgress(0);
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on synthetic events
+    }
+
+    const tickCharge = (now: number) => {
+      const gesture = orbGestureRef.current;
+      if (!gesture || gesture.pointerId !== e.pointerId) return;
+      const elapsed = now - gesture.startMs;
+      const pct = Math.max(0, Math.min(1, elapsed / RADIAL_HOLD_MS));
+      setRadialChargeProgress(pct);
+      if (elapsed >= RADIAL_HOLD_MS) {
+        gesture.opened = true;
+        radialRafRef.current = null;
+        setRadialPhase('open');
+        setRadialChargeProgress(1);
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(12);
+        }
+        return;
+      }
+      radialRafRef.current = requestAnimationFrame(tickCharge);
+    };
+    radialRafRef.current = requestAnimationFrame(tickCharge);
+  };
+
+  const handleHeroOrbPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const gesture = orbGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+
+    if (Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > 14) {
+      gesture.dragged = true;
+    }
+
+    if (!gesture.opened) return;
+
+    const dx = e.clientX - gesture.centerX;
+    const dy = e.clientY - gesture.centerY;
+    const dist = Math.hypot(dx, dy);
+
+    let nextKind: TablePageKind | null = null;
+    if (dist >= 58 && dist <= 198) {
+      let bestDist = Infinity;
+      for (const sat of RADIAL_SATELLITES) {
+        const dSat = Math.hypot(dx - sat.dx, dy - sat.dy);
+        if (dSat < 78 && dSat < bestDist) {
+          bestDist = dSat;
+          nextKind = sat.kind;
+        }
+      }
+    }
+
+    if (nextKind !== activeSatelliteKindRef.current) {
+      activeSatelliteKindRef.current = nextKind;
+      setActiveSatelliteKind(nextKind);
+      if (nextKind && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(15);
+      }
+    }
+  };
+
+  const handleHeroOrbPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const gesture = orbGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+
+    const wasOpen = gesture.opened;
+    const wasDragged = gesture.dragged;
+    const elapsed = performance.now() - gesture.startMs;
+    const chosenKind = activeSatelliteKindRef.current;
+
+    resetRadialMenu();
+
+    if (wasOpen) {
+      if (chosenKind) {
+        void handleSendTablePage(chosenKind);
+      }
+      return;
+    }
+
+    // Quick Tap (< 300ms release without dragging) -> default Call Server page
+    if (elapsed < RADIAL_HOLD_MS && !wasDragged) {
+      void handleSendTablePage('need_server');
+    }
+  };
+
+  const handleHeroOrbPointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const gesture = orbGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    resetRadialMenu();
   };
 
   const handleFinishPostCheckout = (rating: number | null) => {
@@ -1424,11 +1621,176 @@ export function VipPassOverlay({
               orderElapsedSec % 60
             ).padStart(2, '0')} ELAPSED`;
 
+            const isRadialOpen = radialPhase === 'open';
+            const isRadialCharging = radialPhase === 'charging';
+            const activeSatelliteSpec = activeSatelliteKind
+              ? RADIAL_SATELLITES.find((s) => s.kind === activeSatelliteKind) ?? null
+              : null;
+            const chargeRingDashOffset =
+              RADIAL_CHARGE_RING_CIRCUMFERENCE * (1 - radialChargeProgress);
+
+            const renderSatelliteIcon = (kind: TablePageKind) => {
+              if (kind === 'bill_out') {
+                return (
+                  <svg
+                    className="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+                    <path d="M8 7h8" />
+                    <path d="M8 11h8" />
+                    <path d="M8 15h5" />
+                  </svg>
+                );
+              }
+              if (kind === 'ice_mixers') {
+                return (
+                  <svg
+                    className="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+                    <path d="M12 12 20 7.5" />
+                    <path d="M12 12v9" />
+                    <path d="M12 12 4 7.5" />
+                  </svg>
+                );
+              }
+              if (kind === 'order_bottle') {
+                return (
+                  <svg
+                    className="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M10 2h4" />
+                    <path d="M10 2v4.5L7.5 10A3 3 0 0 0 7 11.7V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-8.3a3 3 0 0 0-.5-1.7L14 6.5V2" />
+                    <path d="M7 14h10" />
+                  </svg>
+                );
+              }
+              return (
+                <svg
+                  className="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M8 22h8" />
+                  <path d="M12 11v11" />
+                  <path d="m19 3-7 8-7-8Z" />
+                  <path d="M17.5 4.5 19 3" />
+                </svg>
+              );
+            };
+
             return (
-              <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center">
-                {/* Unified Circular Hero Orb (Always Tappable Unless in Manual Page Cooldown / Ack) */}
-                <div className="relative flex items-center justify-center">
-                  {ackCelebration || isOrderDeliveredHero ? (
+              <div
+                className="flex-1 min-h-0 w-full flex flex-col items-center justify-center touch-none select-none"
+                style={{ touchAction: 'none', userSelect: 'none' }}
+              >
+                {/* Unified Circular Hero Orb + Press-and-Hold 4-Satellite Radial Menu */}
+                <div className="relative flex items-center justify-center touch-none select-none">
+                  {/* Subtle Ambient Radial Backdrop When Satellites Bloom */}
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute w-[312px] h-[312px] rounded-full bg-[radial-gradient(circle,rgba(126,34,206,0.22)_0%,rgba(15,10,30,0.45)_62%,transparent_76%)] transition-all duration-300 ${
+                      isRadialOpen ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                    }`}
+                  />
+
+                  {/* Subtle Radial Hold Charge Ring (0ms -> 300ms) */}
+                  {(isRadialCharging || isRadialOpen) && (
+                    <svg
+                      className="pointer-events-none absolute w-[206px] h-[206px] -rotate-90 z-20 overflow-visible"
+                      viewBox="0 0 206 206"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <linearGradient id="guest-radial-charge-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor={isOwnersTable ? '#E5B869' : '#C084FC'} />
+                          <stop offset="55%" stopColor={isOwnersTable ? '#F7DC9E' : '#E879F9'} />
+                          <stop offset="100%" stopColor="#38BDF8" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="103"
+                        cy="103"
+                        r={RADIAL_CHARGE_RING_RADIUS}
+                        fill="none"
+                        stroke={isOwnersTable ? 'rgba(229,184,105,0.22)' : 'rgba(192,132,252,0.22)'}
+                        strokeWidth="3"
+                      />
+                      <circle
+                        cx="103"
+                        cy="103"
+                        r={RADIAL_CHARGE_RING_RADIUS}
+                        fill="none"
+                        stroke="url(#guest-radial-charge-ring)"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                        strokeDasharray={RADIAL_CHARGE_RING_CIRCUMFERENCE}
+                        strokeDashoffset={chargeRingDashOffset}
+                        style={{
+                          filter: isOwnersTable
+                            ? 'drop-shadow(0 0 8px rgba(229, 184, 105, 0.7))'
+                            : 'drop-shadow(0 0 8px rgba(192, 132, 252, 0.7))',
+                        }}
+                      />
+                    </svg>
+                  )}
+
+                  {/* 4 Cardinal Radial Satellite Action Orbs (Top: Bill Out, Right: Ice & Mixers, Bottom: More Bottles, Left: Fresh Glasses) */}
+                  {RADIAL_SATELLITES.map((sat, idx) => {
+                    const isActive = isRadialOpen && activeSatelliteKind === sat.kind;
+                    return (
+                      <div
+                        key={sat.kind}
+                        aria-hidden={!isRadialOpen}
+                        style={{
+                          transform: isRadialOpen
+                            ? `translate3d(${sat.dx}px, ${sat.dy}px, 0) scale(${isActive ? 1.25 : 1})`
+                            : 'translate3d(0px, 0px, 0) scale(0.25)',
+                          transitionDelay: isRadialOpen ? `${idx * 25}ms` : '0ms',
+                        }}
+                        className={`pointer-events-none absolute z-30 w-[68px] h-[68px] rounded-full border flex flex-col items-center justify-center gap-0.5 px-1 text-center transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] will-change-transform ${
+                          isRadialOpen ? 'opacity-100' : 'opacity-0'
+                        } ${
+                          isActive
+                            ? `${sat.activeBgClass} ${sat.activeBorderClass} ${sat.activeGlowClass} border-2`
+                            : 'bg-[#170E2E]/95 border-purple-400/40 text-purple-100 shadow-[0_8px_24px_rgba(0,0,0,0.68),0_0_16px_rgba(139,92,246,0.22)] backdrop-blur-md'
+                        }`}
+                      >
+                        <span className="shrink-0">{renderSatelliteIcon(sat.kind)}</span>
+                        <span className="text-[8.5px] font-display font-extrabold leading-[1.05] tracking-tight">
+                          {sat.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {!isRadialOpen && (ackCelebration || isOrderDeliveredHero) ? (
                     <>
                       <span
                         aria-hidden="true"
@@ -1439,7 +1801,7 @@ export function VipPassOverlay({
                         className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/35 shadow-[0_0_44px_rgba(52,211,153,0.3)]"
                       />
                     </>
-                  ) : isOrderOnTheWay ? (
+                  ) : !isRadialOpen && isOrderOnTheWay ? (
                     <>
                       {/* Stage 3: Energetic Double Emerald Sonar Pulse (~1.2s) */}
                       <span
@@ -1456,7 +1818,7 @@ export function VipPassOverlay({
                         className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/45 shadow-[0_0_44px_rgba(52,211,153,0.38)]"
                       />
                     </>
-                  ) : isOrderPouring ? (
+                  ) : !isRadialOpen && isOrderPouring ? (
                     <>
                       {/* Stage 2: Warm Champagne-Amber Breathing Outer Halo (2.4s ease-in-out) */}
                       <span
@@ -1468,7 +1830,7 @@ export function VipPassOverlay({
                         className="pointer-events-none absolute w-52 h-52 rounded-full bg-amber-400/10 blur-md amber-halo-breathe"
                       />
                     </>
-                  ) : isOrderSent ? (
+                  ) : !isRadialOpen && isOrderSent ? (
                     <>
                       {/* Stage 1: Single Soft Violet Outward Ripple on Arrival -> Calm Steady Purple Glow */}
                       <span
@@ -1481,7 +1843,7 @@ export function VipPassOverlay({
                         className="pointer-events-none absolute w-48 h-48 rounded-full border border-violet-400/50 shadow-[0_0_42px_rgba(139,92,246,0.36)]"
                       />
                     </>
-                  ) : (!isPagerLocked || heroReadyPulse) ? (
+                  ) : !isRadialOpen && (!isPagerLocked || heroReadyPulse) ? (
                     <>
                       <span
                         aria-hidden="true"
@@ -1498,36 +1860,52 @@ export function VipPassOverlay({
                   ) : null}
 
                   <button
+                    ref={orbButtonRef}
                     type="button"
                     disabled={isPagerLocked || ackCelebration}
-                    onClick={() => void handleSendTablePage('need_server')}
+                    onPointerDown={handleHeroOrbPointerDown}
+                    onPointerMove={handleHeroOrbPointerMove}
+                    onPointerUp={handleHeroOrbPointerUp}
+                    onPointerCancel={handleHeroOrbPointerCancel}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        void handleSendTablePage('need_server');
+                      }
+                    }}
+                    style={{
+                      touchAction: 'none',
+                      userSelect: 'none',
+                      WebkitTouchCallout: 'none',
+                    }}
                     aria-label={
                       ackCelebration
                         ? `${latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name} is on the way`
                         : isPagerLocked
                           ? `Calling ${boothInfo.assignedServer.name}, ready in ${cooldownRemainingSec} seconds`
-                          : isOrderDeliveredHero
-                            ? `Order delivered: ${deliveredHeroSummary} — tap to call ${boothInfo.assignedServer.name}`
-                            : heroOrder
-                              ? `${heroOrder.stageLabel} — tap to call ${boothInfo.assignedServer.name}`
-                              : `Call ${boothInfo.assignedServer.name} for immediate table service`
+                          : `Tap to call ${boothInfo.assignedServer.name}, or press and hold to slide toward Bill Out, Ice & Mixers, More Bottles, or Fresh Glasses`
                     }
-                    className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-500 select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
-                      ackCelebration
-                        ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
-                        : isPagerLocked
-                          ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
-                          : isOrderDeliveredHero
-                            ? 'border-2 border-emerald-400/75 shadow-[0_0_44px_rgba(52,211,153,0.4),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
-                            : isOrderOnTheWay
-                            ? 'border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
-                            : isOrderPouring
-                              ? 'border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
-                              : isOrderSent
-                                ? 'border-2 border-violet-400/70 shadow-[0_0_46px_rgba(139,92,246,0.48),inset_0_2px_18px_rgba(255,255,255,0.26)] hover:brightness-110 active:scale-95 cursor-pointer'
-                                : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
-                                    heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
-                                  }`
+                    className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 touch-none select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
+                      isRadialOpen
+                        ? 'scale-[0.84] border-2 border-purple-200/75 shadow-[0_0_40px_rgba(168,85,247,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-grabbing'
+                        : isRadialCharging
+                          ? 'scale-[0.94] border-2 border-purple-200/70 shadow-[0_0_48px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.3)] cursor-pointer'
+                          : ackCelebration
+                            ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
+                            : isPagerLocked
+                              ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
+                              : isOrderDeliveredHero
+                                ? 'border-2 border-emerald-400/75 shadow-[0_0_44px_rgba(52,211,153,0.4),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                : isOrderOnTheWay
+                                  ? 'border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                  : isOrderPouring
+                                    ? 'border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                    : isOrderSent
+                                      ? 'border-2 border-violet-400/70 shadow-[0_0_46px_rgba(139,92,246,0.48),inset_0_2px_18px_rgba(255,255,255,0.26)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                      : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
+                                          heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
+                                        }`
                     }`}
                   >
                     {/* Stage 2 Interior: Seamless Concave Meniscus SVG Liquid Pour Loop + Clipped Champagne Bubbles */}
@@ -1813,38 +2191,60 @@ export function VipPassOverlay({
                       {/* Main Bold Orb Headline */}
                       <span
                         className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-sm ${
-                          ackCelebration || isOrderDeliveredHero
-                            ? 'text-[16px]'
-                            : isPagerLocked
-                              ? 'text-[15.5px]'
-                              : isOrderPouring
-                                ? 'text-[14px]'
-                                : heroOrder
-                                  ? 'text-[16px]'
-                                  : 'text-[17px]'
+                          isRadialOpen
+                            ? activeSatelliteSpec
+                              ? 'text-[13px] max-w-[136px]'
+                              : 'text-[13.5px]'
+                            : ackCelebration || isOrderDeliveredHero
+                              ? 'text-[16px]'
+                              : isPagerLocked
+                                ? lastDispatchedConfirm
+                                  ? 'text-[13.5px] max-w-[140px]'
+                                  : 'text-[15.5px]'
+                                : isOrderPouring
+                                  ? 'text-[14px]'
+                                  : heroOrder
+                                    ? 'text-[16px]'
+                                    : 'text-[17px]'
                         }`}
                       >
-                        {ackCelebration
-                          ? 'ON THE WAY'
-                          : isPagerLocked
-                            ? `CALLING ${serverUpper}`
-                            : isOrderDeliveredHero
-                              ? 'DELIVERED'
-                              : isOrderSent
-                                ? 'ORDER SENT'
-                                : isOrderPouring
-                                  ? 'POURING AT BAR'
-                                  : isOrderOnTheWay
-                                    ? 'ON THE WAY'
-                                    : `CALL ${serverUpper}`}
+                        {isRadialOpen
+                          ? activeSatelliteSpec
+                            ? activeSatelliteSpec.releaseHeadline
+                            : 'SLIDE TO PICK'
+                          : ackCelebration
+                            ? 'ON THE WAY'
+                            : isPagerLocked
+                              ? lastDispatchedConfirm
+                                ? lastDispatchedConfirm.headline
+                                : `CALLING ${serverUpper}`
+                              : isOrderDeliveredHero
+                                ? 'DELIVERED'
+                                : isOrderSent
+                                  ? 'ORDER SENT'
+                                  : isOrderPouring
+                                    ? 'POURING AT BAR'
+                                    : isOrderOnTheWay
+                                      ? 'ON THE WAY'
+                                      : `CALL ${serverUpper}`}
                       </span>
 
                       {/* Sub-Label */}
-                      {ackCelebration ? (
+                      {isRadialOpen ? (
+                        <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-purple-100/85 drop-shadow-sm">
+                          {activeSatelliteSpec ? activeSatelliteSpec.label : 'RELEASE TO CANCEL'}
+                        </span>
+                      ) : ackCelebration ? (
                         <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-sm">
                           {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
                         </span>
-                      ) : isPagerLocked ? null : isOrderDeliveredHero ? (
+                      ) : isPagerLocked ? (
+                        lastDispatchedConfirm ? (
+                          <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-purple-100/90 drop-shadow-sm">
+                            {lastDispatchedConfirm.subLabel}
+                          </span>
+                        ) : null
+                      ) : isOrderDeliveredHero ? (
                         <span className="max-w-[134px] text-[8.5px] font-extrabold uppercase tracking-[0.09em] leading-snug text-white/90 line-clamp-2 drop-shadow-sm">
                           {deliveredHeroSummary}
                         </span>
@@ -1853,8 +2253,8 @@ export function VipPassOverlay({
                           {orderElapsedLabel}
                         </span>
                       ) : (
-                        <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-100/90 drop-shadow-sm">
-                          CALL SERVER
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-100/90 drop-shadow-sm">
+                          TAP • HOLD FOR MENU
                         </span>
                       )}
                     </div>
@@ -2149,177 +2549,10 @@ export function VipPassOverlay({
             </div>
           </div>
 
-          {/* EXPANDED DRAWER BODY: UNIFIED DRUM PAGER + LIVE TAB & ENTRY QR */}
+          {/* EXPANDED DRAWER BODY: LIVE TAB, INTERPOL MENU & ENTRY QR */}
           <div className="flex-1 min-h-0 flex flex-col gap-2.5 p-3 overflow-hidden">
 
-        {/* 2. SILENT TABLE PAGER ("CALL SERVER") — UNIFIED SCROLLABLE DRUM-ACTION BUTTON */}
-        <section
-          aria-label="Silent table pager"
-          className="shrink-0 rounded-2xl bg-plum/90 border border-purple-500/25 px-3 py-2.5 space-y-2"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-xs font-display font-extrabold text-white tracking-wide leading-tight">
-                Call Server
-              </h3>
-              <p className="text-[9.5px] text-purple-300/75 truncate leading-tight">
-                Tap to send • Flick to change • {boothInfo.assignedHost}
-              </p>
-            </div>
-
-            {latestBoothPage?.status === 'pending' ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9.5px] font-extrabold text-amber-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
-                <span>Sent to {latestBoothPage.assigned_host} • Waiting...</span>
-              </span>
-            ) : latestBoothPage?.status === 'acknowledged' ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[9.5px] font-extrabold text-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
-                <span>
-                  {latestBoothPage.acknowledged_by || latestBoothPage.assigned_host} is on the way
-                </span>
-              </span>
-            ) : tablePagerSyncStatus === 'table_missing' ? (
-              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/35 text-[9px] font-extrabold text-rose-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                <span>Pager Table Pending</span>
-              </span>
-            ) : null}
-          </div>
-
-          {/* Single Unified Scrollable Glowing Purple Primary Action Button */}
-          {Boolean(sendingKind) || cooldownRemainingSec > 0 ? (
-            <button
-              type="button"
-              disabled
-              className="h-[54px] w-full rounded-2xl bg-midnight/85 border border-purple-500/25 text-purple-200/75 font-display font-extrabold text-xs tracking-wide cursor-not-allowed flex items-center justify-center tabular-nums"
-            >
-              {sendingKind
-                ? 'Sending Page...'
-                : `Sent • Cooldown ${cooldownRemainingSec}s`}
-            </button>
-          ) : (
-            <div
-              role="group"
-              aria-label={`Page ${boothInfo.assignedHost}: ${selectedPagerOption.label}. Scroll vertically or use chevron to change request, tap to send.`}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  void handleSendTablePage(selectedPagerOption.kind);
-                  return;
-                }
-                handlePagerWheelKeyDown(e);
-              }}
-              className="h-[54px] w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-500 shadow-[0_0_24px_rgba(168,85,247,0.35)] hover:brightness-110 active:scale-[0.985] relative overflow-hidden transition-all select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
-            >
-              {/* Subtle Inner Gloss Highlight */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/30 z-10"
-              />
-
-              {/* Embedded Mechanical Scroll-Snap Drum Track */}
-              <div
-                ref={pagerWheelRef}
-                onScroll={handlePagerWheelScroll}
-                onPointerDown={(e) => {
-                  pagerPointerDownRef.current = {
-                    x: e.clientX,
-                    y: e.clientY,
-                    scrollTop: pagerWheelRef.current?.scrollTop ?? 0,
-                  };
-                  pagerDraggedRef.current = false;
-                }}
-                onPointerMove={(e) => {
-                  const start = pagerPointerDownRef.current;
-                  if (!start) return;
-                  if (Math.abs(e.clientY - start.y) > 6 || Math.abs(e.clientX - start.x) > 6) {
-                    pagerDraggedRef.current = true;
-                  }
-                }}
-                onPointerUp={() => {
-                  pagerPointerDownRef.current = null;
-                }}
-                onPointerCancel={() => {
-                  pagerPointerDownRef.current = null;
-                  pagerDraggedRef.current = false;
-                }}
-                className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar relative z-20"
-                style={{
-                  ...PAGER_WHEEL_FADE_MASK,
-                  perspective: '420px',
-                  scrollSnapType: 'y mandatory',
-                  WebkitOverflowScrolling: 'touch',
-                }}
-              >
-                {PAGER_WHEEL_SLOTS.map((slot, idx) => {
-                  const distance = idx - wheelProgress;
-                  const clampedDist = Math.max(-1.5, Math.min(1.5, distance));
-                  const absDist = Math.abs(clampedDist);
-                  const rotateX = clampedDist * -26;
-                  const scale = 1 - absDist * 0.1;
-                  const opacity = Math.max(0.28, 1 - absDist * 0.65);
-
-                  return (
-                    <button
-                      key={slot.kind}
-                      type="button"
-                      onClick={() => {
-                        const startScroll = pagerPointerDownRef.current?.scrollTop;
-                        const currentScroll = pagerWheelRef.current?.scrollTop ?? 0;
-                        const movedScroll =
-                          startScroll !== undefined && Math.abs(currentScroll - startScroll) > 4;
-                        if (
-                          pagerDraggedRef.current ||
-                          movedScroll ||
-                          Date.now() - pagerLastScrollAtRef.current < 180
-                        ) {
-                          pagerDraggedRef.current = false;
-                          return;
-                        }
-                        void handleSendTablePage(slot.kind);
-                      }}
-                      className="h-[54px] w-full shrink-0 snap-center flex items-center justify-center pl-4 pr-11 cursor-pointer focus:outline-none"
-                      style={{
-                        transform: `rotateX(${rotateX.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
-                        opacity,
-                        transformOrigin: 'center center',
-                        willChange: 'transform, opacity',
-                      }}
-                    >
-                      <span className="font-display font-extrabold text-[13px] tracking-wide text-white truncate drop-shadow-[0_1px_2px_rgba(7,4,15,0.35)]">
-                        Page {boothInfo.assignedHost} • {slot.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Right-Edge Double-Chevron Indicator & Click-to-Cycle Control */}
-              <button
-                type="button"
-                aria-label="Cycle pager request option"
-                title="Scroll or tap to switch request"
-                onClick={handleCyclePagerOption}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-xl flex items-center justify-center text-white/85 hover:text-white hover:bg-white/15 active:scale-95 transition-all"
-              >
-                <svg
-                  className="w-4 h-4 shrink-0"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 9l4-4 4 4M16 15l-4 4-4-4" />
-                </svg>
-              </button>
-            </div>
-          )}
-        </section>
-
-        {/* 3. COMPACT BOTTOM PANEL WITH VIEW SWITCHER (LIVE TAB | MENU | ENTRY QR) */}
+        {/* COMPACT PANEL WITH VIEW SWITCHER (LIVE TAB | MENU | ENTRY QR) */}
         <section
           aria-label="Live tab, Interpol menu, and entry QR controls"
           className={`flex-1 min-h-0 rounded-2xl bg-plum/90 border flex flex-col overflow-hidden transition-colors ${

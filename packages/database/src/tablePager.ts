@@ -7,7 +7,12 @@ import { isSupabaseMissingTableError } from './offlineQueue';
 import type { BoothZone } from './types';
 import type { SupabaseSyncStatus } from './useLiveTickets';
 
-export type TablePageKind = 'need_server' | 'ice_mixers' | 'order_bottle' | 'bill_out';
+export type TablePageKind =
+  | 'need_server'
+  | 'ice_mixers'
+  | 'order_bottle'
+  | 'bill_out'
+  | 'fresh_glasses';
 export type TablePageStatus = 'pending' | 'acknowledged';
 
 export interface TablePageRequest {
@@ -60,7 +65,8 @@ export const TABLE_PAGE_OPTIONS: readonly {
 }[] = [
   { kind: 'need_server', label: 'Need Server', shortHint: 'Table Service' },
   { kind: 'ice_mixers', label: 'Ice & Mixers', shortHint: 'Refill Bucket' },
-  { kind: 'order_bottle', label: 'Order Bottle', shortHint: 'Menu / Round' },
+  { kind: 'order_bottle', label: 'More Bottles', shortHint: 'Menu / Round' },
+  { kind: 'fresh_glasses', label: 'Fresh Glasses', shortHint: 'Glassware & Tidy' },
   { kind: 'bill_out', label: 'Bill Out', shortHint: 'Settle Check' },
 ] as const;
 
@@ -185,8 +191,11 @@ function resolveKindFromRequestType(value: unknown): { kind: TablePageKind; labe
   if (lower.includes('ice') || lower.includes('mixer')) {
     return { kind: 'ice_mixers', label: 'Ice & Mixers' };
   }
+  if (lower.includes('glass') || lower.includes('tidy')) {
+    return { kind: 'fresh_glasses', label: 'Fresh Glasses' };
+  }
   if (lower.includes('bottle') || lower.includes('order')) {
-    return { kind: 'order_bottle', label: 'Order Bottle' };
+    return { kind: 'order_bottle', label: 'More Bottles' };
   }
   if (lower.includes('bill') || lower.includes('check')) {
     return { kind: 'bill_out', label: 'Bill Out' };
