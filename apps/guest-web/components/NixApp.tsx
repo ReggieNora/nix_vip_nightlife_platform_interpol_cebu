@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EVENT_NIGHTS, formatPHP } from '@/lib/mock-data';
+import { EVENT_NIGHTS, formatPHP, generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
 import { isBookingCheckedIn, useNixStore } from '@/lib/store';
 import type { AppMode, ConfirmedBooking, FloorplanTable, ToastItem, ZoneFilter } from '@/lib/types';
 import { BoothBottomSheet, EmptyPassSheet } from './BoothBottomSheet';
@@ -181,6 +181,61 @@ export function NixApp() {
     if (!checkoutTable || !activeHold) return;
     setSubmittingCheckout(true);
     setPendingCheckoutForm(form);
+
+    // Streamlined Manual GoTyme InstaPay QR / Pay at Door booking flow (default until PayMongo is live)
+    if (form.paymentChoice === 'instapay_qr' || form.paymentChoice === 'pay_at_door') {
+      try {
+        const passCode = generatePassCode();
+        const promoter = resolvePromoterHandle(promoterRef);
+        const nowIso = new Date().toISOString();
+        const isInstaPay = form.paymentChoice === 'instapay_qr';
+        const depositCredited = isInstaPay ? form.deposit : 0;
+
+        const manualBooking: ConfirmedBooking = {
+          id: `manual-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          passCode,
+          venueId: store.venueId,
+          eventNightSlug: selectedDate,
+          dateLabel: currentNight.label,
+          tableId: checkoutTable.id,
+          tableName: checkoutTable.name,
+          minSpend: checkoutTable.minSpend,
+          deposit: depositCredited,
+          convenienceFee: 0,
+          totalPaid: depositCredited,
+          guestName: form.guestName,
+          guestPhone: form.guestPhone,
+          guestCount: form.guestCount,
+          promoterRef: promoter.refCode,
+          promoterHandle: promoter.handle,
+          preorderedBottles: form.preorderedBottles,
+          paymentMethod: form.paymentChoice,
+          paymentReference: form.paymentReference ?? null,
+          paymentBadge: isInstaPay ? 'PENDING VERIFICATION' : 'PAY AT DOOR',
+          status: 'pending_checkin',
+          checkedInAt: null,
+          scanCount: 0,
+          createdAt: nowIso,
+          splitShares: [],
+        };
+
+        store.recordConfirmedBooking(manualBooking);
+        setShowCheckout(false);
+        setActiveHold(null);
+        setPendingCheckoutForm(null);
+        setBrowsingFloorplan(false);
+        setShowVipPass(true);
+        showToast(
+          isInstaPay
+            ? `InstaPay ref ${form.paymentReference} submitted — Pending Verification`
+            : `${checkoutTable.name} locked — Pay at Door pass ready!`,
+          'success'
+        );
+      } finally {
+        setSubmittingCheckout(false);
+      }
+      return;
+    }
 
     try {
       const res = await fetch('/api/checkout/gcash', {

@@ -35,7 +35,12 @@ import {
   syncCompAuditSafely,
   type CompDiscountRequest,
 } from './compRequests';
-import { CustomerTabModal, type SettledTabRecord } from './CustomerTabModal';
+import {
+  CustomerTabModal,
+  formatPaymentMethodLabel,
+  type CustomerTabInitialStep,
+  type SettledTabRecord,
+} from './CustomerTabModal';
 import { GmCommandDeck } from './GmCommandDeck';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerPinModal } from './OwnerPinModal';
@@ -373,6 +378,8 @@ export function StaffPosApp() {
   const [confirmingPickup, setConfirmingPickup] = useState(false);
   const [selectedTicketKey, setSelectedTicketKey] = useState<string | null>(null);
   const [customerTabTableCode, setCustomerTabTableCode] = useState<string | null>(null);
+  const [customerTabInitialStep, setCustomerTabInitialStep] =
+    useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
   const [ownerPinModalOpen, setOwnerPinModalOpen] = useState(false);
@@ -1171,9 +1178,10 @@ export function StaffPosApp() {
       method: record.method,
       referenceNo: record.referenceId,
       amountPaidPhp: record.amountPaidPhp,
+      receiptImageUrl: record.receiptImageUrl ?? null,
     });
     showToast(
-      `Booth ${record.tableCode} Tab Settled (${record.method === 'gcash' ? 'GCash' : 'Cash'})`,
+      `Booth ${record.tableCode} Tab Settled (${formatPaymentMethodLabel(record.method)})`,
       'success'
     );
   };
@@ -2001,7 +2009,10 @@ export function StaffPosApp() {
                     allowTablePicker: false,
                   })
                 }
-                onOpenCustomerTabModal={(code) => setCustomerTabTableCode(code)}
+                onOpenCustomerTabModal={(code, step) => {
+                  setCustomerTabInitialStep(step ?? 'summary');
+                  setCustomerTabTableCode(code);
+                }}
                 onInspectTicket={(key) => setSelectedTicketKey(key)}
               />
             )}
@@ -2465,20 +2476,24 @@ export function StaffPosApp() {
               />
             )}
 
-            {/* CUSTOMER TAB & SETTLEMENT MODAL (GCASH / CASH) */}
+            {/* CUSTOMER TAB & SETTLEMENT MODAL (INSTAPAY QR / CASH / CARD POS) */}
             <CustomerTabModal
               table={activeCustomerTabTable}
               tickets={tickets}
               settledRecord={
                 customerTabTableCode ? settledTabs[customerTabTableCode] || null : null
               }
+              initialStep={customerTabInitialStep}
               compRequests={compRequests}
               isOwnerMode={ownerUnlocked}
               onOpenCompDiscount={(tableCode) => {
                 setCustomerTabTableCode(null);
                 setCompModalState({ open: true, tableCode, allowTablePicker: false });
               }}
-              onClose={() => setCustomerTabTableCode(null)}
+              onClose={() => {
+                setCustomerTabTableCode(null);
+                setCustomerTabInitialStep('summary');
+              }}
               onConfirmSettlement={handleConfirmTabSettlement}
             />
 

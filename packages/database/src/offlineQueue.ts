@@ -895,9 +895,10 @@ export interface SettleBoothTicketsInput {
   tableCode: string;
   venueId?: string;
   staffName?: string;
-  method?: 'gcash' | 'cash';
+  method?: 'instapay' | 'cash' | 'card_terminal' | 'gcash';
   referenceNo?: string;
   amountPaidPhp?: number;
+  receiptImageUrl?: string | null;
 }
 
 /**

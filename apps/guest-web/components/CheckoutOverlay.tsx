@@ -1,9 +1,13 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
+import { INTERPOL_INSTAPAY_RECEIVER } from '@nix/database';
+import { getPaymentMode } from '@/lib/env';
 import { BOTTLE_CATALOG, formatPHP } from '@/lib/mock-data';
 import { calculateCheckoutAmounts } from '@/lib/paymongo';
 import type { FloorplanTable, PreorderedBottle } from '@/lib/types';
+
+export type GuestCheckoutPaymentChoice = 'instapay_qr' | 'pay_at_door' | 'gcash';
 
 export interface CheckoutFormPayload {
   guestName: string;
@@ -14,6 +18,8 @@ export interface CheckoutFormPayload {
   deposit: number;
   convenienceFee: number;
   totalPhp: number;
+  paymentChoice: GuestCheckoutPaymentChoice;
+  paymentReference?: string | null;
 }
 
 interface CheckoutOverlayProps {
@@ -43,14 +49,21 @@ export function CheckoutOverlay({
   const phoneId = useId();
   const countId = useId();
   const feeSwitchId = useId();
+  const refInputId = useId();
+
+  const paymentMode = getPaymentMode();
+  const isManualQrMode = paymentMode === 'manual_qr';
 
   const [guestName, setGuestName] = useState('Miguel Santos');
   const [guestPhone, setGuestPhone] = useState('917 842 9104');
   const [guestCount, setGuestCount] = useState(6);
   const [includeConvenienceFee, setIncludeConvenienceFee] = useState(true);
+  const [manualMethod, setManualMethod] = useState<'instapay_qr' | 'pay_at_door'>('instapay_qr');
+  const [instapayRef, setInstapayRef] = useState('');
   const [bottleQty, setBottleQty] = useState<Record<string, number>>({});
   const [secondsLeft, setSecondsLeft] = useState(599);
   const [validationError, setValidationError] = useState('');
+  const [refError, setRefError] = useState('');
 
   const [supportsNativeSwitch, setSupportsNativeSwitch] = useState(false);
 
@@ -88,11 +101,14 @@ export function CheckoutOverlay({
     return () => clearInterval(timer);
   }, [open, heldUntil, onExpired]);
 
-  // Reset bottle selection when opening checkout for a new table
+  // Reset bottle selection & reference when opening checkout for a new table
   useEffect(() => {
     if (open) {
       setBottleQty({});
       setValidationError('');
+      setRefError('');
+      setInstapayRef('');
+      setManualMethod('instapay_qr');
     }
   }, [open, table?.id]);
 
@@ -103,10 +119,17 @@ export function CheckoutOverlay({
 
   if (!open || !table) return null;
 
-  const { deposit, convenienceFee, totalPhp } = calculateCheckoutAmounts(
-    table.deposit,
-    includeConvenienceFee
-  );
+  const paymongoAmounts = calculateCheckoutAmounts(table.deposit, includeConvenienceFee);
+  const deposit = table.deposit;
+  const convenienceFee = isManualQrMode ? 0 : paymongoAmounts.convenienceFee;
+  const totalPhp = isManualQrMode
+    ? manualMethod === 'pay_at_door'
+      ? 0
+      : deposit
+    : paymongoAmounts.totalPhp;
+
+  const cleanedRef = instapayRef.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const isRefValid = cleanedRef.length >= 6 && cleanedRef.length <= 16;
 
   const minutesText = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secondsText = String(secondsLeft % 60).padStart(2, '0');
@@ -127,7 +150,14 @@ export function CheckoutOverlay({
       return;
     }
 
+    if (isManualQrMode && manualMethod === 'instapay_qr' && !isRefValid) {
+      setRefError('Enter the last 6–12 digits of your InstaPay / GCash reference number.');
+      document.getElementById(refInputId)?.focus();
+      return;
+    }
+
     setValidationError('');
+    setRefError('');
     const preorderedBottles: PreorderedBottle[] = BOTTLE_CATALOG.filter(
       (b) => (bottleQty[b.id] ?? 0) > 0
     ).map((b) => ({
@@ -139,11 +169,13 @@ export function CheckoutOverlay({
       guestName: trimmedName,
       guestPhone: guestPhone.trim() || '917 842 9104',
       guestCount,
-      includeConvenienceFee,
+      includeConvenienceFee: isManualQrMode ? false : includeConvenienceFee,
       preorderedBottles,
       deposit,
       convenienceFee,
       totalPhp,
+      paymentChoice: isManualQrMode ? manualMethod : 'gcash',
+      paymentReference: isManualQrMode && manualMethod === 'instapay_qr' ? cleanedRef : null,
     });
   };
 
@@ -177,7 +209,7 @@ export function CheckoutOverlay({
         </div>
       </div>
 
-      {/* Semantic Form wrapping scrollable body + pinned GCash CTA */}
+      {/* Semantic Form wrapping scrollable body + pinned CTA */}
       <form
         onSubmit={handleSubmit}
         noValidate
@@ -192,7 +224,7 @@ export function CheckoutOverlay({
               </span>
               <h2 className="font-display font-extrabold text-lg text-white">{table.name}</h2>
               <p className="text-[11px] text-purple-200/75">
-                Min. Spend {formatPHP(table.minSpend)} • Up to {table.capacity} Guests
+                Consumable {formatPHP(table.minSpend)} • Up to {table.capacity} Guests
               </p>
             </div>
             <div className="text-right">
@@ -281,7 +313,7 @@ export function CheckoutOverlay({
                   <option value={4}>4 Pax</option>
                   <option value={6}>6 Pax</option>
                   <option value={8}>8 Pax</option>
-                  <option value={10}>10 Pax</option>
+                  {table.capacity >= 10 && <option value={10}>10 Pax</option>}
                 </select>
               </div>
             </div>
@@ -398,65 +430,230 @@ export function CheckoutOverlay({
             </div>
           </details>
 
-          {/* 2.5% Guest Convenience Fee Toggle & Breakdown */}
-          <div className="rounded-2xl bg-plum border border-purple-500/25 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor={feeSwitchId} className="cursor-pointer">
-                <span className="text-xs font-semibold text-white block">
-                  2.5% Guest Convenience Fee
-                </span>
-                <span className="block text-[10px] text-purple-300/70">
-                  Club retains 100% of table deposit
-                </span>
-              </label>
-
-              <input
-                id={feeSwitchId}
-                name="includeConvenienceFee"
-                type="checkbox"
-                role={supportsNativeSwitch ? undefined : 'switch'}
-                checked={includeConvenienceFee}
-                onChange={(e) => setIncludeConvenienceFee(e.target.checked)}
-                className={`nix-switch shrink-0 ${
-                  supportsNativeSwitch ? 'nix-switch-native' : 'nix-switch-fallback'
-                }`}
-                {...({ switch: '' } as Record<string, string>)}
-              />
-            </div>
-
-            <div className="pt-2 border-t border-purple-500/15 space-y-1 text-xs tabular-nums">
-              <div className="flex justify-between text-purple-200/75">
-                <span>Table Lock Deposit</span>
-                <span>{formatPHP(deposit, 2)}</span>
+          {/* ================================================================= */}
+          {/* PAYMENT SECTION: MANUAL GOTYME INSTAPAY QR / PAY AT DOOR (DEFAULT)*/}
+          {/* ================================================================= */}
+          {isManualQrMode ? (
+            <div className="rounded-2xl bg-plum/90 border border-purple-500/25 p-3.5 space-y-3">
+              {/* Two Streamlined Checkout Paths */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-midnight/90 border border-purple-500/20">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualMethod('instapay_qr');
+                    setRefError('');
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[11px] font-display font-extrabold transition-all ${
+                    manualMethod === 'instapay_qr'
+                      ? 'bg-gradient-to-r from-cyan-500 to-teal-400 text-midnight shadow'
+                      : 'text-purple-200/80 hover:text-white'
+                  }`}
+                >
+                  InstaPay / QRPH
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualMethod('pay_at_door');
+                    setRefError('');
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[11px] font-display font-extrabold transition-all ${
+                    manualMethod === 'pay_at_door'
+                      ? 'bg-gradient-to-r from-violet-600 to-purple-500 text-white shadow'
+                      : 'text-purple-200/80 hover:text-white'
+                  }`}
+                >
+                  Pay at Door
+                </button>
               </div>
-              {includeConvenienceFee && (
-                <div className="flex justify-between text-purple-200/75">
-                  <span>Booking &amp; GCash Fee (2.5%)</span>
-                  <span>{formatPHP(convenienceFee, 2)}</span>
+
+              {manualMethod === 'instapay_qr' ? (
+                <div className="space-y-3">
+                  {/* Official GoTyme Bank InstaPay QR Card (Untouched High-Contrast Quiet Zones) */}
+                  <div className="rounded-2xl bg-[#090514] border border-cyan-400/35 p-3 flex flex-col items-center text-center space-y-2.5">
+                    <div className="w-full flex items-center justify-between gap-2 text-left">
+                      <div>
+                        <span className="text-[9.5px] uppercase tracking-[0.18em] font-extrabold text-cyan-300 block">
+                          Official Deposit QR
+                        </span>
+                        <p className="text-[11px] font-bold text-white leading-snug mt-0.5">
+                          {INTERPOL_INSTAPAY_RECEIVER.displayLine}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-display font-extrabold text-base text-cyan-200 tabular-nums">
+                        {formatPHP(deposit)}
+                      </span>
+                    </div>
+
+                    <div className="w-full max-w-[236px] rounded-2xl bg-white p-1.5 shadow-[0_12px_34px_rgba(0,0,0,0.65)]">
+                      <img
+                        src={INTERPOL_INSTAPAY_RECEIVER.qrImagePath}
+                        alt="Interpol Cebu GoTyme Bank InstaPay QR — Angela Lindsay Tan"
+                        className="w-full h-auto block rounded-xl"
+                      />
+                    </div>
+
+                    <a
+                      href={INTERPOL_INSTAPAY_RECEIVER.qrImagePath}
+                      download={INTERPOL_INSTAPAY_RECEIVER.qrDownloadFilename}
+                      className="w-full py-2 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-100 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <svg
+                        className="w-3.5 h-3.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"
+                        />
+                      </svg>
+                      <span>Save QR to Photos</span>
+                    </a>
+                    <p className="text-[10px] text-purple-200/70 leading-snug">
+                      Save &amp; upload into GCash, Maya, or your banking app, then enter the
+                      receipt reference number below.
+                    </p>
+                  </div>
+
+                  {/* Required InstaPay / GCash Reference Number Input */}
+                  <div>
+                    <label
+                      htmlFor={refInputId}
+                      className="block text-[11px] font-semibold text-purple-100 mb-1"
+                    >
+                      InstaPay / GCash Reference Number <span className="text-amber-300">*</span>
+                    </label>
+                    <input
+                      id={refInputId}
+                      type="text"
+                      inputMode="text"
+                      autoCapitalize="characters"
+                      value={instapayRef}
+                      onChange={(e) => {
+                        setInstapayRef(e.target.value.slice(0, 16));
+                        if (refError) setRefError('');
+                      }}
+                      placeholder="Last 6–12 digits (e.g. 84920144)"
+                      className="nix-input w-full px-3.5 py-2.5 rounded-xl bg-midnight border border-purple-500/35 focus:border-cyan-400 text-sm font-mono font-bold tracking-wider text-white placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-purple-300/45 focus:outline-none"
+                    />
+                    {refError && (
+                      <p role="alert" className="mt-1 text-[11px] text-rose-300 font-medium">
+                        {refError}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-midnight/85 border border-purple-500/25 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-display font-extrabold text-white">
+                      Pay at Door on Arrival
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-[9.5px] font-extrabold text-purple-200">
+                      ₱0 DUE NOW
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-purple-200/75 leading-relaxed">
+                    Lock <strong className="text-white">{table.name}</strong> now and settle your{' '}
+                    <strong className="text-white tabular-nums">{formatPHP(table.minSpend)}</strong>{' '}
+                    consumable minimum at the VIP door via{' '}
+                    <strong className="text-purple-100">InstaPay QR, Cash, or Card Terminal</strong>.
+                  </p>
                 </div>
               )}
-              <div className="flex justify-between text-sm font-bold text-white pt-1 border-t border-purple-500/15">
-                <span>Due Now via GCash</span>
-                <span className="text-purple-300">{formatPHP(totalPhp, 2)}</span>
+            </div>
+          ) : (
+            /* PayMongo Gateway Checkout Block (When NEXT_PUBLIC_PAYMENT_MODE="paymongo") */
+            <div className="rounded-2xl bg-plum border border-purple-500/25 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={feeSwitchId} className="cursor-pointer">
+                  <span className="text-xs font-semibold text-white block">
+                    2.5% Guest Convenience Fee
+                  </span>
+                  <span className="block text-[10px] text-purple-300/70">
+                    Club retains 100% of table deposit
+                  </span>
+                </label>
+
+                <input
+                  id={feeSwitchId}
+                  name="includeConvenienceFee"
+                  type="checkbox"
+                  role={supportsNativeSwitch ? undefined : 'switch'}
+                  checked={includeConvenienceFee}
+                  onChange={(e) => setIncludeConvenienceFee(e.target.checked)}
+                  className={`nix-switch shrink-0 ${
+                    supportsNativeSwitch ? 'nix-switch-native' : 'nix-switch-fallback'
+                  }`}
+                  {...({ switch: '' } as Record<string, string>)}
+                />
+              </div>
+
+              <div className="pt-2 border-t border-purple-500/15 space-y-1 text-xs tabular-nums">
+                <div className="flex justify-between text-purple-200/75">
+                  <span>Table Lock Deposit</span>
+                  <span>{formatPHP(deposit, 2)}</span>
+                </div>
+                {includeConvenienceFee && (
+                  <div className="flex justify-between text-purple-200/75">
+                    <span>Booking &amp; GCash Fee (2.5%)</span>
+                    <span>{formatPHP(convenienceFee, 2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-bold text-white pt-1 border-t border-purple-500/15">
+                  <span>Due Now via GCash</span>
+                  <span className="text-purple-300">{formatPHP(totalPhp, 2)}</span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Pinned GCash CTA Footer (shrink-0) */}
+        {/* Pinned Primary Checkout CTA Footer (shrink-0) */}
         <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95">
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-3.5 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.99] disabled:opacity-60 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#007DFE]/30 transition-all"
-          >
-            <span className="w-5 h-5 rounded-full bg-white text-[#007DFE] font-extrabold text-xs flex items-center justify-center">
-              G
-            </span>
-            <span>
-              {submitting ? 'Connecting to PayMongo...' : `Pay ${formatPHP(totalPhp)} with GCash`}
-            </span>
-          </button>
+          {isManualQrMode ? (
+            manualMethod === 'instapay_qr' ? (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 hover:brightness-110 active:scale-[0.99] disabled:opacity-55 text-midnight font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_8px_28px_rgba(6,182,212,0.35)] transition-all"
+              >
+                <span>
+                  {submitting
+                    ? 'Generating VIP Pass...'
+                    : `Confirm InstaPay Ref • ${formatPHP(deposit)}`}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-55 text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_8px_28px_rgba(139,92,246,0.42)] transition-all"
+              >
+                <span>
+                  {submitting ? 'Locking VIP Booth...' : 'Lock Booth • Pay at Door'}
+                </span>
+              </button>
+            )
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3.5 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.99] disabled:opacity-60 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#007DFE]/30 transition-all"
+            >
+              <span className="w-5 h-5 rounded-full bg-white text-[#007DFE] font-extrabold text-xs flex items-center justify-center">
+                G
+              </span>
+              <span>
+                {submitting ? 'Connecting to PayMongo...' : `Pay ${formatPHP(totalPhp)} with GCash`}
+              </span>
+            </button>
+          )}
         </div>
       </form>
     </div>

@@ -13,7 +13,7 @@ import {
   type DrinkTicket,
   type StaffTableSnapshot,
 } from '@nix/database';
-import type { SettledTabRecord } from './CustomerTabModal';
+import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
 import type { CompDiscountRequest } from './compRequests';
 import { ShiftZReadModal, type ShiftZReadData } from './ShiftZReadModal';
 import {
@@ -137,6 +137,7 @@ export function OwnerDashboard({
 
   const [stockFilterCat, setStockFilterCat] = useState<'all' | DrinkCatalogCategory>('all');
   const [stockSearch, setStockSearch] = useState('');
+  const [inspectReceiptRecord, setInspectReceiptRecord] = useState<SettledTabRecord | null>(null);
 
   const filteredStockCatalog = useMemo(() => {
     const q = stockSearch.trim().toLowerCase();
@@ -148,12 +149,18 @@ export function OwnerDashboard({
   }, [stockFilterCat, stockSearch]);
 
   const metrics = useMemo(() => {
-    const settledList = Object.values(settledTabs);
-    const settledGcashRecords = settledList.filter((r) => r.method === 'gcash');
+    const settledList = Object.values(settledTabs).sort(
+      (a, b) => new Date(b.settledAt).getTime() - new Date(a.settledAt).getTime()
+    );
+    const settledGcashRecords = settledList.filter(
+      (r) => r.method === 'instapay' || r.method === 'gcash'
+    );
     const settledCashRecords = settledList.filter((r) => r.method === 'cash');
+    const settledCardRecords = settledList.filter((r) => r.method === 'card_terminal');
 
     const settledGcashPhp = settledGcashRecords.reduce((sum, r) => sum + r.amountPaidPhp, 0);
     const settledCashPhp = settledCashRecords.reduce((sum, r) => sum + r.amountPaidPhp, 0);
+    const settledCardPhp = settledCardRecords.reduce((sum, r) => sum + r.amountPaidPhp, 0);
 
     const knownTableCodes = new Set(tablesWithLiveSpend.map((t) => t.code));
     let openTabPhp = 0;
@@ -174,7 +181,7 @@ export function OwnerDashboard({
       }
     }
 
-    const grossRevenuePhp = settledGcashPhp + settledCashPhp + openTabPhp;
+    const grossRevenuePhp = settledGcashPhp + settledCashPhp + settledCardPhp + openTabPhp;
 
     // Bar Queue & Fulfillment Speed
     const waitingAtBarCount = tickets.filter(
@@ -363,10 +370,13 @@ export function OwnerDashboard({
 
     return {
       grossRevenuePhp,
+      settledList,
       settledGcashPhp,
       settledGcashCount: settledGcashRecords.length,
       settledCashPhp,
       settledCashCount: settledCashRecords.length,
+      settledCardPhp,
+      settledCardCount: settledCardRecords.length,
       openTabPhp,
       openBoothCount,
       waitingAtBarCount,
@@ -437,40 +447,52 @@ export function OwnerDashboard({
               </span>
             </div>
 
-            {/* 3-Way Breakdown */}
-            <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-purple-500/20 tabular-nums">
+            {/* 4-Way Revenue Breakdown (InstaPay QR | Cash | Card POS | Open Tabs) */}
+            <div className="grid grid-cols-4 gap-1.5 pt-1.5 border-t border-purple-500/20 tabular-nums">
               <div className="rounded-xl bg-midnight/85 border border-cyan-400/25 px-2 py-1.5">
-                <span className="text-[8px] uppercase tracking-wider font-bold text-cyan-300/85 block truncate">
-                  Settled GCash
+                <span className="text-[7.5px] uppercase tracking-wider font-bold text-cyan-300/85 block truncate">
+                  InstaPay
                 </span>
-                <span className="font-display font-extrabold text-xs text-white block mt-0.5">
+                <span className="font-display font-extrabold text-[11px] text-white block mt-0.5 truncate">
                   {formatPhpCurrency(metrics.settledGcashPhp)}
                 </span>
-                <span className="text-[9px] text-cyan-200/65 leading-none block mt-0.5">
-                  {metrics.settledGcashCount} {metrics.settledGcashCount === 1 ? 'tab' : 'tabs'}
+                <span className="text-[8.5px] text-cyan-200/65 leading-none block mt-0.5">
+                  {metrics.settledGcashCount} {metrics.settledGcashCount === 1 ? 'bill' : 'bills'}
                 </span>
               </div>
 
               <div className="rounded-xl bg-midnight/85 border border-emerald-400/25 px-2 py-1.5">
-                <span className="text-[8px] uppercase tracking-wider font-bold text-emerald-300/85 block truncate">
-                  Settled Cash
+                <span className="text-[7.5px] uppercase tracking-wider font-bold text-emerald-300/85 block truncate">
+                  Cash
                 </span>
-                <span className="font-display font-extrabold text-xs text-white block mt-0.5">
+                <span className="font-display font-extrabold text-[11px] text-white block mt-0.5 truncate">
                   {formatPhpCurrency(metrics.settledCashPhp)}
                 </span>
-                <span className="text-[9px] text-emerald-200/65 leading-none block mt-0.5">
-                  {metrics.settledCashCount} {metrics.settledCashCount === 1 ? 'tab' : 'tabs'}
+                <span className="text-[8.5px] text-emerald-200/65 leading-none block mt-0.5">
+                  {metrics.settledCashCount} {metrics.settledCashCount === 1 ? 'bill' : 'bills'}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-midnight/85 border border-fuchsia-400/25 px-2 py-1.5">
+                <span className="text-[7.5px] uppercase tracking-wider font-bold text-fuchsia-300/85 block truncate">
+                  Card POS
+                </span>
+                <span className="font-display font-extrabold text-[11px] text-white block mt-0.5 truncate">
+                  {formatPhpCurrency(metrics.settledCardPhp)}
+                </span>
+                <span className="text-[8.5px] text-fuchsia-200/65 leading-none block mt-0.5">
+                  {metrics.settledCardCount} {metrics.settledCardCount === 1 ? 'slip' : 'slips'}
                 </span>
               </div>
 
               <div className="rounded-xl bg-midnight/85 border border-purple-400/25 px-2 py-1.5">
-                <span className="text-[8px] uppercase tracking-wider font-bold text-purple-300/85 block truncate">
+                <span className="text-[7.5px] uppercase tracking-wider font-bold text-purple-300/85 block truncate">
                   Open Tabs
                 </span>
-                <span className="font-display font-extrabold text-xs text-white block mt-0.5">
+                <span className="font-display font-extrabold text-[11px] text-white block mt-0.5 truncate">
                   {formatPhpCurrency(metrics.openTabPhp)}
                 </span>
-                <span className="text-[9px] text-purple-300/65 leading-none block mt-0.5">
+                <span className="text-[8.5px] text-purple-300/65 leading-none block mt-0.5">
                   {metrics.openBoothCount} active
                 </span>
               </div>
@@ -1415,9 +1437,97 @@ export function OwnerDashboard({
                 </div>
               )}
             </section>
+
+            {/* Closed-Out Bills & Card Terminal Receipts */}
+            {metrics.settledList.length > 0 && (
+              <section
+                aria-label="Closed-Out Bills and Card Receipts"
+                className="rounded-2xl bg-plum/85 border border-purple-500/20 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display font-bold text-xs text-white uppercase tracking-wider">
+                    Closed-Out Bills ({metrics.settledList.length})
+                  </h3>
+                  <span className="text-[10px] text-purple-300/75">Tap card slip to inspect</span>
+                </div>
+                <div className="space-y-1.5">
+                  {metrics.settledList.map((rec) => (
+                    <div
+                      key={`${rec.tableCode}-${rec.settledAt}`}
+                      className="rounded-xl bg-midnight/85 border border-purple-500/20 px-2.5 py-2 flex items-center justify-between gap-2 text-xs tabular-nums"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-display font-extrabold text-white">
+                            {rec.tableCode}
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-300">
+                            {formatPhpCurrency(rec.amountPaidPhp)}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-[9px] font-bold text-purple-200">
+                            {formatPaymentMethodLabel(rec.method)}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-purple-300/70 block mt-0.5 truncate">
+                          Ref: {rec.referenceId} • {formatAuditTime(rec.settledAt)}
+                        </span>
+                      </div>
+
+                      {rec.receiptImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setInspectReceiptRecord(rec)}
+                          className="shrink-0 inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-[10px] font-extrabold text-purple-100 transition-colors"
+                        >
+                          <img
+                            src={rec.receiptImageUrl}
+                            alt=""
+                            className="w-6 h-6 rounded-lg object-cover border border-purple-300/40"
+                          />
+                          <span>Receipt 🧾</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>
+
+      {/* Fullscreen Card Terminal Receipt Lightbox (Owner / GM Audit) */}
+      {inspectReceiptRecord?.receiptImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Card terminal receipt for ${inspectReceiptRecord.tableCode}`}
+          onClick={() => setInspectReceiptRecord(null)}
+          className="fixed inset-0 z-50 bg-black/88 backdrop-blur-md p-4 flex flex-col items-center justify-center gap-3"
+        >
+          <div className="text-center">
+            <span className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-amber-300 block">
+              Card Terminal Slip • {inspectReceiptRecord.tableCode}
+            </span>
+            <p className="text-xs font-bold text-white tabular-nums mt-0.5">
+              {formatPhpCurrency(inspectReceiptRecord.amountPaidPhp)} • Ref{' '}
+              {inspectReceiptRecord.referenceId}
+            </p>
+          </div>
+          <img
+            src={inspectReceiptRecord.receiptImageUrl}
+            alt={`Card receipt for ${inspectReceiptRecord.tableCode}`}
+            className="max-h-[72dvh] max-w-full rounded-2xl object-contain border border-purple-400/45 shadow-2xl"
+          />
+          <button
+            type="button"
+            onClick={() => setInspectReceiptRecord(null)}
+            className="px-5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+          >
+            Close Slip
+          </button>
+        </div>
+      )}
 
       {/* End-of-Night Shift Z-Read Modal */}
       <ShiftZReadModal

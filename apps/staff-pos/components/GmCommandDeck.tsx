@@ -17,7 +17,7 @@ import {
   type TablePageRequest,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
-import type { SettledTabRecord } from './CustomerTabModal';
+import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
 import type { StaffBoothViewModel } from './StaffFloorStage';
 
 interface GmCommandDeckProps {
@@ -117,6 +117,7 @@ export function GmCommandDeck({
   const [quickMapBoothCode, setQuickMapBoothCode] = useState<string | null>(null);
   const [drawerAssignTarget, setDrawerAssignTarget] = useState<AssignmentTarget | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, true>>({});
+  const [inspectReceiptRecord, setInspectReceiptRecord] = useState<SettledTabRecord | null>(null);
   const [volumePulseKey, setVolumePulseKey] = useState<number>(0);
   const [orbDragOffsetX, setOrbDragOffsetX] = useState<number>(0);
 
@@ -1600,6 +1601,61 @@ export function GmCommandDeck({
                   </div>
                 )
               )}
+
+              {/* Closed-Out Bills & Attached Card Terminal Slips */}
+              {Object.keys(settledTabs).length > 0 && (
+                <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300/90">
+                      Closed Bills &amp; Receipts
+                    </span>
+                    <span className="text-[10px] text-purple-300/70 tabular-nums">
+                      {Object.keys(settledTabs).length} settled
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {Object.values(settledTabs)
+                      .sort(
+                        (a, b) =>
+                          new Date(b.settledAt).getTime() - new Date(a.settledAt).getTime()
+                      )
+                      .map((rec) => (
+                        <div
+                          key={`${rec.tableCode}-${rec.settledAt}`}
+                          className="rounded-xl bg-midnight/85 border border-purple-500/20 px-2.5 py-2 flex items-center justify-between gap-2 text-xs tabular-nums"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-display font-extrabold text-white">
+                                {rec.tableCode}
+                              </span>
+                              <span className="font-bold text-emerald-300">
+                                {formatPhpCurrency(rec.amountPaidPhp)}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-purple-300/75 block truncate">
+                              {formatPaymentMethodLabel(rec.method)} • Ref {rec.referenceId}
+                            </span>
+                          </div>
+                          {rec.receiptImageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setInspectReceiptRecord(rec)}
+                              className="shrink-0 inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/45 text-[10px] font-extrabold text-purple-100"
+                            >
+                              <img
+                                src={rec.receiptImageUrl}
+                                alt=""
+                                className="w-6 h-6 rounded-lg object-cover border border-purple-300/40"
+                              />
+                              <span>Receipt 🧾</span>
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1682,6 +1738,38 @@ export function GmCommandDeck({
                   })}
                 </div>
               </div>
+            </div>
+          )}
+          {/* FULLSCREEN CARD RECEIPT INSPECTION LIGHTBOX */}
+          {inspectReceiptRecord?.receiptImageUrl && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Card terminal slip for ${inspectReceiptRecord.tableCode}`}
+              onClick={() => setInspectReceiptRecord(null)}
+              className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md p-4 flex flex-col items-center justify-center gap-3"
+            >
+              <div className="text-center">
+                <span className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-amber-300 block">
+                  Card Terminal Receipt • {inspectReceiptRecord.tableCode}
+                </span>
+                <p className="text-xs font-bold text-white tabular-nums mt-0.5">
+                  {formatPhpCurrency(inspectReceiptRecord.amountPaidPhp)} • Ref{' '}
+                  {inspectReceiptRecord.referenceId}
+                </p>
+              </div>
+              <img
+                src={inspectReceiptRecord.receiptImageUrl}
+                alt={`Card receipt for ${inspectReceiptRecord.tableCode}`}
+                className="max-h-[72dvh] max-w-full rounded-2xl object-contain border border-purple-400/45 shadow-2xl"
+              />
+              <button
+                type="button"
+                onClick={() => setInspectReceiptRecord(null)}
+                className="px-5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+              >
+                Close Slip
+              </button>
             </div>
           )}
         </div>

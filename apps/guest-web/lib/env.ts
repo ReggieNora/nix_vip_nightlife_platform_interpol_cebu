@@ -37,6 +37,11 @@ export function getAppUrl(): string {
   return process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000';
 }
 
+export function getPaymentMode(): 'manual_qr' | 'paymongo' {
+  const mode = (process.env.NEXT_PUBLIC_PAYMENT_MODE || 'manual_qr').trim().toLowerCase();
+  return mode === 'paymongo' ? 'paymongo' : 'manual_qr';
+}
+
 export function isDemoMode(): boolean {
   if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') return true;
   return !hasLiveSupabaseClient();

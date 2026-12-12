@@ -1074,11 +1074,22 @@ export function VipPassOverlay({
     onToast('VIP Pass saved & sent via SMS!', 'success');
   };
 
+  const passBadgeLabel =
+    booking.paymentBadge ??
+    (booking.paymentMethod === 'instapay_qr'
+      ? 'PENDING VERIFICATION'
+      : booking.paymentMethod === 'pay_at_door'
+        ? 'PAY AT DOOR'
+        : 'ESCROW PAID');
+
+  const isPendingVerification = passBadgeLabel === 'PENDING VERIFICATION';
+  const isPayAtDoor = passBadgeLabel === 'PAY AT DOOR';
+
   const renderFastPassCard = (qrSize: number) => (
     <div className="w-full rounded-3xl vip-pass-card p-4 relative overflow-hidden">
       <div className="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-fuchsia-500/20 blur-xl pointer-events-none" />
 
-      <div className="flex items-start justify-between border-b border-purple-400/20 pb-3">
+      <div className="flex items-start justify-between border-b border-purple-400/20 pb-3 gap-2">
         <div className="min-w-0">
           <span className="text-[10px] tracking-[0.22em] text-purple-300 font-bold uppercase block">
             VIP FAST-PASS
@@ -1089,31 +1100,54 @@ export function VipPassOverlay({
           <p className="text-xs text-purple-200/80 mt-0.5">{booking.dateLabel} • 10:30 PM</p>
         </div>
         <div className="text-right shrink-0">
-          <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-400/30">
-            ESCROW PAID
+          <span
+            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[9.5px] font-extrabold uppercase tracking-wider border ${
+              isPendingVerification
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/45'
+                : isPayAtDoor
+                  ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45'
+                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+            }`}
+          >
+            {passBadgeLabel}
           </span>
           <p className="font-display font-extrabold text-sm text-white mt-1 tabular-nums">
-            {formatPHP(booking.deposit)}
+            {isPayAtDoor ? `Min ${formatPHP(booking.minSpend)}` : formatPHP(booking.deposit)}
           </p>
         </div>
       </div>
 
-      {/* Centered High-Contrast Scannable Door QR Code */}
+      {/* Centered Circular VIP Pass Halo + High-Contrast Scannable Door QR Code */}
       <div className="my-4 flex flex-col items-center text-center">
-        <div className="bg-white p-2.5 rounded-2xl shadow-[0_8px_28px_rgba(0,0,0,0.5)]">
-          <QRCodeSVG
-            value={booking.passCode}
-            size={qrSize}
-            bgColor="#FFFFFF"
-            fgColor="#07040F"
-            level="M"
-            title={`VIP Door QR Pass ${booking.passCode}`}
-          />
+        <div
+          className={`relative p-5 rounded-full border-2 flex items-center justify-center shadow-[0_12px_36px_rgba(0,0,0,0.65)] ${
+            isPendingVerification
+              ? 'bg-gradient-to-b from-amber-500/20 via-[#160D2E] to-[#0B0618] border-amber-400/65 shadow-[0_0_32px_rgba(245,158,11,0.28)]'
+              : isPayAtDoor
+                ? 'bg-gradient-to-b from-cyan-500/20 via-[#160D2E] to-[#0B0618] border-cyan-400/60 shadow-[0_0_32px_rgba(6,182,212,0.28)]'
+                : 'bg-gradient-to-b from-purple-500/25 via-[#160D2E] to-[#0B0618] border-purple-400/65 shadow-[0_0_32px_rgba(168,85,247,0.3)]'
+          }`}
+        >
+          <div className="bg-white p-2.5 rounded-2xl shadow-inner">
+            <QRCodeSVG
+              value={booking.passCode}
+              size={Math.min(qrSize, 132)}
+              bgColor="#FFFFFF"
+              fgColor="#07040F"
+              level="M"
+              title={`VIP Door QR Pass ${booking.passCode}`}
+            />
+          </div>
         </div>
-        <span className="mt-2 font-mono text-xs font-bold tracking-[0.18em] text-purple-100">
+        <span className="mt-2.5 font-mono text-xs font-bold tracking-[0.18em] text-purple-100">
           {booking.passCode}
         </span>
-        <p className="text-[11px] text-purple-200/80 mt-0.5">
+        {booking.paymentReference && (
+          <span className="mt-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 font-mono text-[10px] font-bold text-amber-200">
+            InstaPay Ref: {booking.paymentReference}
+          </span>
+        )}
+        <p className="text-[11px] text-purple-200/80 mt-1">
           <strong className="text-white">{booking.guestName}</strong> ({booking.guestCount} Pax) •{' '}
           <span className="text-purple-300 font-semibold">{booking.promoterHandle}</span>
         </p>
@@ -1137,7 +1171,7 @@ export function VipPassOverlay({
             <path d="M8.1 12.6L10.4 13.5L8.5 14.3L8.1 12.6Z" fill="#E9D5FF" />
             <path d="M15.9 12.6L13.6 13.5L15.5 14.3L15.9 12.6Z" fill="#E9D5FF" />
           </svg>
-          <span>Verified by Nix</span>
+          <span>{isPayAtDoor ? 'Settle at VIP Door' : 'Verified by Nix'}</span>
         </span>
         <span className="font-bold text-white tabular-nums">
           Balance: {formatPHP(remainingBalanceDue)}

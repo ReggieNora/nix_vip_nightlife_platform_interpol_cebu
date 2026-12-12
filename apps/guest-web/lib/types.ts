@@ -79,6 +79,9 @@ export interface ConfirmedBooking {
   promoterRef: string;
   promoterHandle: string;
   preorderedBottles: PreorderedBottle[];
+  paymentMethod?: 'instapay_qr' | 'pay_at_door' | 'gcash';
+  paymentReference?: string | null;
+  paymentBadge?: 'PENDING VERIFICATION' | 'PAY AT DOOR' | 'ESCROW PAID';
   status?: 'paid' | 'pending_checkin' | 'checked_in';
   checkedInAt?: string | null;
   scanCount: number;

@@ -20,7 +20,7 @@ import {
   type TablePageRequest,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
-import type { SettledTabRecord } from './CustomerTabModal';
+import type { CustomerTabInitialStep, SettledTabRecord } from './CustomerTabModal';
 
 export interface StaffBoothViewModel extends StaffTableSnapshot {
   grossSpendPhp: number;
@@ -63,7 +63,7 @@ interface StaffFloorStageProps {
   onSendToBar: () => Promise<boolean>;
   onSettleBooth: (record: SettledTabRecord) => void;
   onOpenCompModal: (tableCode: string) => void;
-  onOpenCustomerTabModal: (tableCode: string) => void;
+  onOpenCustomerTabModal: (tableCode: string, initialStep?: CustomerTabInitialStep) => void;
   onInspectTicket: (ticketKey: string) => void;
 }
 
@@ -167,11 +167,6 @@ function summarizeTicketItems(ticket: DrinkTicket): string {
   const cleanName = primary.name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
   const extraCount = Math.max(0, ticket.items.length - 1);
   return `${primary.qty}× ${cleanName}${extraCount > 0 ? ` +${extraCount} more` : ''}`;
-}
-
-function generateQuickSettlementRef(prefix: 'GC' | 'CS', tableCode: string): string {
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}-CEB-${tableCode}-${rand}`;
 }
 
 interface BoothStatusBadge {
@@ -335,7 +330,7 @@ export function StaffFloorStage({
   onAdjustCart,
   onChangeOrderNotes,
   onSendToBar,
-  onSettleBooth,
+  onSettleBooth: _onSettleBooth,
   onOpenCompModal,
   onOpenCustomerTabModal,
   onInspectTicket,
@@ -349,7 +344,6 @@ export function StaffFloorStage({
   const [cardServeMode, setCardServeMode] = useState<Record<string, CartServeMode>>({});
   const [cardSelectedVariant, setCardSelectedVariant] = useState<Record<string, string>>({});
   const [failedImageSkus, setFailedImageSkus] = useState<Record<string, true>>({});
-  const [settleMethod, setSettleMethod] = useState<'gcash' | 'cash'>('gcash');
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [horizontalSwipeX, setHorizontalSwipeX] = useState<number>(0);
 
@@ -1106,20 +1100,7 @@ export function StaffFloorStage({
     }
   };
 
-  const handleQuickSettleBooth = () => {
-    if (!focusedBooth || focusedState.isSettled) return;
-    const record: SettledTabRecord = {
-      tableCode: focusedBooth.code,
-      method: settleMethod,
-      amountPaidPhp: focusedTabMetrics.remainingBalanceDue,
-      referenceId: generateQuickSettlementRef(
-        settleMethod === 'gcash' ? 'GC' : 'CS',
-        focusedBooth.code
-      ),
-      settledAt: new Date().toISOString(),
-    };
-    onSettleBooth(record);
-  };
+  const focusedSettledRecord = focusedBooth ? settledTabs[focusedBooth.code] || null : null;
 
   const isDraggingVertical = drawerDragY !== null;
   const isDraggingHorizontal = horizontalSwipeX !== 0;
@@ -2899,7 +2880,7 @@ export function StaffFloorStage({
                 </div>
               </div>
 
-              {/* Pinned Settle & Bill Out Action Bar */}
+              {/* Pinned Settle & Bill Out Action Bar (InstaPay QR | Cash | Card Terminal 🧾) */}
               <div className="shrink-0 px-4 pt-2.5 pb-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
                 {focusedState.isSettled ? (
                   <div className="flex items-center gap-2">
@@ -2908,60 +2889,64 @@ export function StaffFloorStage({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onOpenCustomerTabModal(focusedBooth.code)}
-                      className="py-3 px-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-purple-400/30 text-purple-100 font-bold text-xs transition-colors"
+                      onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'summary')}
+                      className="py-2.5 px-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-purple-400/35 text-purple-100 font-bold text-xs inline-flex items-center gap-1.5 transition-colors"
                     >
-                      Receipt
+                      {focusedSettledRecord?.receiptImageUrl && (
+                        <img
+                          src={focusedSettledRecord.receiptImageUrl}
+                          alt=""
+                          className="w-5 h-5 rounded object-cover border border-purple-300/40"
+                        />
+                      )}
+                      <span>Receipt 🧾</span>
                     </button>
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="inline-flex p-0.5 rounded-xl bg-midnight/90 border border-purple-500/25">
-                        <button
-                          type="button"
-                          onClick={() => setSettleMethod('gcash')}
-                          className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-colors ${
-                            settleMethod === 'gcash'
-                              ? 'bg-purple-600 text-white'
-                              : 'text-purple-300/75 hover:text-white'
-                          }`}
-                        >
-                          GCash
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSettleMethod('cash')}
-                          className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-colors ${
-                            settleMethod === 'cash'
-                              ? 'bg-purple-600 text-white'
-                              : 'text-purple-300/75 hover:text-white'
-                          }`}
-                        >
-                          Cash
-                        </button>
-                      </div>
-
+                    <div className="flex items-center justify-between text-[10px] text-purple-200/80">
+                      <span className="font-bold uppercase tracking-wider">
+                        Closeout • {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => onOpenCustomerTabModal(focusedBooth.code)}
-                        className="text-[11px] font-semibold text-purple-300 hover:text-white underline underline-offset-2"
+                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'summary')}
+                        className="font-semibold text-purple-300 hover:text-white underline underline-offset-2"
                       >
-                        QR / Change Calc
+                        Full Bill
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={handleQuickSettleBooth}
-                      className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400 hover:brightness-110 active:scale-[0.99] text-midnight font-display font-extrabold text-sm tracking-wide shadow-[0_8px_28px_rgba(16,185,129,0.38)] flex items-center justify-between transition-all"
-                    >
-                      <span>Settle &amp; Bill Out</span>
-                      <span className="tabular-nums">
-                        {formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)} •{' '}
-                        {settleMethod === 'gcash' ? 'GCash' : 'Cash'}
-                      </span>
-                    </button>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'instapay')}
+                        className="py-3 px-2 rounded-2xl bg-gradient-to-b from-cyan-500 to-teal-500 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-cyan-500/25 transition-all"
+                      >
+                        InstaPay
+                        <span className="block text-[9px] font-bold opacity-80">GoTyme QR</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'cash')}
+                        className="py-3 px-2 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-emerald-500/25 transition-all"
+                      >
+                        Cash
+                        <span className="block text-[9px] font-bold opacity-80">Change Calc</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenCustomerTabModal(focusedBooth.code, 'card_terminal')}
+                        className="py-3 px-2 rounded-2xl bg-gradient-to-b from-violet-500 to-purple-600 hover:brightness-110 active:scale-[0.98] text-white font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-purple-500/30 transition-all"
+                      >
+                        Card POS
+                        <span className="block text-[9px] font-semibold text-purple-100/90">
+                          Receipt 🧾
+                        </span>
+                      </button>
+                    </div>
                   </>
                 )}
               </div>

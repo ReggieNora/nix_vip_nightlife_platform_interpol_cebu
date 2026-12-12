@@ -1,18 +1,25 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
-import { formatPhpCurrency, type DrinkTicket } from '@nix/database';
-import { INTERPOL_CEBU_BRAND } from '@nix/ui';
+import {
+  formatPhpCurrency,
+  INTERPOL_INSTAPAY_RECEIVER,
+  uploadCardReceiptPhoto,
+  type DrinkTicket,
+} from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
+
+export type SettlementPaymentMethod = 'instapay' | 'cash' | 'card_terminal' | 'gcash';
 
 export interface SettledTabRecord {
   tableCode: string;
-  method: 'gcash' | 'cash';
+  method: SettlementPaymentMethod;
   amountPaidPhp: number;
   cashTenderedPhp?: number;
   changeGivenPhp?: number;
   referenceId: string;
+  receiptImageUrl?: string | null;
+  verificationStatus?: 'verified' | 'pending_verification';
   settledAt: string;
 }
 
@@ -29,10 +36,13 @@ export interface CustomerTabTableInfo {
   capacity: number;
 }
 
+export type CustomerTabInitialStep = 'summary' | 'instapay' | 'cash' | 'card_terminal';
+
 interface CustomerTabModalProps {
   table: CustomerTabTableInfo | null;
   tickets: DrinkTicket[];
   settledRecord: SettledTabRecord | null;
+  initialStep?: CustomerTabInitialStep;
   compRequests?: CompDiscountRequest[];
   isOwnerMode?: boolean;
   onOpenCompDiscount?: (tableCode: string) => void;
@@ -40,9 +50,16 @@ interface CustomerTabModalProps {
   onConfirmSettlement: (record: SettledTabRecord) => void;
 }
 
-type ModalStep = 'summary' | 'gcash' | 'cash' | 'receipt';
+type ModalStep = 'summary' | 'instapay' | 'cash' | 'card_terminal' | 'receipt';
 
 const CASH_BILL_PRESETS = [5000, 10000, 20000, 50000];
+const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'BACK'] as const;
+
+export function formatPaymentMethodLabel(method: SettlementPaymentMethod): string {
+  if (method === 'instapay' || method === 'gcash') return 'InstaPay / QRPH';
+  if (method === 'card_terminal') return 'Card Terminal';
+  return 'Cash (PHP)';
+}
 
 function formatOrderTime(iso: string): string {
   try {
@@ -55,15 +72,17 @@ function formatOrderTime(iso: string): string {
   }
 }
 
-function generateSettlementRef(prefix: 'GC' | 'CS', tableCode: string): string {
+function generateSettlementRef(prefix: 'IP' | 'CS' | 'CD', tableCode: string): string {
+  const cleanCode = tableCode.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'VIP';
   const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}-CEB-${tableCode}-${rand}`;
+  return `${prefix}-CEB-${cleanCode}-${rand}`;
 }
 
 export function CustomerTabModal({
   table,
   tickets,
   settledRecord,
+  initialStep = 'summary',
   compRequests = [],
   isOwnerMode = false,
   onOpenCompDiscount,
@@ -71,22 +90,77 @@ export function CustomerTabModal({
   onConfirmSettlement,
 }: CustomerTabModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const receiptInputRef = useRef<HTMLInputElement>(null);
   const cashInputId = useId();
+  const instapayRefInputId = useId();
+  const cardRefInputId = useId();
 
   const [step, setStep] = useState<ModalStep>('summary');
-  const [gcashRef, setGcashRef] = useState('');
+  const [instapayRef, setInstapayRef] = useState('');
+  const [instapayRefError, setInstapayRefError] = useState('');
   const [cashTenderText, setCashTenderText] = useState('');
+  const [cardApprovalRef, setCardApprovalRef] = useState('');
+  const [receiptImageUrl, setReceiptImageUrl] = useState<string | null>(null);
+  const [receiptStorageMode, setReceiptStorageMode] = useState<'supabase' | 'local_data_url' | null>(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receiptUploadError, setReceiptUploadError] = useState('');
+  const [inspectingReceiptUrl, setInspectingReceiptUrl] = useState<string | null>(null);
 
-  // Reset modal view whenever opening for a booth
+  const boothTickets = useMemo(() => {
+    if (!table) return [];
+    return tickets
+      .filter((t) => t.table_id === table.code)
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  }, [table, tickets]);
+
+  const boothComps = useMemo(() => {
+    if (!table) return [];
+    return compRequests.filter((r) => r.tableCode === table.code);
+  }, [table, compRequests]);
+
+  const pendingBoothComps = useMemo(
+    () => boothComps.filter((r) => r.status === 'pending'),
+    [boothComps]
+  );
+
+  const approvedBoothComps = useMemo(
+    () => boothComps.filter((r) => r.status === 'approved'),
+    [boothComps]
+  );
+
+  const minSpend = table?.minSpendPhp ?? 0;
+  const approvedCompPhp =
+    table?.approvedCompPhp ??
+    approvedBoothComps.reduce((sum, r) => sum + r.discountAmountPhp, 0);
+  const grossTabSpend = table?.grossSpendPhp ?? (table?.currentSpendPhp ?? 0) + approvedCompPhp;
+  const totalTabSpend = table?.currentSpendPhp ?? Math.max(0, grossTabSpend - approvedCompPhp);
+  const coveredByMinimum = Math.min(grossTabSpend, minSpend);
+  const remainingCredit = Math.max(0, minSpend - grossTabSpend);
+  const overageAmount = Math.max(0, grossTabSpend - minSpend);
+  const balanceDue = Math.max(0, Math.max(minSpend, grossTabSpend) - approvedCompPhp);
+
+  // Initialize modal step cleanly whenever opening for a booth
   useEffect(() => {
     if (!table) return;
+    setInspectingReceiptUrl(null);
+    setInstapayRef('');
+    setInstapayRefError('');
+    setCardApprovalRef('');
+    setReceiptImageUrl(null);
+    setReceiptStorageMode(null);
+    setReceiptUploadError('');
+    setUploadingReceipt(false);
+
     if (settledRecord) {
       setStep('receipt');
     } else {
-      setStep('summary');
+      setStep(initialStep);
+      if (initialStep === 'cash') {
+        setCashTenderText(String(balanceDue));
+      }
     }
-    setGcashRef(generateSettlementRef('GC', table.code));
-  }, [table?.code, settledRecord]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table?.code, settledRecord, initialStep]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -110,7 +184,6 @@ export function CustomerTabModal({
 
     dialog.addEventListener('close', handleClose);
 
-    // Fallback light-dismiss where native <dialog closedby="any"> is unsupported
     let pressedOutside = false;
     const supportsClosedBy =
       typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
@@ -149,63 +222,68 @@ export function CustomerTabModal({
     };
   }, [onClose]);
 
-  const boothTickets = useMemo(() => {
-    if (!table) return [];
-    return tickets
-      .filter((t) => t.table_id === table.code)
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  }, [table, tickets]);
+  const openInstaPayView = () => {
+    setInstapayRefError('');
+    setStep('instapay');
+  };
 
-  const boothComps = useMemo(() => {
-    if (!table) return [];
-    return compRequests.filter((r) => r.tableCode === table.code);
-  }, [table, compRequests]);
-
-  const pendingBoothComps = useMemo(
-    () => boothComps.filter((r) => r.status === 'pending'),
-    [boothComps]
-  );
-
-  const approvedBoothComps = useMemo(
-    () => boothComps.filter((r) => r.status === 'approved'),
-    [boothComps]
-  );
-
-  const minSpend = table?.minSpendPhp ?? 0;
-  const approvedCompPhp =
-    table?.approvedCompPhp ??
-    approvedBoothComps.reduce((sum, r) => sum + r.discountAmountPhp, 0);
-  const grossTabSpend = table?.grossSpendPhp ?? (table?.currentSpendPhp ?? 0) + approvedCompPhp;
-  const totalTabSpend = table?.currentSpendPhp ?? Math.max(0, grossTabSpend - approvedCompPhp);
-  const coveredByMinimum = Math.min(grossTabSpend, minSpend);
-  const remainingCredit = Math.max(0, minSpend - grossTabSpend);
-  const overageAmount = Math.max(0, grossTabSpend - minSpend);
-  const balanceDue = Math.max(0, Math.max(minSpend, grossTabSpend) - approvedCompPhp);
-
-  // Sync default exact cash tender when entering cash view
   const openCashView = () => {
     setCashTenderText(String(balanceDue));
     setStep('cash');
   };
 
-  const openGcashView = () => {
-    if (table) {
-      setGcashRef(generateSettlementRef('GC', table.code));
-    }
-    setStep('gcash');
+  const openCardTerminalView = () => {
+    setReceiptUploadError('');
+    setStep('card_terminal');
   };
 
   const parsedTender = Number(cashTenderText.replace(/[^\d.]/g, '')) || 0;
   const cashChange = parsedTender - balanceDue;
   const canConfirmCash = parsedTender >= balanceDue && balanceDue > 0;
 
-  const handleConfirmGcash = () => {
+  const cleanedInstaPayRef = instapayRef.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const canConfirmInstaPay = cleanedInstaPayRef.length >= 6;
+  const canConfirmCard = Boolean(receiptImageUrl) && !uploadingReceipt;
+
+  const handleKeypadTap = (key: (typeof KEYPAD_KEYS)[number]) => {
+    setCashTenderText((prev) => {
+      if (key === 'BACK') return prev.slice(0, -1);
+      const next = (prev === '0' ? '' : prev) + key;
+      return next.slice(0, 7);
+    });
+  };
+
+  const handleCaptureReceiptFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !table) return;
+    setUploadingReceipt(true);
+    setReceiptUploadError('');
+    try {
+      const uploaded = await uploadCardReceiptPhoto(file, table.code);
+      setReceiptImageUrl(uploaded.url);
+      setReceiptStorageMode(uploaded.storageMode);
+    } catch {
+      setReceiptUploadError('Could not attach card receipt photo. Please try again.');
+    } finally {
+      setUploadingReceipt(false);
+      if (receiptInputRef.current) {
+        receiptInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleConfirmInstaPay = () => {
     if (!table) return;
+    if (!canConfirmInstaPay) {
+      setInstapayRefError('Enter the 6–12 digit InstaPay / QRPH reference number from the guest receipt.');
+      return;
+    }
     const record: SettledTabRecord = {
       tableCode: table.code,
-      method: 'gcash',
+      method: 'instapay',
       amountPaidPhp: balanceDue,
-      referenceId: gcashRef || generateSettlementRef('GC', table.code),
+      referenceId: cleanedInstaPayRef,
+      verificationStatus: 'pending_verification',
       settledAt: new Date().toISOString(),
     };
     onConfirmSettlement(record);
@@ -221,6 +299,23 @@ export function CustomerTabModal({
       cashTenderedPhp: parsedTender,
       changeGivenPhp: Math.max(0, cashChange),
       referenceId: generateSettlementRef('CS', table.code),
+      verificationStatus: 'verified',
+      settledAt: new Date().toISOString(),
+    };
+    onConfirmSettlement(record);
+    setStep('receipt');
+  };
+
+  const handleConfirmCardTerminal = () => {
+    if (!table || !receiptImageUrl) return;
+    const cleanedCardRef = cardApprovalRef.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
+    const record: SettledTabRecord = {
+      tableCode: table.code,
+      method: 'card_terminal',
+      amountPaidPhp: balanceDue,
+      referenceId: cleanedCardRef || generateSettlementRef('CD', table.code),
+      receiptImageUrl,
+      verificationStatus: 'verified',
       settledAt: new Date().toISOString(),
     };
     onConfirmSettlement(record);
@@ -237,7 +332,7 @@ export function CustomerTabModal({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {table && (
-        <div className="w-full max-h-[88dvh] rounded-3xl glass-plum flex flex-col overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
+        <div className="relative w-full max-h-[90dvh] rounded-3xl glass-plum flex flex-col overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
           {/* Header */}
           <div className="shrink-0 px-4 py-3.5 border-b border-purple-500/20 flex items-start justify-between gap-2">
             <div>
@@ -246,7 +341,7 @@ export function CustomerTabModal({
                   id="customer-tab-heading"
                   className="font-display font-extrabold text-base text-white"
                 >
-                  {table.name} • Tab
+                  {table.name} • Closeout
                 </h1>
                 {activeSettlement ? (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold text-emerald-200">
@@ -292,7 +387,7 @@ export function CustomerTabModal({
           </div>
 
           {/* =============================================================== */}
-          {/* STEP 1: TAB SUMMARY & ITEMIZED HISTORY                          */}
+          {/* STEP 1: TAB SUMMARY & 3-METHOD CLOSEOUT LAUNCHER                */}
           {/* =============================================================== */}
           {step === 'summary' && (
             <>
@@ -450,23 +545,13 @@ export function CustomerTabModal({
                       ))}
                     </div>
                   )}
-                  {pendingBoothComps.length > 0 && (
-                    <div className="rounded-xl bg-amber-950/35 border border-amber-400/35 px-2.5 py-1.5 text-[10px] text-amber-200 flex items-center justify-between gap-2">
-                      <span className="truncate">
-                        Pending Owner Approval: {pendingBoothComps[0].offerSummary}
-                      </span>
-                      <span className="shrink-0 font-extrabold uppercase text-[9px] text-amber-300">
-                        Pending
-                      </span>
-                    </div>
-                  )}
                   <div className="pt-2 mt-1 border-t border-purple-500/20 flex justify-between items-baseline">
                     <div>
                       <span className="font-display font-extrabold text-sm text-white block">
                         Balance Due
                       </span>
                       <span className="text-[10px] text-purple-300/70">
-                        Full VIP check settlement
+                        Select closeout payment method
                       </span>
                     </div>
                     <span className="font-display font-extrabold text-lg text-white">
@@ -476,7 +561,7 @@ export function CustomerTabModal({
                 </div>
               </div>
 
-              {/* Secondary Comp / Discount + GCash & Cash Settlement Footer */}
+              {/* 3 Streamlined Payment Methods Footer */}
               <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
                 {onOpenCompDiscount && (
                   <button
@@ -488,42 +573,38 @@ export function CustomerTabModal({
                         : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
                     }`}
                   >
-                    <svg
-                      className={`w-3.5 h-3.5 ${isOwnerMode ? 'text-amber-300' : 'text-purple-300'}`}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.1"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"
-                      />
-                    </svg>
                     <span>{isOwnerMode ? 'Comp / Discount' : 'Request Comp / Discount'}</span>
                   </button>
                 )}
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={openGcashView}
-                    className="py-3.5 px-3 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.98] text-white font-display font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#007DFE]/30 transition-all"
+                    onClick={openInstaPayView}
+                    className="py-3 px-2 rounded-2xl bg-gradient-to-b from-cyan-500 to-teal-500 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-cyan-500/25 transition-all"
                   >
-                    <span className="w-4 h-4 rounded-full bg-white text-[#007DFE] font-extrabold text-[10px] flex items-center justify-center">
-                      G
-                    </span>
-                    <span>Pay with GCash</span>
+                    InstaPay
+                    <span className="block text-[9px] font-bold opacity-80">GoTyme QR</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={openCashView}
-                    className="py-3.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-xs shadow-lg shadow-emerald-500/25 transition-all"
+                    className="py-3 px-2 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:brightness-110 active:scale-[0.98] text-midnight font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-emerald-500/25 transition-all"
                   >
-                    Pay with Cash
+                    Cash
+                    <span className="block text-[9px] font-bold opacity-80">Change Calc</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openCardTerminalView}
+                    className="py-3 px-2 rounded-2xl bg-gradient-to-b from-violet-500 to-purple-600 hover:brightness-110 active:scale-[0.98] text-white font-display font-extrabold text-[11px] leading-tight shadow-lg shadow-purple-500/30 transition-all"
+                  >
+                    Card POS
+                    <span className="block text-[9px] font-semibold text-purple-100/90">
+                      Receipt 🧾
+                    </span>
                   </button>
                 </div>
               </div>
@@ -531,175 +612,188 @@ export function CustomerTabModal({
           )}
 
           {/* =============================================================== */}
-          {/* STEP 2A: INLINE GCASH QR / PAYMONGO EXPRESS CHECKOUT            */}
+          {/* STEP 2A: FULL-SCREEN SCANNABLE GOTYME INSTAPAY QRPH             */}
           {/* =============================================================== */}
-          {step === 'gcash' && (
+          {step === 'instapay' && (
             <>
-              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
-                <div className="rounded-3xl bg-white text-zinc-900 overflow-hidden shadow-2xl">
-                  <div className="bg-[#007DFE] px-4 py-3 text-white flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-white text-[#007DFE] font-extrabold text-xs flex items-center justify-center">
-                        G
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3">
+                <div className="rounded-3xl bg-[#090514] border border-cyan-400/40 p-3.5 flex flex-col items-center text-center space-y-2.5">
+                  <div className="w-full flex items-center justify-between gap-2 text-left">
+                    <div>
+                      <span className="text-[9.5px] uppercase tracking-[0.18em] font-extrabold text-cyan-300 block">
+                        Table Scan • InstaPay / QRPH
                       </span>
-                      <span className="font-display font-extrabold text-sm">
-                        GCash Express QR
-                      </span>
+                      <p className="text-xs font-bold text-white mt-0.5">
+                        {INTERPOL_INSTAPAY_RECEIVER.displayLine}
+                      </p>
                     </div>
-                    <span className="text-[10px] uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded font-bold">
-                      PayMongo PH
+                    <span className="shrink-0 font-display font-extrabold text-xl text-cyan-200 tabular-nums">
+                      {formatPhpCurrency(balanceDue)}
                     </span>
                   </div>
 
-                  <div className="p-4 flex flex-col items-center text-center space-y-3">
-                    <div>
-                      <p className="text-[11px] text-zinc-500 font-semibold">
-                        {INTERPOL_CEBU_BRAND.name} {INTERPOL_CEBU_BRAND.city.toUpperCase()} •{' '}
-                        {table.name}
-                      </p>
-                      <p className="font-display font-extrabold text-3xl text-[#007DFE] mt-1 tabular-nums">
-                        {formatPhpCurrency(balanceDue)}
-                      </p>
-                    </div>
-
-                    <div className="p-3 rounded-2xl bg-white border-2 border-zinc-200 shadow-inner">
-                      <QRCodeSVG
-                        value={`nix://pay/gcash/${INTERPOL_CEBU_BRAND.venueId}/${table.code}/${balanceDue}/${gcashRef}`}
-                        size={148}
-                        bgColor="#FFFFFF"
-                        fgColor="#07040F"
-                        level="M"
-                        title={`Interpol Cebu GCash QR for ${table.name}`}
-                      />
-                    </div>
-
-                    <div className="w-full rounded-xl bg-zinc-100 px-3 py-2 flex items-center justify-between text-xs">
-                      <span className="text-zinc-500 font-medium">Reference No.</span>
-                      <span className="font-mono font-bold text-zinc-800">{gcashRef}</span>
-                    </div>
+                  {/* Full-Contrast Untouched GoTyme Bank InstaPay QR */}
+                  <div className="w-full max-w-[272px] rounded-2xl bg-white p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.72)]">
+                    <img
+                      src={INTERPOL_INSTAPAY_RECEIVER.qrImagePath}
+                      alt="Interpol Cebu GoTyme Bank InstaPay QR — Angela Lindsay Tan"
+                      className="w-full h-auto block rounded-xl"
+                    />
                   </div>
+
+                  <a
+                    href={INTERPOL_INSTAPAY_RECEIVER.qrImagePath}
+                    download={INTERPOL_INSTAPAY_RECEIVER.qrDownloadFilename}
+                    className="w-full py-2 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-100 text-[11px] font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>Save QR to Photos</span>
+                  </a>
+                </div>
+
+                {/* Required Reference Number Input */}
+                <div>
+                  <label
+                    htmlFor={instapayRefInputId}
+                    className="block text-[11px] font-semibold text-purple-100 mb-1"
+                  >
+                    Guest InstaPay / GCash Reference No. <span className="text-amber-300">*</span>
+                  </label>
+                  <input
+                    id={instapayRefInputId}
+                    type="text"
+                    autoCapitalize="characters"
+                    value={instapayRef}
+                    onChange={(e) => {
+                      setInstapayRef(e.target.value.slice(0, 16));
+                      if (instapayRefError) setInstapayRefError('');
+                    }}
+                    placeholder="Enter last 6–12 digits from guest receipt"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-midnight border border-purple-500/35 focus:border-cyan-400 text-sm font-mono font-bold tracking-wider text-white placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-purple-300/45 focus:outline-none"
+                  />
+                  {instapayRefError && (
+                    <p role="alert" className="mt-1 text-[11px] text-rose-300 font-medium">
+                      {instapayRefError}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
                 <button
                   type="button"
-                  onClick={handleConfirmGcash}
-                  className="w-full py-3.5 rounded-2xl bg-[#007DFE] hover:bg-[#006CE0] active:scale-[0.98] text-white font-display font-extrabold text-sm shadow-lg shadow-[#007DFE]/30 transition-all"
+                  disabled={!canConfirmInstaPay}
+                  onClick={handleConfirmInstaPay}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 hover:brightness-110 active:scale-[0.98] disabled:opacity-45 text-midnight font-display font-extrabold text-sm shadow-lg shadow-cyan-500/30 transition-all"
                 >
-                  Confirm GCash Payment • {formatPhpCurrency(balanceDue)}
+                  Mark Paid (Pending Verification) • {formatPhpCurrency(balanceDue)}
                 </button>
                 <button
                   type="button"
                   onClick={() => setStep('summary')}
                   className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-purple-200 text-xs font-bold"
                 >
-                  Back to Tab Summary
+                  Back to Closeout Methods
                 </button>
               </div>
             </>
           )}
 
           {/* =============================================================== */}
-          {/* STEP 2B: CASH TENDER & LIVE CHANGE CALCULATION                  */}
+          {/* STEP 2B: CASH TENDER KEYPAD + PRESET BILLS + AUTO CHANGE        */}
           {/* =============================================================== */}
           {step === 'cash' && (
             <>
-              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
-                <div className="rounded-2xl bg-midnight/85 border border-purple-500/20 p-3.5 flex items-center justify-between tabular-nums">
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3">
+                <div className="rounded-2xl bg-midnight/85 border border-purple-500/20 p-3 flex items-center justify-between tabular-nums">
                   <div>
-                    <span className="text-[10px] uppercase tracking-wider text-purple-300/75 block">
+                    <span className="text-[9.5px] uppercase tracking-wider text-purple-300/75 block">
                       Balance Due
                     </span>
-                    <span className="font-display font-extrabold text-2xl text-white">
+                    <span className="font-display font-extrabold text-xl text-white">
                       {formatPhpCurrency(balanceDue)}
                     </span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs font-bold text-emerald-300">
-                    PHP Cash
-                  </span>
-                </div>
-
-                {/* Smart Peso Bill Presets */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-purple-300/80 block">
-                    Quick Cash Tender Presets
-                  </span>
-                  <div className="grid grid-cols-3 gap-2 tabular-nums">
-                    <button
-                      type="button"
-                      onClick={() => setCashTenderText(String(balanceDue))}
-                      className={`py-2.5 px-2 rounded-xl border text-xs font-extrabold transition-all ${
-                        parsedTender === balanceDue
-                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
-                          : 'bg-midnight border-purple-500/25 text-purple-100 hover:border-purple-400'
+                  <div className="text-right">
+                    <span className="text-[9.5px] uppercase tracking-wider text-emerald-300/80 block">
+                      {canConfirmCash ? 'Change Due' : 'Shortfall'}
+                    </span>
+                    <span
+                      className={`font-display font-extrabold text-xl ${
+                        canConfirmCash ? 'text-emerald-300' : 'text-amber-300'
                       }`}
                     >
-                      Exact ({formatPhpCurrency(balanceDue)})
-                    </button>
-                    {CASH_BILL_PRESETS.map((amount) => (
-                      <button
-                        key={amount}
-                        type="button"
-                        onClick={() => setCashTenderText(String(amount))}
-                        className={`py-2.5 px-2 rounded-xl border text-xs font-extrabold transition-all ${
-                          parsedTender === amount
-                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
-                            : 'bg-midnight border-purple-500/25 text-purple-100 hover:border-purple-400'
-                        }`}
-                      >
-                        {formatPhpCurrency(amount)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Custom Cash Input */}
-                <div>
-                  <label
-                    htmlFor={cashInputId}
-                    className="block text-[11px] font-semibold text-purple-200 mb-1"
-                  >
-                    Cash Received (PHP)
-                  </label>
-                  <div className="flex rounded-xl bg-midnight border border-purple-500/30 focus-within:border-emerald-400 overflow-hidden">
-                    <span className="px-3 py-3 text-sm font-extrabold text-emerald-300 bg-emerald-500/10 border-r border-purple-500/20">
-                      ₱
+                      {formatPhpCurrency(Math.abs(cashChange))}
                     </span>
-                    <input
-                      id={cashInputId}
-                      type="text"
-                      inputMode="numeric"
-                      value={cashTenderText}
-                      onChange={(e) => setCashTenderText(e.target.value.replace(/[^\d]/g, ''))}
-                      placeholder={String(balanceDue)}
-                      className="w-full px-3 py-3 bg-transparent font-display font-extrabold text-base text-white focus:outline-none tabular-nums"
-                    />
                   </div>
                 </div>
 
-                {/* Live Change Calculation */}
-                <div
-                  className={`rounded-2xl p-3.5 border flex items-center justify-between tabular-nums ${
-                    canConfirmCash
-                      ? 'bg-emerald-950/45 border-emerald-400/45'
-                      : 'bg-amber-950/40 border-amber-400/45'
-                  }`}
-                >
-                  <span
-                    className={`text-xs font-bold ${
-                      canConfirmCash ? 'text-emerald-200' : 'text-amber-200'
+                {/* Preset Peso Bills */}
+                <div className="grid grid-cols-5 gap-1.5 tabular-nums">
+                  <button
+                    type="button"
+                    onClick={() => setCashTenderText(String(balanceDue))}
+                    className={`py-2 px-1 rounded-xl border text-[10px] font-extrabold transition-all ${
+                      parsedTender === balanceDue
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                        : 'bg-midnight border-purple-500/25 text-purple-100'
                     }`}
                   >
-                    {canConfirmCash ? 'Change Due to Guest' : 'Shortfall Remaining'}
+                    Exact
+                  </button>
+                  {CASH_BILL_PRESETS.map((amount) => (
+                    <button
+                      key={amount}
+                      type="button"
+                      onClick={() => setCashTenderText(String(amount))}
+                      className={`py-2 px-1 rounded-xl border text-[10px] font-extrabold transition-all ${
+                        parsedTender === amount
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                          : 'bg-midnight border-purple-500/25 text-purple-100'
+                      }`}
+                    >
+                      ₱{amount / 1000}k
+                    </button>
+                  ))}
+                </div>
+
+                {/* Cash Received Display Input */}
+                <div className="flex rounded-xl bg-midnight border border-purple-500/30 focus-within:border-emerald-400 overflow-hidden">
+                  <span className="px-3 py-2.5 text-sm font-extrabold text-emerald-300 bg-emerald-500/10 border-r border-purple-500/20">
+                    ₱
                   </span>
-                  <span
-                    className={`font-display font-extrabold text-xl ${
-                      canConfirmCash ? 'text-emerald-300' : 'text-amber-300'
-                    }`}
-                  >
-                    {formatPhpCurrency(Math.abs(cashChange))}
-                  </span>
+                  <input
+                    id={cashInputId}
+                    type="text"
+                    inputMode="numeric"
+                    value={cashTenderText}
+                    onChange={(e) => setCashTenderText(e.target.value.replace(/[^\d]/g, ''))}
+                    placeholder={String(balanceDue)}
+                    aria-label="Cash received in PHP"
+                    className="w-full px-3 py-2.5 bg-transparent font-display font-extrabold text-lg text-white focus:outline-none tabular-nums"
+                  />
+                  {cashTenderText && (
+                    <button
+                      type="button"
+                      onClick={() => setCashTenderText('')}
+                      className="px-3 text-xs font-bold text-purple-300/75 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {/* Tactile Numeric Keypad */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {KEYPAD_KEYS.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleKeypadTap(key)}
+                      className="py-2.5 rounded-xl bg-[#120B24] hover:bg-velvet active:scale-95 border border-purple-500/25 font-display font-extrabold text-sm text-white transition-all tabular-nums"
+                    >
+                      {key === 'BACK' ? '⌫' : key}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -717,7 +811,156 @@ export function CustomerTabModal({
                   onClick={() => setStep('summary')}
                   className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-purple-200 text-xs font-bold"
                 >
-                  Back to Tab Summary
+                  Back to Closeout Methods
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* =============================================================== */}
+          {/* STEP 2C: EXTERNAL CARD TERMINAL (MANDATORY RECEIPT PHOTO)       */}
+          {/* =============================================================== */}
+          {step === 'card_terminal' && (
+            <>
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
+                <div className="rounded-2xl bg-midnight/85 border border-purple-500/25 p-3.5 flex items-center justify-between tabular-nums">
+                  <div>
+                    <span className="text-[9.5px] uppercase tracking-wider text-purple-300/75 block">
+                      External POS Card Charge
+                    </span>
+                    <span className="font-display font-extrabold text-2xl text-white">
+                      {formatPhpCurrency(balanceDue)}
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-purple-500/20 border border-purple-400/40 text-[10px] font-extrabold text-purple-200">
+                    Receipt Required 🧾
+                  </span>
+                </div>
+
+                {/* Hidden Rear-Camera File Input */}
+                <input
+                  ref={receiptInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => void handleCaptureReceiptFile(e)}
+                  className="hidden"
+                />
+
+                {receiptImageUrl ? (
+                  <div className="rounded-2xl bg-[#090514] border border-emerald-400/45 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-300">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        Card Slip Attached
+                      </span>
+                      <span className="text-[9.5px] font-semibold text-purple-300/75">
+                        {receiptStorageMode === 'supabase'
+                          ? 'Saved to payment-receipts'
+                          : 'Attached locally'}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setInspectingReceiptUrl(receiptImageUrl)}
+                      className="w-full max-h-[210px] rounded-xl overflow-hidden border border-purple-500/30 bg-black flex items-center justify-center"
+                    >
+                      <img
+                        src={receiptImageUrl}
+                        alt="Captured credit card terminal receipt"
+                        className="w-full max-h-[210px] object-contain"
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={uploadingReceipt}
+                      onClick={() => receiptInputRef.current?.click()}
+                      className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-purple-400/25 text-xs font-bold text-purple-100"
+                    >
+                      Retake Receipt Photo
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={uploadingReceipt}
+                    onClick={() => receiptInputRef.current?.click()}
+                    className="w-full py-8 px-4 rounded-2xl border-2 border-dashed border-purple-400/50 bg-purple-500/10 hover:bg-purple-500/15 active:scale-[0.99] transition-all flex flex-col items-center justify-center text-center gap-2"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-purple-500/25 border border-purple-300/45 flex items-center justify-center text-purple-100">
+                      <svg
+                        className="w-6 h-6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M3 9a2 2 0 012-2h2.2a1 1 0 00.8-.4l1.2-1.6a1 1 0 01.8-.4h4a1 1 0 01.8.4l1.2 1.6a1 1 0 00.8.4H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+                        />
+                        <circle cx="12" cy="13" r="3.5" />
+                      </svg>
+                    </div>
+                    <span className="font-display font-extrabold text-sm text-white">
+                      {uploadingReceipt
+                        ? 'Uploading Receipt Photo...'
+                        : 'Snap Card Terminal Receipt Photo'}
+                    </span>
+                    <span className="text-[11px] text-purple-200/75 max-w-[260px]">
+                      Mandatory before closeout — opens rear camera to attach the printed credit
+                      card slip.
+                    </span>
+                  </button>
+                )}
+
+                {receiptUploadError && (
+                  <p role="alert" className="text-[11px] text-rose-300 font-medium">
+                    {receiptUploadError}
+                  </p>
+                )}
+
+                {/* Optional Approval / Batch Code */}
+                <div>
+                  <label
+                    htmlFor={cardRefInputId}
+                    className="block text-[11px] font-semibold text-purple-200 mb-1"
+                  >
+                    Approval Code / Last 4 Digits (Optional)
+                  </label>
+                  <input
+                    id={cardRefInputId}
+                    type="text"
+                    autoCapitalize="characters"
+                    value={cardApprovalRef}
+                    onChange={(e) => setCardApprovalRef(e.target.value.slice(0, 16))}
+                    placeholder="e.g. AUTH-482190"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-midnight border border-purple-500/30 focus:border-purple-400 text-sm font-mono font-bold text-white placeholder:font-sans placeholder:font-normal placeholder:text-purple-300/45 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95 space-y-2">
+                <button
+                  type="button"
+                  disabled={!canConfirmCard}
+                  onClick={handleConfirmCardTerminal}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.98] disabled:opacity-45 text-white font-display font-extrabold text-sm shadow-lg shadow-purple-500/30 transition-all"
+                >
+                  {canConfirmCard
+                    ? `Close Out Card Bill • ${formatPhpCurrency(balanceDue)}`
+                    : 'Attach Receipt Photo to Close Out'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep('summary')}
+                  className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-purple-200 text-xs font-bold"
+                >
+                  Back to Closeout Methods
                 </button>
               </div>
             </>
@@ -743,13 +986,15 @@ export function CustomerTabModal({
                     </svg>
                   </div>
                   <span className="text-[10px] uppercase tracking-[0.24em] font-extrabold text-emerald-300 block">
-                    TAB SETTLED
+                    {activeSettlement.verificationStatus === 'pending_verification'
+                      ? 'PAID • PENDING VERIFICATION'
+                      : 'TAB SETTLED'}
                   </span>
                   <h2 className="font-display font-extrabold text-2xl text-white tabular-nums">
                     {formatPhpCurrency(activeSettlement.amountPaidPhp)}
                   </h2>
                   <p className="text-xs font-semibold text-emerald-100/90">
-                    {activeSettlement.method === 'gcash' ? 'Paid via GCash' : 'Paid via Cash'} •{' '}
+                    {formatPaymentMethodLabel(activeSettlement.method)} •{' '}
                     {formatOrderTime(activeSettlement.settledAt)}
                   </p>
                 </div>
@@ -770,7 +1015,7 @@ export function CustomerTabModal({
                   <div className="flex justify-between text-purple-200/80">
                     <span>Payment Method</span>
                     <span className="font-bold text-emerald-300">
-                      {activeSettlement.method === 'gcash' ? 'GCash Express' : 'Cash (PHP)'}
+                      {formatPaymentMethodLabel(activeSettlement.method)}
                     </span>
                   </div>
                   {activeSettlement.method === 'cash' &&
@@ -789,6 +1034,28 @@ export function CustomerTabModal({
                       </>
                     )}
                 </div>
+
+                {activeSettlement.receiptImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectingReceiptUrl(activeSettlement.receiptImageUrl!)}
+                    className="w-full rounded-2xl bg-[#090514] border border-purple-400/35 p-2.5 flex items-center gap-3 hover:border-purple-300/65 transition-colors text-left"
+                  >
+                    <img
+                      src={activeSettlement.receiptImageUrl}
+                      alt="Card terminal slip thumbnail"
+                      className="w-14 h-14 rounded-xl object-cover border border-purple-500/30 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-[10px] font-extrabold text-purple-100">
+                        Receipt 🧾
+                      </span>
+                      <p className="text-[11px] text-purple-200/80 mt-1">
+                        Tap to inspect full printed card terminal slip
+                      </p>
+                    </div>
+                  </button>
+                )}
               </div>
 
               <div className="shrink-0 p-4 border-t border-purple-500/20 bg-plum/95">
@@ -801,6 +1068,29 @@ export function CustomerTabModal({
                 </button>
               </div>
             </>
+          )}
+
+          {/* Fullscreen Card Receipt Lightbox */}
+          {inspectingReceiptUrl && (
+            <div
+              role="dialog"
+              aria-label="Inspect card terminal receipt"
+              onClick={() => setInspectingReceiptUrl(null)}
+              className="absolute inset-0 z-50 bg-black/90 backdrop-blur-md p-4 flex flex-col items-center justify-center gap-3"
+            >
+              <img
+                src={inspectingReceiptUrl}
+                alt="Full printed credit card terminal receipt"
+                className="max-h-[74dvh] max-w-full rounded-2xl object-contain border border-purple-400/40 shadow-2xl"
+              />
+              <button
+                type="button"
+                onClick={() => setInspectingReceiptUrl(null)}
+                className="px-5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+              >
+                Close Receipt Preview
+              </button>
+            </div>
           )}
         </div>
       )}
