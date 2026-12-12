@@ -1176,19 +1176,18 @@ export function StaffFloorStage({
   const ownersArcPct = Math.max(0, Math.min(100, focusedTabMetrics.minSpendPct));
   const ownersArcDashOffset = CLOCK_OUT_RING_CIRCUMFERENCE * (1 - ownersArcPct / 100);
 
-  const flipBarConsumablePct = useMemo(() => {
-    if (focusedState.isSettled) return 100;
+  const flipBarRemainingPhp = focusedState.isSettled
+    ? 0
+    : Math.max(0, focusedTabMetrics.minSpendRemainingPhp);
+  const isFlipBarMinimumMet = focusedState.isSettled || flipBarRemainingPhp === 0;
+  const flipBarTargetWidthPct = useMemo(() => {
+    if (isFlipBarMinimumMet) return 100;
     if (focusedTabMetrics.minSpendPhp <= 0) return 0;
-    return Math.min(
-      100,
-      Math.max(0, (focusedTabMetrics.grossOrderedPhp / focusedTabMetrics.minSpendPhp) * 100)
+    return Math.max(
+      0,
+      Math.min(100, (flipBarRemainingPhp / focusedTabMetrics.minSpendPhp) * 100)
     );
-  }, [
-    focusedState.isSettled,
-    focusedTabMetrics.grossOrderedPhp,
-    focusedTabMetrics.minSpendPhp,
-  ]);
-  const isFlipBarMinimumMet = focusedState.isSettled || flipBarConsumablePct >= 100;
+  }, [isFlipBarMinimumMet, flipBarRemainingPhp, focusedTabMetrics.minSpendPhp]);
 
   // Alternate Live Tab <-> Consumable Progress Meter every 3.5s on the front face
   useEffect(() => {
@@ -1203,7 +1202,7 @@ export function StaffFloorStage({
     return () => window.clearInterval(id);
   }, [drawerSnap, drawerSubView, flipBarPaused]);
 
-  // Sweep the consumable fill smoothly from 0% -> real completion % whenever Beat 2 enters
+  // Sweep the right-anchored remaining consumable fill from 0% -> remaining% (right-to-left) whenever Beat 2 enters
   useEffect(() => {
     if (flipBarBeat !== 'consumable' || drawerSnap !== 'expanded' || drawerSubView !== 'tab') {
       setConsumableBarWidthPct(0);
@@ -1213,14 +1212,14 @@ export function StaffFloorStage({
     let raf2 = 0;
     const raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
-        setConsumableBarWidthPct(flipBarConsumablePct);
+        setConsumableBarWidthPct(flipBarTargetWidthPct);
       });
     });
     return () => {
       window.cancelAnimationFrame(raf1);
       if (raf2) window.cancelAnimationFrame(raf2);
     };
-  }, [flipBarBeat, flipBarConsumablePct, drawerSnap, drawerSubView]);
+  }, [flipBarBeat, flipBarTargetWidthPct, drawerSnap, drawerSubView]);
 
   // Count any other booths with urgent pages or ready pickups so the server has peripheral awareness
   const otherUrgentCount = useMemo(() => {
@@ -2585,7 +2584,7 @@ export function StaffFloorStage({
                     </span>
                   </div>
 
-                  {/* BEAT 2 — Recessed Track + Animated Sweeping Consumable Progress Fill */}
+                  {/* BEAT 2 — Recessed Track + Right-to-Left (←) Remaining Consumable Fill */}
                   <div
                     aria-hidden={flipBarBeat !== 'consumable'}
                     className={`absolute inset-0 rounded-full overflow-hidden px-3.5 flex items-center justify-center border transition-opacity duration-500 ease-out ${
@@ -2598,37 +2597,36 @@ export function StaffFloorStage({
                           : 'bg-[#170E2B] border-purple-500/40 shadow-[0_0_16px_rgba(139,92,246,0.22)]'
                     } ${flipBarBeat === 'consumable' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                   >
-                    {/* Animated Progress Fill Sweeping Smoothly 0% -> Real Consumable % */}
+                    {/* Right-Anchored Animated Fill Growing Right-to-Left (←) from 0% -> Remaining % */}
                     <div
                       aria-hidden="true"
                       style={{ width: `${consumableBarWidthPct}%` }}
-                      className={`absolute inset-y-0 left-0 rounded-full transition-all duration-700 ease-out ${
+                      className={`absolute inset-y-0 right-0 rounded-full transition-[width] duration-700 ease-out ${
                         isFlipBarMinimumMet
-                          ? 'bg-gradient-to-r from-emerald-600/90 via-emerald-500/90 to-teal-400/90 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
+                          ? 'bg-gradient-to-l from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
                           : isFocusedOwners
-                            ? 'bg-gradient-to-r from-[#A6782B]/90 via-[#C8963E]/95 to-[#E5B869]/95 shadow-[0_0_18px_rgba(229,184,105,0.35)]'
-                            : 'bg-gradient-to-r from-[#5B21B6]/95 via-[#7C3AED]/95 to-[#9333EA]/95 shadow-[0_0_18px_rgba(139,92,246,0.38)]'
+                            ? 'bg-gradient-to-l from-[#C8963E] via-[#E5B869] to-[#B8842E] shadow-[0_0_18px_rgba(229,184,105,0.35)]'
+                            : 'bg-gradient-to-l from-[#6D28D9] to-[#8B5CF6] shadow-[0_0_18px_rgba(139,92,246,0.38)]'
                       }`}
                     />
 
                     {/* Crisp High-Contrast Overlay Readout */}
-                    <span className="relative z-10 font-display text-[11px] sm:text-[12px] font-bold tracking-wide text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.88)] inline-flex items-center gap-1 tabular-nums pr-12 sm:pr-0">
+                    <span className="relative z-10 font-display text-[12px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] inline-flex items-center gap-1.5 tabular-nums pr-12 sm:pr-0">
                       <span>Consumable</span>
-                      <span className="opacity-75">•</span>
+                      <span className="opacity-80">•</span>
                       <span className="font-extrabold">
-                        {formatPhpCurrency(focusedTabMetrics.grossOrderedPhp)} /{' '}
-                        {formatPhpCurrency(focusedTabMetrics.minSpendPhp)}
+                        {formatPhpCurrency(flipBarRemainingPhp)} left
                       </span>
                     </span>
 
-                    <span className="absolute right-3.5 z-10 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                    <span className="absolute right-3.5 z-10 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                       <span>Menu ↻</span>
                       {cartCount > 0 && (
                         <span
                           className={`min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-extrabold flex items-center justify-center tabular-nums ${
                             isFocusedOwners
-                              ? 'bg-[#E5B869] text-[#140D04]'
-                              : 'bg-purple-500 text-white'
+                              ? 'bg-[#140D04]/30 text-white'
+                              : 'bg-black/25 text-white'
                           }`}
                         >
                           {cartCount}
