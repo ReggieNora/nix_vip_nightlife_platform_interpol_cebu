@@ -806,8 +806,12 @@ export function BarDispatchKiosk() {
               <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <h1 className="font-display font-extrabold text-[19px] tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(9,5,18,0.95)]">
-                INTERPOL
+              <h1 className="leading-none flex items-center justify-center">
+                <img
+                  src="/interpol-logo.png"
+                  alt="Interpol"
+                  className="h-6 w-auto object-contain opacity-90 drop-shadow-[0_2px_10px_rgba(9,5,18,0.95)]"
+                />
               </h1>
               <span className="text-[10px] font-bold tracking-[0.38em] text-purple-200/90 uppercase mt-1 pl-[0.38em] drop-shadow-[0_1px_6px_rgba(9,5,18,0.95)]">
                 BAR

@@ -956,17 +956,17 @@ export function GmCommandDeck({
                   FEMALE CR
                 </text>
 
-                <text
-                  x="126"
-                  y="234"
-                  textAnchor="middle"
-                  fill="rgba(233,213,255,0.18)"
-                  fontSize="20"
-                  fontWeight="800"
-                  letterSpacing="4"
-                >
-                  INTERPOL
-                </text>
+                <image
+                  href="/interpol-logo.png"
+                  x="52"
+                  y="198"
+                  width="148"
+                  height="60"
+                  preserveAspectRatio="xMidYMid meet"
+                  opacity="0.35"
+                  aria-label="Interpol"
+                  style={{ pointerEvents: 'none', userSelect: 'none' }}
+                />
 
                 <line x1="236" y1="84" x2="236" y2="396" stroke="rgba(251,191,36,0.5)" strokeWidth="1.5" />
                 <line x1="265" y1="84" x2="265" y2="366" stroke="rgba(217,70,239,0.58)" strokeWidth="1.8" />

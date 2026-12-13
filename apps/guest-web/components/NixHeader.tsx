@@ -144,12 +144,12 @@ export function NixHeader({
           onClick={handleClick}
           className="relative z-10 flex flex-col items-center justify-center px-6 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
         >
-          <h1
-            className={`font-display font-bold tracking-[0.28em] text-white leading-none uppercase pl-[0.28em] drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)] ${
-              isConciergeHeader ? 'text-[19px]' : 'text-[18px]'
-            }`}
-          >
-            INTERPOL
+          <h1 className="leading-none flex items-center justify-center">
+            <img
+              src="/interpol-logo.png"
+              alt="Interpol"
+              className="h-6 w-auto object-contain opacity-90 drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]"
+            />
           </h1>
           <span
             className={`font-semibold tracking-[0.35em] text-purple-200/90 uppercase pl-[0.35em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] ${

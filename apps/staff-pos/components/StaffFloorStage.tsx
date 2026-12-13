@@ -2225,14 +2225,13 @@ export function StaffFloorStage({
                 {/* LANDMARK: INTERPOL DANCEFLOOR WATERMARK */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none select-none absolute left-[5%] top-[46%] w-[52%] flex flex-col items-center justify-center text-center opacity-20"
+                  className="pointer-events-none select-none absolute left-[4%] top-[44%] w-[54%] flex flex-col items-center justify-center text-center"
                 >
-                  <span className="font-display font-extrabold text-base tracking-[0.28em] text-purple-100">
-                    INTERPOL
-                  </span>
-                  <span className="text-[8px] font-bold uppercase tracking-[0.26em] text-purple-300 mt-0.5">
-                    Mezzanine VIP
-                  </span>
+                  <img
+                    src="/interpol-logo.png"
+                    alt="Interpol"
+                    className="w-32 sm:w-40 h-auto object-contain opacity-35 pointer-events-none select-none"
+                  />
                 </div>
 
                 {/* LANDMARK: MEZZANINE WALKWAY LABEL */}

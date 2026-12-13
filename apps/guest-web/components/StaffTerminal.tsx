@@ -289,7 +289,17 @@ export function StaffTerminal({
               <rect x="22" y="354" width="48" height="76" rx="6" fill="#120C22" stroke="rgba(251,191,36,0.34)" />
               <text x="46" y="420" textAnchor="middle" fill="rgba(226,232,240,0.7)" fontSize="7.5" fontWeight="800">STAIRS</text>
               <text x="160" y="420" textAnchor="middle" fill="rgba(226,232,240,0.6)" fontSize="8.2" fontWeight="800" letterSpacing="2">WALK WAY</text>
-              <text x="126" y="234" textAnchor="middle" fill="rgba(233,213,255,0.18)" fontSize="19" fontWeight="800" letterSpacing="4">INTERPOL</text>
+              <image
+                href="/interpol-logo.png"
+                x="52"
+                y="198"
+                width="148"
+                height="60"
+                preserveAspectRatio="xMidYMid meet"
+                opacity="0.35"
+                aria-label="Interpol"
+                style={{ pointerEvents: 'none', userSelect: 'none' }}
+              />
 
               <g>
                 {tables.map((t) => {

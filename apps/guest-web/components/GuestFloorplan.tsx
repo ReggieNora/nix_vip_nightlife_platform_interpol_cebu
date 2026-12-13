@@ -258,31 +258,18 @@ export function GuestFloorplan({
             </text>
           </g>
 
-          {/* CENTER DANCEFLOOR WATERMARK: INTERPOL */}
-          <g opacity="0.22" pointerEvents="none">
-            <text
-              x="126"
-              y="232"
-              textAnchor="middle"
-              fill="#E9D5FF"
-              fontSize="21"
-              fontWeight="800"
-              letterSpacing="4.5"
-            >
-              INTERPOL
-            </text>
-            <text
-              x="126"
-              y="249"
-              textAnchor="middle"
-              fill="#A855F7"
-              fontSize="7.5"
-              fontWeight="700"
-              letterSpacing="2.8"
-            >
-              CEBU • MAIN FLOOR
-            </text>
-          </g>
+          {/* CENTER DANCEFLOOR WATERMARK: OFFICIAL INTERPOL LOGO */}
+          <image
+            href="/interpol-logo.png"
+            x="52"
+            y="198"
+            width="148"
+            height="60"
+            preserveAspectRatio="xMidYMid meet"
+            opacity="0.35"
+            aria-label="Interpol"
+            style={{ pointerEvents: 'none', userSelect: 'none' }}
+          />
 
           {/* RIGHT CORRIDOR: MEZZANINE WALKWAY + NEON ACCENT RAILS */}
           <g>
