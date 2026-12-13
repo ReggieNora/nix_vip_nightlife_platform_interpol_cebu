@@ -18,6 +18,7 @@ import {
   type FloorServerKey,
   type StaffTableSnapshot,
   type TablePageRequest,
+  type VenueShiftStatus,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
 import type { CustomerTabInitialStep, SettledTabRecord } from './CustomerTabModal';
@@ -52,6 +53,9 @@ interface StaffFloorStageProps {
   demoMode: boolean;
   ownerUnlocked: boolean;
   staffName: string;
+  barClosed?: boolean;
+  shiftStatus?: VenueShiftStatus;
+  lastCallCountdownLabel?: string;
   floorAssignments?: Record<string, FloorServerKey>;
   isClockedIn?: boolean;
   onUniversalOrbClockOut?: (timestampIso: string) => void;
@@ -327,6 +331,9 @@ export function StaffFloorStage({
   demoMode,
   ownerUnlocked,
   staffName,
+  barClosed = false,
+  shiftStatus = 'OPEN',
+  lastCallCountdownLabel,
   floorAssignments,
   isClockedIn = false,
   onUniversalOrbClockOut,
@@ -1101,13 +1108,13 @@ export function StaffFloorStage({
       return;
     }
     if (heroAction.kind === 'pouring' || heroAction.kind === 'order_sent') {
-      // Allow tapping Order Sent / Bar Pouring orb to open Drink Menu to add more items if requested
-      setDrawerSubView('menu');
+      // Allow tapping Order Sent / Bar Pouring orb to open Drink Menu (or Live Tab when bar is closed)
+      setDrawerSubView(barClosed ? 'tab' : 'menu');
       setDrawerSnap('expanded');
       return;
     }
-    // Priority 5: Idle ADD DRINK -> Expand drawer directly into Drink Menu
-    setDrawerSubView('menu');
+    // Priority 5: Idle ADD DRINK -> Expand drawer into Menu (or Live Tab / Bill Out when Bar Closed)
+    setDrawerSubView(barClosed ? 'tab' : 'menu');
     setDrawerSnap('expanded');
   };
 
@@ -1158,8 +1165,14 @@ export function StaffFloorStage({
         ? `${heroAction.boothCode} • CACHED OFFLINE`
         : `${heroAction.boothCode} • WAITING FOR BAR`;
     }
+    if (barClosed) {
+      return `${heroAction.boothCode} • TAP TO REVIEW & BILL OUT`;
+    }
+    if (shiftStatus === 'LAST_CALL' && lastCallCountdownLabel) {
+      return `${heroAction.boothCode} • LAST CALL ${lastCallCountdownLabel}`;
+    }
     return `TAP TO ORDER FOR ${heroAction.boothCode}`;
-  }, [heroAction]);
+  }, [barClosed, heroAction, lastCallCountdownLabel, shiftStatus]);
 
   const orbHeadline = useMemo(() => {
     if (heroAction.kind === 'guest_page') {
@@ -1170,8 +1183,9 @@ export function StaffFloorStage({
     if (heroAction.kind === 'in_transit') return 'MARK DELIVERED';
     if (heroAction.kind === 'pouring') return 'BAR POURING';
     if (heroAction.kind === 'order_sent') return 'ORDER SENT';
+    if (barClosed) return 'BAR CLOSED';
     return 'ADD DRINK';
-  }, [heroAction]);
+  }, [barClosed, heroAction]);
 
   const isClockOutHolding = clockOutPhase === 'holding';
   const isClockOutDone = clockOutPhase === 'done_flash';
@@ -2594,6 +2608,25 @@ export function StaffFloorStage({
           {/* --------------------------------------------------------------- */}
           {drawerSubView === 'menu' && (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {barClosed && (
+                <div className="shrink-0 mx-4 mb-2 px-3.5 py-2.5 rounded-2xl bg-rose-500/15 border border-rose-400/45 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] font-extrabold uppercase tracking-wider text-rose-100">
+                      Bar Closed for the Night
+                    </span>
+                    <span className="block text-[10px] text-rose-200/80">
+                      New drink orders disabled • Tab review &amp; Bill Out remain active
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerSubView('tab')}
+                    className="shrink-0 px-2.5 py-1 rounded-xl bg-rose-500/25 border border-rose-300/50 text-[10px] font-extrabold uppercase text-rose-100"
+                  >
+                    Live Tab
+                  </button>
+                </div>
+              )}
               {/* Compact Search Input */}
               <div className="shrink-0 px-4 pb-1.5">
                 <div className="relative flex items-center">
@@ -2928,20 +2961,24 @@ export function StaffFloorStage({
 
                   <button
                     type="button"
-                    disabled={submitting}
+                    disabled={submitting || barClosed}
                     onClick={() => void handleSendToBarAndCollapse()}
-                    className={`w-full py-3.5 px-6 rounded-2xl hover:brightness-110 active:scale-[0.99] disabled:opacity-60 font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all ${
-                      isFocusedOwners
-                        ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_8px_28px_rgba(229,184,105,0.35)]'
-                        : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-[0_8px_28px_rgba(139,92,246,0.45)]'
+                    className={`w-full py-3.5 px-6 rounded-2xl active:scale-[0.99] disabled:opacity-60 font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all ${
+                      barClosed
+                        ? 'bg-white/[0.08] border border-rose-400/40 text-rose-200 cursor-not-allowed'
+                        : isFocusedOwners
+                          ? 'hover:brightness-110 bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_8px_28px_rgba(229,184,105,0.35)]'
+                          : 'hover:brightness-110 bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-[0_8px_28px_rgba(139,92,246,0.45)]'
                     }`}
                   >
                     <span>
-                      {submitting
-                        ? 'Dispatching...'
-                        : isOnline
-                          ? 'Send Order'
-                          : 'Cache Offline'}
+                      {barClosed
+                        ? 'Bar Closed for the Night'
+                        : submitting
+                          ? 'Dispatching...'
+                          : isOnline
+                            ? 'Send Order'
+                            : 'Cache Offline'}
                     </span>
                     <span className="tabular-nums">
                       {formatPhpCurrency(cartTotalPhp)}

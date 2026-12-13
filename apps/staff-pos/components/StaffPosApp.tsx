@@ -18,6 +18,7 @@ import {
   useLiveTickets,
   useServerRatings,
   useTablePages,
+  useVenueShift,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
   type DrinkTicketItem,
@@ -476,6 +477,23 @@ export function StaffPosApp() {
     enabled: Boolean(staffName),
   });
 
+  const {
+    shift: venueShift,
+    lastCallCountdownLabel,
+    reopenShift: reopenVenueShift,
+  } = useVenueShift({
+    venueId: INTERPOL_CEBU_BRAND.venueId,
+    pollIntervalMs: 3000,
+    enabled: Boolean(staffName),
+  });
+
+  const [dismissedLastCallKey, setDismissedLastCallKey] = useState<string | null>(null);
+  const isBarClosedForNight =
+    venueShift.shift_status === 'BAR_CLOSED' || venueShift.shift_status === 'RECONCILED';
+  const showLastCallBanner =
+    venueShift.shift_status === 'LAST_CALL' &&
+    dismissedLastCallKey !== (venueShift.last_call_started_at || 'active');
+
   // Incoming pending silent table pages routed to assigned server (and always visible to VIP Lead & Owner)
   const visiblePendingTablePages = useMemo(() => {
     if (!staffName) return [];
@@ -882,6 +900,7 @@ export function StaffPosApp() {
       persistCompRequests([]);
       await clearTablePagesPilotState(INTERPOL_CEBU_BRAND.venueId);
       await resetFloorAssignments();
+      await reopenVenueShift();
       seenTablePageIdsRef.current.clear();
       setClockModalOpen(false);
       setWelcomeModalOpen(false);
@@ -1279,6 +1298,10 @@ export function StaffPosApp() {
   }, [cart, liveMenuCatalog]);
 
   const adjustCart = (skuId: string, delta: number) => {
+    if (isBarClosedForNight && delta > 0) {
+      showToast('Bar Closed for the Night — only tab review & Bill Out remain active.', 'warn');
+      return;
+    }
     if (activeAttendance && !activeAttendance.clockedIn) {
       setClockModalOpen(true);
       showToast('Clock in to unlock order entry', 'warn');
@@ -1302,6 +1325,10 @@ export function StaffPosApp() {
   };
 
   const handleSendToBar = async (): Promise<boolean> => {
+    if (isBarClosedForNight) {
+      showToast('Bar Closed for the Night — new drink orders are disabled.', 'warn');
+      return false;
+    }
     if (cartItems.length === 0 || submitting) return false;
     unlockStaffAudio(audioCtxRef);
     setSubmitting(true);
@@ -1354,6 +1381,117 @@ export function StaffPosApp() {
   };
 
   const activePromoRef = (customRef.trim() || selectedRef).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  // Master EOD CSV Export + Owner/GM Email Handoff
+  const handleFinalizeMasterEodCsv = useCallback(() => {
+    const now = new Date();
+    const dateStamp = now.toISOString().slice(0, 10);
+    const csvEscape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+
+    const header = [
+      'Booth',
+      'Status',
+      'Guest',
+      'Assigned Server',
+      'Min Spend (PHP)',
+      'Deposit Credited (PHP)',
+      'Gross Spend (PHP)',
+      'Approved Comps (PHP)',
+      'Net Spend (PHP)',
+      'Settled Method',
+      'Settled Amount (PHP)',
+    ];
+
+    const rows = tablesWithLiveSpend.map((table) => {
+      const code = table.code.trim().toUpperCase();
+      const settled = settledTabs[code];
+      const server = getAssignedServerForBooth(code, floorAssignments).name;
+      return [
+        table.code,
+        settled ? 'SETTLED' : table.status.toUpperCase(),
+        table.guestName,
+        server,
+        table.minSpendPhp,
+        table.depositPhp,
+        table.grossSpendPhp,
+        table.approvedCompPhp,
+        table.currentSpendPhp,
+        settled ? formatPaymentMethodLabel(settled.method) : 'OPEN',
+        settled ? settled.amountPaidPhp : 0,
+      ]
+        .map(csvEscape)
+        .join(',');
+    });
+
+    const totalVolume = tablesWithLiveSpend.reduce((s, t) => s + t.currentSpendPhp, 0);
+    const totalComps = tablesWithLiveSpend.reduce((s, t) => s + t.approvedCompPhp, 0);
+    const footerRows = [
+      '',
+      [
+        'MASTER EOD SUMMARY',
+        `Shift Status: ${venueShift.shift_status}`,
+        `Bar Reconciled By: ${venueShift.reconciled_by || 'Bar Lead'}`,
+        `Total VIP Volume: ${totalVolume}`,
+        `Total Comps: ${totalComps}`,
+        `Generated: ${now.toISOString()}`,
+      ]
+        .map(csvEscape)
+        .join(','),
+    ];
+
+    const csvContent = [header.map(csvEscape).join(','), ...rows, ...footerRows].join('\n');
+
+    try {
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Interpol-Cebu-Master-EOD-${dateStamp}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore download errors in restricted browsers
+    }
+
+    const emailSubject = encodeURIComponent(
+      `Interpol Cebu Master EOD Report — ${dateStamp} (${formatPhpCurrency(totalVolume)})`
+    );
+    const emailBody = encodeURIComponent(
+      [
+        `Interpol Cebu Master EOD Summary (${dateStamp})`,
+        `Bar Ledger Reconciled By: ${venueShift.reconciled_by || 'Bar Lead'}`,
+        `Total Nightly VIP Volume: ${formatPhpCurrency(totalVolume)}`,
+        `Total Approved Comps: ${formatPhpCurrency(totalComps)}`,
+        `Total Bar Tickets: ${tickets.length}`,
+        '',
+        `Attached / downloaded file: Interpol-Cebu-Master-EOD-${dateStamp}.csv`,
+      ].join('\n')
+    );
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(csvContent);
+      }
+      window.open(
+        `mailto:owner@interpolcebu.ph,gm@interpolcebu.ph?subject=${emailSubject}&body=${emailBody}`,
+        '_self'
+      );
+    } catch {
+      // Ignore mailto errors
+    }
+
+    showToast('Master EOD CSV downloaded & Owner/GM email prepared', 'success');
+  }, [
+    floorAssignments,
+    settledTabs,
+    showToast,
+    tablesWithLiveSpend,
+    tickets.length,
+    venueShift.reconciled_by,
+    venueShift.shift_status,
+  ]);
+
   const generatedLink = `https://interpol.nix.ph/?ref=${activePromoRef || 'marco'}`;
 
   const handleCopyPromoterLink = async () => {
@@ -1527,6 +1665,22 @@ export function StaffPosApp() {
                   >
                     {staffName}
                   </p>
+                  {venueShift.shift_status === 'LAST_CALL' && (
+                    <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-300/70 text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.38)] tabular-nums animate-pulse">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
+                      LAST CALL • {lastCallCountdownLabel}
+                    </span>
+                  )}
+                  {venueShift.shift_status === 'BAR_CLOSED' && (
+                    <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/55 text-[10px] font-extrabold uppercase tracking-[0.16em] text-rose-100">
+                      BAR CLOSED FOR THE NIGHT
+                    </span>
+                  )}
+                  {venueShift.shift_status === 'RECONCILED' && (
+                    <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/55 text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-100">
+                      BAR RECONCILED ✓
+                    </span>
+                  )}
                 </div>
 
                 {/* Quiet Top-Right Utility Hamburger Menu Button with Live Sync Dot */}
@@ -1955,6 +2109,33 @@ export function StaffPosApp() {
               </div>
             )}
 
+            {/* Prominent Dismissible LAST CALL Alert Banner */}
+            {showLastCallBanner && (
+              <div
+                role="alert"
+                className="relative z-30 shrink-0 mx-4 mb-2 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/25 via-amber-600/20 to-amber-500/25 border border-amber-300/65 shadow-[0_0_24px_rgba(245,158,11,0.28)] flex items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-display font-extrabold uppercase tracking-[0.14em] text-amber-100 tabular-nums">
+                    LAST CALL • {lastCallCountdownLabel} LEFT
+                  </span>
+                  <span className="block text-[10.5px] font-semibold text-amber-200/85 truncate">
+                    Submit final VIP drink orders before bar cutoff
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss Last Call alert"
+                  onClick={() =>
+                    setDismissedLastCallKey(venueShift.last_call_started_at || 'active')
+                  }
+                  className="shrink-0 w-7 h-7 rounded-full bg-amber-400/20 hover:bg-amber-400/35 text-amber-100 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
             {/* Offline Queue Banner when cached tickets exist */}
             {pendingOfflineCount > 0 && (
               <div className="relative z-20 shrink-0 mx-4 mb-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-between gap-2 text-[11px] text-amber-200">
@@ -1999,6 +2180,9 @@ export function StaffPosApp() {
                 demoMode={demoMode}
                 ownerUnlocked={ownerUnlocked}
                 staffName={staffName}
+                barClosed={isBarClosedForNight}
+                shiftStatus={venueShift.shift_status}
+                lastCallCountdownLabel={lastCallCountdownLabel}
                 floorAssignments={floorAssignments}
                 isClockedIn={Boolean(activeAttendance?.clockedIn)}
                 onUniversalOrbClockOut={
@@ -2451,6 +2635,9 @@ export function StaffPosApp() {
                 getServerRatingSummary={getServerRatingSummary}
                 compRequests={compRequests}
                 pendingCompCount={pendingCompRequestsCount}
+                shiftStatus={venueShift.shift_status}
+                barReconciledBy={venueShift.reconciled_by}
+                onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
                 onAssignBooth={handleAssignFloorBooth}
                 onAssignSection={handleAssignFloorSection}
                 onOpenLegacyOps={() => setActiveTab('owner_ops')}

@@ -15,6 +15,7 @@ import {
   type FloorServerProfile,
   type ServerRatingSummary,
   type TablePageRequest,
+  type VenueShiftStatus,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
 import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
@@ -29,6 +30,9 @@ interface GmCommandDeckProps {
   getServerRatingSummary: (serverKey: FloorServerKey) => ServerRatingSummary;
   compRequests: CompDiscountRequest[];
   pendingCompCount: number;
+  shiftStatus?: VenueShiftStatus;
+  barReconciledBy?: string | null;
+  onFinalizeMasterEodCsv?: () => void;
   onAssignBooth: (boothCode: string, serverKey: FloorServerKey) => Promise<void>;
   onAssignSection: (boothCodes: string[], serverKey: FloorServerKey) => Promise<void>;
   onOpenLegacyOps: () => void;
@@ -101,6 +105,9 @@ export function GmCommandDeck({
   getServerRatingSummary,
   compRequests,
   pendingCompCount,
+  shiftStatus = 'OPEN',
+  barReconciledBy,
+  onFinalizeMasterEodCsv,
   onAssignBooth,
   onAssignSection,
   onOpenLegacyOps,
@@ -1215,6 +1222,28 @@ export function GmCommandDeck({
           </div>
         </div>
 
+        {/* Ready-to-Export Master EOD CSV Signal When Bar Completes Reconciliation */}
+        {shiftStatus === 'RECONCILED' && onFinalizeMasterEodCsv && (
+          <div className="mt-3 w-full max-w-[360px] rounded-2xl bg-gradient-to-r from-emerald-950/90 via-[#152019]/90 to-[#1F170A]/90 border border-emerald-400/55 shadow-[0_0_32px_rgba(52,211,153,0.24)] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+            <div className="text-left min-w-0">
+              <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                Bar Reconciled • Ready to Finalize Master EOD CSV
+              </span>
+              <span className="block text-[10px] text-emerald-100/75 truncate mt-0.5">
+                Approved by {barReconciledBy || 'Bar Lead'} • Auto-emails Owner &amp; GM
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onFinalizeMasterEodCsv}
+              className="shrink-0 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-[10px] uppercase tracking-wider shadow-[0_0_16px_rgba(229,184,105,0.35)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+            >
+              Export CSV
+            </button>
+          </div>
+        )}
+
         {/* PERSISTENT FIXED-POSITION STAGE TOGGLE PILL (FLOOR MAP <-> RETURN) */}
         <button
           type="button"
@@ -1292,6 +1321,33 @@ export function GmCommandDeck({
           <div className="flex justify-center pb-2">
             <span className="w-10 h-1 rounded-full bg-amber-300/40" aria-hidden="true" />
           </div>
+
+          {drawerSnap === 'expanded' && shiftStatus === 'RECONCILED' && onFinalizeMasterEodCsv && (
+            <div
+              data-no-drawer-drag="true"
+              className="mx-4 mb-3 rounded-2xl bg-gradient-to-r from-emerald-950/95 via-[#131F18] to-[#1D150A] border border-emerald-400/55 p-3 flex items-center justify-between gap-3 shadow-[0_0_24px_rgba(52,211,153,0.18)]"
+            >
+              <div className="min-w-0">
+                <span className="block text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-emerald-200">
+                  Bar Reconciled • Ready to Finalize Master EOD CSV
+                </span>
+                <span className="block text-[10.5px] text-purple-200/75 mt-0.5">
+                  Bar ledger locked by {barReconciledBy || 'Bar Lead'}. Tap to generate &amp; email Owner + GM.
+                </span>
+              </div>
+              <button
+                type="button"
+                data-no-drawer-drag="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFinalizeMasterEodCsv();
+                }}
+                className="shrink-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-[10.5px] uppercase tracking-wider shadow-[0_0_18px_rgba(229,184,105,0.35)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              >
+                Finalize CSV
+              </button>
+            </div>
+          )}
 
           <div className="px-4 flex items-center justify-between gap-2 mb-2">
             {drawerSnap === 'expanded' && activeBrushServer ? (

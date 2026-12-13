@@ -8,15 +8,21 @@ import {
   isSpiritBottleCategory,
   readLocalApprovedComps,
   useLiveTickets,
+  useVenueShift,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { BarLastCallModal } from './BarLastCallModal';
 import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
 
 const ARCHIVED_TICKETS_STORAGE_KEY = 'nix_bar_archived_tickets_v1';
 const BAR_EOD_LEDGER_STORAGE_KEY = 'nix_bar_eod_ledger_v1';
+const LAST_CALL_HOLD_THRESHOLD_MS = 320;
+const LAST_CALL_HOLD_DURATION_MS = 1800;
+const LAST_CALL_RING_RADIUS = 136;
+const LAST_CALL_RING_CIRCUMFERENCE = 2 * Math.PI * LAST_CALL_RING_RADIUS;
 
 function formatBumpedClockTime(iso: string | null | undefined): string {
   if (!iso) return 'Just now';
@@ -378,6 +384,19 @@ export function BarDispatchKiosk() {
     pollIntervalMs: 2000,
   });
 
+  const {
+    shift,
+    closingWindow,
+    lastCallCountdownLabel,
+    activateLastCall,
+    closeBarNow,
+    markShiftReconciled,
+    reopenShift,
+  } = useVenueShift({
+    venueId: INTERPOL_CEBU_BRAND.venueId,
+    pollIntervalMs: 3000,
+  });
+
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [orbFlash, setOrbFlash] = useState<{
@@ -389,6 +408,10 @@ export function BarDispatchKiosk() {
   const [clearedDrawerOpen, setClearedDrawerOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [reconcileModalOpen, setReconcileModalOpen] = useState(false);
+  const [lastCallModalOpen, setLastCallModalOpen] = useState(false);
+  const [demoUnlockClosingWindow, setDemoUnlockClosingWindow] = useState(false);
+  const [lastCallHoldProgress, setLastCallHoldProgress] = useState(0);
+  const [isHoldingLastCall, setIsHoldingLastCall] = useState(false);
   const [lockedEodSummary, setLockedEodSummary] = useState<BarEodSummary | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -408,6 +431,11 @@ export function BarDispatchKiosk() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCardTapRef = useRef<{ key: string; at: number } | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const holdRafRef = useRef<number | null>(null);
+  const holdStartMsRef = useRef<number | null>(null);
+  const holdPointerIdRef = useRef<number | null>(null);
+  const holdNotifiedLockedRef = useRef(false);
+  const suppressNextOrbClickRef = useRef(false);
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message);
@@ -487,6 +515,7 @@ export function BarDispatchKiosk() {
     return () => {
       if (orbFlashTimerRef.current) clearTimeout(orbFlashTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (holdRafRef.current !== null) cancelAnimationFrame(holdRafRef.current);
     };
   }, []);
 
@@ -796,10 +825,11 @@ export function BarDispatchKiosk() {
         }
       }
 
+      await markShiftReconciled(authorizedBy);
       showToast(`Bar shift reconciled & locked by ${authorizedBy}`);
       return summary;
     },
-    [archivedTicketMap, recentlyBumpedTickets, reconcileTotals, showToast]
+    [archivedTicketMap, markShiftReconciled, recentlyBumpedTickets, reconcileTotals, showToast]
   );
 
   // Recall bumped ticket back to 'preparing' in Supabase & focus it in the Hero Orb
@@ -869,7 +899,7 @@ export function BarDispatchKiosk() {
       ) {
         return;
       }
-      if (clearedDrawerOpen || headerMenuOpen || reconcileModalOpen) return;
+      if (clearedDrawerOpen || headerMenuOpen || reconcileModalOpen || lastCallModalOpen) return;
       if (!focusedTicket) return;
       e.preventDefault();
       if (orbFlash) {
@@ -886,6 +916,7 @@ export function BarDispatchKiosk() {
     focusedTicket,
     handleOrbPrimaryAction,
     headerMenuOpen,
+    lastCallModalOpen,
     orbFlash,
     reconcileModalOpen,
   ]);
@@ -929,14 +960,124 @@ export function BarDispatchKiosk() {
 
   const handleResetDemo = useCallback(async () => {
     await resetDemoSession();
+    await reopenShift();
     setFocusedKey(null);
     setOrbFlash(null);
     setClearedDrawerOpen(false);
+    setIsHistoryOpen(false);
     setArchivedTicketMap({});
     writeArchivedTicketMap({});
     seenActiveKeysRef.current.clear();
-    showToast('Bar queue reset');
-  }, [resetDemoSession, showToast]);
+    showToast('Bar queue & shift reset');
+  }, [reopenShift, resetDemoSession, showToast]);
+
+  const cancelLastCallHold = useCallback(() => {
+    if (holdRafRef.current !== null) {
+      cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    holdStartMsRef.current = null;
+    holdPointerIdRef.current = null;
+    holdNotifiedLockedRef.current = false;
+    setIsHoldingLastCall(false);
+    setLastCallHoldProgress(0);
+  }, []);
+
+  const isClosingWindowUnlocked = closingWindow.isWithinWindow || demoUnlockClosingWindow;
+  const isShiftLastCall = shift.shift_status === 'LAST_CALL';
+  const isShiftBarClosed = shift.shift_status === 'BAR_CLOSED';
+  const isShiftReconciled = shift.shift_status === 'RECONCILED';
+  const canHoldForLastCall =
+    !focusedTicket && !orbFlash && shift.shift_status === 'OPEN';
+
+  const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!canHoldForLastCall) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    cancelLastCallHold();
+    holdPointerIdRef.current = e.pointerId;
+    holdStartMsRef.current = performance.now();
+    holdNotifiedLockedRef.current = false;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+
+    const tick = (now: number) => {
+      if (holdStartMsRef.current === null || holdPointerIdRef.current !== e.pointerId) return;
+      const elapsed = now - holdStartMsRef.current;
+
+      if (elapsed >= LAST_CALL_HOLD_THRESHOLD_MS) {
+        if (!isClosingWindowUnlocked) {
+          if (!holdNotifiedLockedRef.current && elapsed >= 520) {
+            holdNotifiedLockedRef.current = true;
+            suppressNextOrbClickRef.current = true;
+            showToast(
+              `Last Call unlocks within ${shift.last_call_window_minutes} mins of closing time (${closingWindow.unlocksAtLabel})`
+            );
+            cancelLastCallHold();
+          } else {
+            holdRafRef.current = requestAnimationFrame(tick);
+          }
+          return;
+        }
+
+        const holdElapsed = elapsed - LAST_CALL_HOLD_THRESHOLD_MS;
+        const pct = Math.max(0, Math.min(1, holdElapsed / LAST_CALL_HOLD_DURATION_MS));
+        setIsHoldingLastCall(true);
+        setLastCallHoldProgress(pct);
+
+        if (pct >= 1) {
+          suppressNextOrbClickRef.current = true;
+          cancelLastCallHold();
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(20);
+          }
+          setLastCallModalOpen(true);
+          return;
+        }
+      }
+
+      holdRafRef.current = requestAnimationFrame(tick);
+    };
+
+    holdRafRef.current = requestAnimationFrame(tick);
+  };
+
+  const handleOrbPointerUpOrCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (holdPointerIdRef.current !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    const wasHoldingRing = isHoldingLastCall;
+    cancelLastCallHold();
+    if (wasHoldingRing) {
+      // Suppress trailing click toggle when user released a partial Last Call hold early
+      suppressNextOrbClickRef.current = true;
+    }
+  };
+
+  const handleActivateLastCallConfirm = useCallback(
+    async (durationMinutes: 15 | 30, authorizedBy: string) => {
+      await activateLastCall(durationMinutes);
+      if (soundEnabled) {
+        playBumpConfirmTone(audioCtxRef);
+      }
+      showToast(`Last Call activated (${durationMinutes}m) by ${authorizedBy}`);
+    },
+    [activateLastCall, showToast, soundEnabled]
+  );
+
+  const handleCloseBarNow = useCallback(async () => {
+    await closeBarNow();
+    showToast('Bar closed for the night — ready to reconcile');
+  }, [closeBarNow, showToast]);
 
   const focusedElapsedSec = focusedTicket
     ? Math.max(0, Math.floor((nowMs - new Date(focusedTicket.created_at).getTime()) / 1000))
@@ -1172,6 +1313,70 @@ export function BarDispatchKiosk() {
                       {recentlyBumpedTickets.length}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setDemoUnlockClosingWindow((prev) => {
+                        const next = !prev;
+                        showToast(
+                          next
+                            ? 'Closing window unlocked for testing — hold orb 2s for Last Call'
+                            : `Closing schedule active (${closingWindow.unlocksAtLabel} – ${closingWindow.closingLabel})`
+                        );
+                        return next;
+                      });
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-500/10 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-amber-200">
+                        {demoUnlockClosingWindow
+                          ? 'Closing Window: Unlocked (Demo)'
+                          : 'Simulate Closing Window'}
+                      </span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        {demoUnlockClosingWindow
+                          ? 'Tap to restore real 90m closing gate'
+                          : `Auto-unlocks at ${closingWindow.unlocksAtLabel} (${closingWindow.closingLabel} close)`}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase ${
+                        demoUnlockClosingWindow
+                          ? 'bg-amber-400/25 text-amber-200'
+                          : 'bg-white/10 text-purple-200/80'
+                      }`}
+                    >
+                      {demoUnlockClosingWindow ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  {shift.shift_status !== 'OPEN' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        void reopenShift().then(() =>
+                          showToast('Bar reopened — shift status set to OPEN')
+                        );
+                      }}
+                      className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-emerald-500/10 transition-colors"
+                    >
+                      <div>
+                        <span className="block text-xs font-bold text-emerald-200">
+                          Reopen Bar Shift
+                        </span>
+                        <span className="block text-[10px] text-purple-300/70">
+                          Reset status from {shift.shift_status.replace('_', ' ')} back to OPEN
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-extrabold text-emerald-300">OPEN</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1537,16 +1742,55 @@ export function BarDispatchKiosk() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setLockedEodSummary(null);
-                setReconcileModalOpen(true);
-              }}
-              className="mt-3 w-full py-3 rounded-2xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-[0.16em] shadow-[0_0_24px_rgba(229,184,105,0.32)] hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
-            >
-              Reconcile &amp; Close Night
-            </button>
+            {(() => {
+              const hasActiveBlockingTickets = activeTickets.length > 0;
+              const isReconcileBlockedByActive = hasActiveBlockingTickets;
+              const isReconcileBlockedByLastCall =
+                !hasActiveBlockingTickets && isShiftLastCall;
+              const isReconcileDisabled =
+                isReconcileBlockedByActive || isReconcileBlockedByLastCall;
+
+              return (
+                <div className="mt-3 space-y-2">
+                  {isShiftLastCall && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-200 tabular-nums">
+                        Last Call • {lastCallCountdownLabel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCloseBarNow()}
+                        className="px-2.5 py-1 rounded-lg bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/50 text-[10px] font-extrabold uppercase tracking-wider text-amber-100 transition-colors cursor-pointer"
+                      >
+                        Close Bar Now
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isReconcileDisabled}
+                    onClick={() => {
+                      setLockedEodSummary(null);
+                      setReconcileModalOpen(true);
+                    }}
+                    className={`w-full py-3 rounded-2xl font-display font-extrabold text-xs uppercase tracking-[0.16em] transition-all ${
+                      isReconcileDisabled
+                        ? 'bg-white/[0.06] border border-white/[0.12] text-purple-200/60 cursor-not-allowed'
+                        : 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_0_24px_rgba(229,184,105,0.32)] hover:brightness-110 active:scale-[0.985] cursor-pointer'
+                    }`}
+                  >
+                    {isReconcileBlockedByActive
+                      ? `${activeTickets.length} active ticket${activeTickets.length === 1 ? '' : 's'} must be bumped first`
+                      : isReconcileBlockedByLastCall
+                        ? `Last Call Active (${lastCallCountdownLabel}) — Close Bar First`
+                        : isShiftReconciled
+                          ? 'Bar Reconciled ✓ • Re-Lock Ledger'
+                          : 'Reconcile & Close Night'}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </aside>
 
@@ -1616,21 +1860,91 @@ export function BarDispatchKiosk() {
                   className="pointer-events-none absolute w-[296px] h-[296px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.18)_0%,rgba(168,85,247,0.08)_55%,transparent_74%)] blur-md amber-halo-breathe"
                 />
               </>
+            ) : isShiftLastCall ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[274px] h-[274px] rounded-full border-2 border-amber-400/70 shadow-[0_0_54px_rgba(245,158,11,0.42)] amber-halo-breathe"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[298px] h-[298px] rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.2)_0%,rgba(168,85,247,0.08)_56%,transparent_75%)] blur-md amber-halo-breathe"
+                />
+              </>
+            ) : isShiftBarClosed ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[274px] h-[274px] rounded-full border border-rose-400/55 shadow-[0_0_46px_rgba(244,63,94,0.28)]"
+              />
+            ) : isShiftReconciled ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[274px] h-[274px] rounded-full border border-emerald-400/50 shadow-[0_0_46px_rgba(52,211,153,0.28)]"
+              />
             ) : (
               <span
                 aria-hidden="true"
                 className={`pointer-events-none absolute w-[272px] h-[272px] rounded-full border transition-all duration-300 ${
                   showHistoryPanel
                     ? 'border-purple-300/45 shadow-[0_0_52px_rgba(168,85,247,0.34)]'
-                    : 'border-purple-400/25 shadow-[0_0_42px_rgba(168,85,247,0.18)]'
+                    : isClosingWindowUnlocked
+                      ? 'border-amber-300/45 shadow-[0_0_48px_rgba(245,158,11,0.22)]'
+                      : 'border-purple-400/25 shadow-[0_0_42px_rgba(168,85,247,0.18)]'
                 }`}
               />
+            )}
+
+            {/* Glowing Amber/Gold Press-and-Hold Last Call SVG Progress Ring */}
+            {isHoldingLastCall && (
+              <svg
+                className="pointer-events-none absolute w-[288px] h-[288px] -rotate-90 z-30 overflow-visible"
+                viewBox="0 0 288 288"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="bar-last-call-hold-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#FDE68A" />
+                    <stop offset="50%" stopColor="#F59E0B" />
+                    <stop offset="100%" stopColor="#D97706" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx="144"
+                  cy="144"
+                  r={LAST_CALL_RING_RADIUS}
+                  fill="none"
+                  stroke="rgba(251, 191, 36, 0.22)"
+                  strokeWidth="5"
+                />
+                <circle
+                  cx="144"
+                  cy="144"
+                  r={LAST_CALL_RING_RADIUS}
+                  fill="none"
+                  stroke="url(#bar-last-call-hold-ring)"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeDasharray={LAST_CALL_RING_CIRCUMFERENCE}
+                  strokeDashoffset={LAST_CALL_RING_CIRCUMFERENCE * (1 - lastCallHoldProgress)}
+                  style={{
+                    filter: 'drop-shadow(0 0 12px rgba(251, 191, 36, 0.85))',
+                  }}
+                />
+              </svg>
             )}
 
             {/* Signature Circular Hero Orb (w-64 h-64) */}
             <button
               type="button"
+              onPointerDown={handleOrbPointerDown}
+              onPointerUp={handleOrbPointerUpOrCancel}
+              onPointerCancel={handleOrbPointerUpOrCancel}
+              onContextMenu={(e) => e.preventDefault()}
               onClick={() => {
+                if (suppressNextOrbClickRef.current) {
+                  suppressNextOrbClickRef.current = false;
+                  return;
+                }
                 if (isShowingOrbFlash) {
                   setOrbFlash(null);
                   return;
@@ -1641,6 +1955,7 @@ export function BarDispatchKiosk() {
                 }
                 setIsHistoryOpen((prev) => !prev);
               }}
+              style={{ touchAction: 'none', userSelect: 'none' }}
               aria-expanded={!focusedTicket && !isShowingOrbFlash ? showHistoryPanel : undefined}
               aria-label={
                 isShowingOrbFlash
@@ -1653,20 +1968,32 @@ export function BarDispatchKiosk() {
                       ? `Mark Booth ${focusedTicket.table_id} ready for ${focusedServerShort}`
                       : showHistoryPanel
                         ? 'Close completed ticket history and return orb to center'
-                        : 'Bar caught up — tap to open completed ticket history and nightly reconciliation'
+                        : isShiftLastCall
+                          ? `Last Call active, ${lastCallCountdownLabel} remaining. Tap for completed tickets.`
+                          : isShiftBarClosed
+                            ? 'Bar closed for the night. Tap to open reconciliation.'
+                            : 'Bar caught up — tap for completed tickets or hold 2 seconds for Last Call'
               }
               className={`relative z-10 w-64 h-64 rounded-full overflow-hidden flex flex-col items-center justify-center px-6 text-center transition-all duration-300 active:scale-95 cursor-pointer ${
-                isShowingOrbFlash
-                  ? orbFlash.kind === 'accepted'
-                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-300/80 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(139,92,246,0.48)]'
-                    : 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)]'
-                  : isFocusedPending
-                    ? 'bg-gradient-to-br from-violet-600 via-fuchsia-600 to-amber-500 border-2 border-amber-300/85 shadow-[inset_0_2px_22px_rgba(255,255,255,0.34),0_0_58px_rgba(245,158,11,0.46),0_0_40px_rgba(168,85,247,0.52)] hover:brightness-110'
-                    : isFocusedPreparing
-                      ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110'
-                      : showHistoryPanel
-                        ? 'bg-[radial-gradient(circle_at_50%_28%,rgba(147,51,234,0.38),rgba(17,10,34,0.96))] border-2 border-purple-300/55 shadow-[inset_0_2px_18px_rgba(255,255,255,0.14),0_0_52px_rgba(168,85,247,0.34)] hover:brightness-110'
-                        : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.28),rgba(17,10,34,0.94))] border border-purple-400/30 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_44px_rgba(168,85,247,0.2)] hover:border-purple-300/55 hover:shadow-[inset_0_2px_18px_rgba(255,255,255,0.14),0_0_54px_rgba(168,85,247,0.36)]'
+                isHoldingLastCall
+                  ? 'scale-[0.96] bg-[radial-gradient(circle_at_50%_28%,rgba(245,158,11,0.42),rgba(28,16,8,0.96))] border-2 border-amber-300/85 shadow-[inset_0_2px_20px_rgba(255,255,255,0.22),0_0_56px_rgba(245,158,11,0.48)]'
+                  : isShowingOrbFlash
+                    ? orbFlash.kind === 'accepted'
+                      ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-300/80 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(139,92,246,0.48)]'
+                      : 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)]'
+                    : isFocusedPending
+                      ? 'bg-gradient-to-br from-violet-600 via-fuchsia-600 to-amber-500 border-2 border-amber-300/85 shadow-[inset_0_2px_22px_rgba(255,255,255,0.34),0_0_58px_rgba(245,158,11,0.46),0_0_40px_rgba(168,85,247,0.52)] hover:brightness-110'
+                      : isFocusedPreparing
+                        ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110'
+                        : isShiftLastCall
+                          ? 'bg-[radial-gradient(circle_at_50%_26%,rgba(245,158,11,0.38),rgba(24,14,10,0.96))] border-2 border-amber-300/75 shadow-[inset_0_2px_18px_rgba(254,243,199,0.2),0_0_54px_rgba(245,158,11,0.4)] hover:brightness-110'
+                          : isShiftBarClosed
+                            ? 'bg-[radial-gradient(circle_at_50%_28%,rgba(244,63,94,0.24),rgba(17,10,30,0.95))] border-2 border-rose-400/55 shadow-[inset_0_2px_16px_rgba(255,255,255,0.1),0_0_46px_rgba(244,63,94,0.26)] hover:brightness-110'
+                            : isShiftReconciled
+                              ? 'bg-[radial-gradient(circle_at_50%_28%,rgba(16,185,129,0.26),rgba(10,18,24,0.95))] border-2 border-emerald-400/55 shadow-[inset_0_2px_16px_rgba(255,255,255,0.1),0_0_46px_rgba(16,185,129,0.28)] hover:brightness-110'
+                              : showHistoryPanel
+                                ? 'bg-[radial-gradient(circle_at_50%_28%,rgba(147,51,234,0.38),rgba(17,10,34,0.96))] border-2 border-purple-300/55 shadow-[inset_0_2px_18px_rgba(255,255,255,0.14),0_0_52px_rgba(168,85,247,0.34)] hover:brightness-110'
+                                : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.28),rgba(17,10,34,0.94))] border border-purple-400/30 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_44px_rgba(168,85,247,0.2)] hover:border-purple-300/55 hover:shadow-[inset_0_2px_18px_rgba(255,255,255,0.14),0_0_54px_rgba(168,85,247,0.36)]'
               }`}
             >
               {/* Step 2 Only: Champagne-Amber Rising Concave Liquid & Sparkling Bubbles Layer (z-0) */}
@@ -1829,6 +2156,63 @@ export function BarDispatchKiosk() {
                     {formatElapsed(focusedElapsedSec)} ELAPSED
                   </span>
                 </div>
+              ) : isHoldingLastCall ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-200">
+                    HOLD TO ACTIVATE
+                  </span>
+                  <span className="font-display font-extrabold text-xl tracking-[0.14em] text-white uppercase">
+                    LAST CALL
+                  </span>
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber-100/80">
+                    Release to cancel
+                  </span>
+                </div>
+              ) : isShiftLastCall ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-200">
+                    LAST CALL
+                  </span>
+                  <span className="font-display font-extrabold text-4xl tracking-tight text-white tabular-nums drop-shadow-sm">
+                    {lastCallCountdownLabel}
+                  </span>
+                  <span className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-amber-100/80 tabular-nums">
+                    {showHistoryPanel
+                      ? `${recentlyBumpedTickets.length} COMPLETED • TAP TO CLOSE`
+                      : '0 ACTIVE • TAP FOR HISTORY'}
+                  </span>
+                </div>
+              ) : isShiftBarClosed ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-300/50 text-[10px] font-extrabold uppercase tracking-[0.2em] text-rose-200">
+                    CUTOFF ACTIVE
+                  </span>
+                  <span className="font-display font-extrabold text-xl tracking-[0.14em] text-white uppercase">
+                    BAR CLOSED
+                  </span>
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-purple-200/75">
+                    {showHistoryPanel ? 'TAP TO CLOSE PANEL' : 'TAP TO RECONCILE NIGHT'}
+                  </span>
+                </div>
+              ) : isShiftReconciled ? (
+                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
+                  <svg
+                    className="w-8 h-8 text-emerald-300"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span className="font-display font-extrabold text-lg tracking-[0.14em] text-white uppercase">
+                    BAR RECONCILED
+                  </span>
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-emerald-200/80">
+                    LEDGER LOCKED • GM READY
+                  </span>
+                </div>
               ) : (
                 <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
                   <svg
@@ -1863,16 +2247,36 @@ export function BarDispatchKiosk() {
             </button>
           </div>
 
-            {/* Step-Specific Helper Text Beneath Orb */}
-            <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/70 text-center">
-              {isFocusedPending
-                ? 'Tap orb or press Space to confirm receipt'
-                : isFocusedPreparing
-                  ? 'Tap orb or press Space when ready for pickup'
-                  : showHistoryPanel
-                    ? 'Tap orb to close history & return to center'
-                    : 'Tap orb for completed tickets'}
-            </p>
+            {/* Step-Specific Helper Text + Quick Close Bar Now Control */}
+            <div className="mt-5 flex flex-col items-center gap-2 text-center">
+              <p className="text-[11px] font-semibold tracking-wide text-purple-200/70">
+                {isFocusedPending
+                  ? 'Tap orb or press Space to confirm receipt'
+                  : isFocusedPreparing
+                    ? 'Tap orb or press Space when ready for pickup'
+                    : showHistoryPanel
+                      ? 'Tap orb to close history & return to center'
+                      : isShiftLastCall
+                        ? `LAST CALL • ${lastCallCountdownLabel} remaining • Tap orb for completed tickets`
+                        : isShiftBarClosed
+                          ? 'Bar closed — tap orb to review & reconcile night'
+                          : isShiftReconciled
+                            ? 'Bar ledger locked — GM ready to export Master EOD CSV'
+                            : isClosingWindowUnlocked
+                              ? 'Tap orb for completed tickets • Hold Orb 2s for Last Call'
+                              : 'Tap orb for completed tickets'}
+              </p>
+
+              {isShiftLastCall && !isDispatchActive && (
+                <button
+                  type="button"
+                  onClick={() => void handleCloseBarNow()}
+                  className="pointer-events-auto px-3.5 py-1.5 rounded-full bg-amber-500/18 hover:bg-amber-500/30 active:scale-95 border border-amber-300/50 text-[11px] font-extrabold uppercase tracking-wider text-amber-100 transition-all cursor-pointer"
+                >
+                  Close Bar Now
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
@@ -1980,6 +2384,14 @@ export function BarDispatchKiosk() {
           setLockedEodSummary(null);
           setIsHistoryOpen(false);
         }}
+      />
+
+      {/* Time-Gated Press-and-Hold Last Call Duration & PIN Modal */}
+      <BarLastCallModal
+        open={lastCallModalOpen}
+        closingLabel={closingWindow.closingLabel}
+        onClose={() => setLastCallModalOpen(false)}
+        onActivateLastCall={handleActivateLastCallConfirm}
       />
     </main>
   );

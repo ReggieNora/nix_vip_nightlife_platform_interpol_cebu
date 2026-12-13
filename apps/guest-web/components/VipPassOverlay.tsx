@@ -13,6 +13,7 @@ import {
   useLiveTickets,
   useServerRatings,
   useTablePages,
+  useVenueShift,
   type CartServeMode,
   type DrinkCatalogCategory,
   type TablePageKind,
@@ -309,6 +310,16 @@ export function VipPassOverlay({
     venueId,
     enabled: open && Boolean(booking),
   });
+
+  const { shift: venueShift, lastCallCountdownLabel } = useVenueShift({
+    venueId,
+    pollIntervalMs: 3000,
+    enabled: open && Boolean(booking) && isCheckedIn,
+  });
+
+  const isGuestLastCall = venueShift.shift_status === 'LAST_CALL';
+  const isGuestBarClosed =
+    venueShift.shift_status === 'BAR_CLOSED' || venueShift.shift_status === 'RECONCILED';
 
   // Reset modal overlay, bottom sheet snap state & pager wheel cleanly whenever pass closes or stage changes
   useEffect(() => {
@@ -1710,6 +1721,40 @@ export function VipPassOverlay({
                 className="flex-1 min-h-0 w-full flex flex-col items-center justify-center touch-none select-none"
                 style={{ touchAction: 'none', userSelect: 'none' }}
               >
+                {/* LAST CALL / BAR CLOSED Guest Prompt Pill */}
+                {isGuestLastCall && (
+                  <div className="mb-4 px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-300/60 shadow-[0_0_24px_rgba(245,158,11,0.28)] flex items-center gap-2.5 max-w-[348px]">
+                    <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold tracking-wide text-amber-100 tabular-nums whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse shrink-0" />
+                      Last Call • {lastCallCountdownLabel} left for final orders
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerPanelTab('menu');
+                        setDrawerSnap('expanded');
+                      }}
+                      className="shrink-0 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-[9.5px] uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
+                    >
+                      Order Final Round
+                    </button>
+                  </div>
+                )}
+
+                {isGuestBarClosed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerPanelTab('tab');
+                      setDrawerSnap('expanded');
+                    }}
+                    className="mb-4 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-purple-300/35 shadow-[0_0_22px_rgba(168,85,247,0.18)] text-[11px] font-extrabold tracking-wide text-purple-100 flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+                    <span>Bar Closed • Review &amp; Settle Tab</span>
+                  </button>
+                )}
+
                 {/* Unified Circular Hero Orb + Press-and-Hold 4-Satellite Radial Menu */}
                 <div className="relative flex items-center justify-center touch-none select-none">
                   {/* Subtle Ambient Radial Backdrop When Satellites Bloom */}
