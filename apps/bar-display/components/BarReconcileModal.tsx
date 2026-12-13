@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatPhpCurrency } from '@nix/database';
 
 export interface BarReconcileBreakdownRow {
@@ -80,9 +80,11 @@ export function BarReconcileModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const submittedRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
+      submittedRef.current = false;
       setPin('');
       setErrorMsg('');
       setSubmitting(false);
@@ -90,42 +92,46 @@ export function BarReconcileModal({
     }
   }, [open]);
 
-  const submitPin = async (candidate: string) => {
-    const match = VALID_BAR_PINS[candidate];
+  // Trigger parent reconciliation strictly outside render / state updaters once 4 digits are entered
+  useEffect(() => {
+    if (!open || lockedSummary || pin.length !== 4 || submittedRef.current) return;
+    const match = VALID_BAR_PINS[pin];
     if (!match) {
       setErrorMsg('Invalid PIN — use Bar Lead (1111) or GM (0000)');
       setPin('');
       return;
     }
+
+    submittedRef.current = true;
     setSubmitting(true);
     setErrorMsg('');
-    try {
-      await onConfirmReconcile(match.name, match.role);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    void onConfirmReconcile(match.name, match.role)
+      .catch(() => {
+        submittedRef.current = false;
+        setErrorMsg('Could not lock bar ledger. Please retry.');
+        setPin('');
+      })
+      .finally(() => {
+        setSubmitting(false);
+      });
+  }, [pin, open, lockedSummary, onConfirmReconcile]);
 
-  const handleDigit = (digit: string) => {
-    if (submitting || lockedSummary) return;
-    setErrorMsg('');
-    if (digit === 'CLR') {
-      setPin('');
-      return;
-    }
-    if (digit === 'DEL') {
-      setPin((prev) => prev.slice(0, -1));
-      return;
-    }
-    setPin((prev) => {
-      if (prev.length >= 4) return prev;
-      const next = prev + digit;
-      if (next.length === 4) {
-        void submitPin(next);
+  const handleDigit = useCallback(
+    (digit: string) => {
+      if (submitting || lockedSummary || submittedRef.current) return;
+      setErrorMsg('');
+      if (digit === 'CLR') {
+        setPin('');
+        return;
       }
-      return next;
-    });
-  };
+      if (digit === 'DEL') {
+        setPin((prev) => prev.slice(0, -1));
+        return;
+      }
+      setPin((prev) => (prev.length >= 4 ? prev : prev + digit));
+    },
+    [lockedSummary, submitting]
+  );
 
   // Support hardware keyboard entry while PIN screen is open
   useEffect(() => {
@@ -151,8 +157,7 @@ export function BarReconcileModal({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, lockedSummary, submitting]);
+  }, [handleDigit, lockedSummary, onClose, onCompleteFreshShift, open, submitting]);
 
   if (!open) return null;
 

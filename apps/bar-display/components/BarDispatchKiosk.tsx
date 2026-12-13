@@ -776,14 +776,12 @@ export function BarDispatchKiosk() {
 
       const keysToArchive = recentlyBumpedTickets.map((t) => t.idempotency_key);
       if (keysToArchive.length > 0) {
-        setArchivedTicketMap((prev) => {
-          const next = { ...prev };
-          for (const key of keysToArchive) {
-            next[key] = closedAtIso;
-          }
-          writeArchivedTicketMap(next);
-          return next;
-        });
+        const nextArchived = { ...archivedTicketMap };
+        for (const key of keysToArchive) {
+          nextArchived[key] = closedAtIso;
+        }
+        writeArchivedTicketMap(nextArchived);
+        setArchivedTicketMap(nextArchived);
 
         try {
           const supabase = createNixSupabaseClient();
@@ -801,7 +799,7 @@ export function BarDispatchKiosk() {
       showToast(`Bar shift reconciled & locked by ${authorizedBy}`);
       return summary;
     },
-    [recentlyBumpedTickets, reconcileTotals, showToast]
+    [archivedTicketMap, recentlyBumpedTickets, reconcileTotals, showToast]
   );
 
   // Recall bumped ticket back to 'preparing' in Supabase & focus it in the Hero Orb
