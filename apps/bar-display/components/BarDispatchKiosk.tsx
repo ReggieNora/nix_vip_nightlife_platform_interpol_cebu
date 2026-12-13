@@ -3,16 +3,78 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createNixSupabaseClient,
+  formatPhpCurrency,
   INTERPOL_VIP_TABLES,
   isSpiritBottleCategory,
+  readLocalApprovedComps,
   useLiveTickets,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
 
 const ARCHIVED_TICKETS_STORAGE_KEY = 'nix_bar_archived_tickets_v1';
+const BAR_EOD_LEDGER_STORAGE_KEY = 'nix_bar_eod_ledger_v1';
+
+function formatBumpedClockTime(iso: string | null | undefined): string {
+  if (!iso) return 'Just now';
+  try {
+    return new Date(iso).toLocaleTimeString('en-PH', {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Just now';
+  }
+}
+
+function isBottleItemSku(skuId: string, name: string): boolean {
+  const catalogMatch = VIP_DRINK_CATALOG.find(
+    (item) =>
+      item.sku_id === skuId || item.name.toLowerCase() === name.trim().toLowerCase()
+  );
+  if (catalogMatch) {
+    return isSpiritBottleCategory(catalogMatch.category);
+  }
+  const lower = name.toLowerCase();
+  return (
+    !lower.includes('ice') &&
+    !lower.includes('juice') &&
+    !lower.includes('red bull') &&
+    !lower.includes('soda') &&
+    !lower.includes('water') &&
+    !lower.includes('tonic') &&
+    !lower.includes('coke') &&
+    !lower.includes('sprite')
+  );
+}
+
+function getTicketGrossPhp(ticket: DrinkTicket): number {
+  return ticket.items.reduce(
+    (sum, item) => sum + Math.max(0, item.qty) * Math.max(0, item.unit_price_php),
+    0
+  );
+}
+
+function getTicketCompPhp(ticket: DrinkTicket): number {
+  const extra = ticket as DrinkTicket & { comp_amount?: number | string | null };
+  const parsed = Number(extra.comp_amount ?? 0);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function persistBarEodSummary(summary: BarEodSummary): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(BAR_EOD_LEDGER_STORAGE_KEY);
+    const prev = raw ? (JSON.parse(raw) as BarEodSummary[]) : [];
+    const next = [summary, ...(Array.isArray(prev) ? prev : [])].slice(0, 30);
+    window.localStorage.setItem(BAR_EOD_LEDGER_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readArchivedTicketMap(): Record<string, string> {
   if (typeof window === 'undefined') return {};
@@ -325,6 +387,9 @@ export function BarDispatchKiosk() {
     key: number;
   } | null>(null);
   const [clearedDrawerOpen, setClearedDrawerOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [reconcileModalOpen, setReconcileModalOpen] = useState(false);
+  const [lockedEodSummary, setLockedEodSummary] = useState<BarEodSummary | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -482,6 +547,16 @@ export function BarDispatchKiosk() {
     return () => clearInterval(id);
   }, [soundEnabled, unacknowledgedTickets.length]);
 
+  // Auto-interrupt history drawer immediately whenever a live VIP bar order arrives
+  useEffect(() => {
+    if (activeTickets.length > 0) {
+      setIsHistoryOpen(false);
+      if (!lockedEodSummary) {
+        setReconcileModalOpen(false);
+      }
+    }
+  }, [activeTickets.length, lockedEodSummary]);
+
   // Maintain valid focused ticket (auto-advance to oldest active ticket when current disappears)
   useEffect(() => {
     if (activeTickets.length === 0) {
@@ -616,11 +691,125 @@ export function BarDispatchKiosk() {
     [handleOrbPrimaryAction]
   );
 
+  // Live Tonight's Reconciliation Totals (active unarchived completed shift tickets)
+  const reconcileTotals = useMemo(() => {
+    let totalItemsPoured = 0;
+    let totalBottlesPoured = 0;
+    let totalBarVolumePhp = 0;
+    let ticketLevelCompsPhp = 0;
+
+    const boothMap = new Map<string, { label: string; count: number; volumePhp: number }>();
+    const itemMap = new Map<string, { name: string; qty: number; volumePhp: number }>();
+
+    for (const ticket of recentlyBumpedTickets) {
+      const ticketGross = getTicketGrossPhp(ticket);
+      totalBarVolumePhp += ticketGross;
+      ticketLevelCompsPhp += getTicketCompPhp(ticket);
+
+      const boothCode = resolveBoothDisplay(ticket.table_id).code;
+      const boothEntry = boothMap.get(boothCode) || {
+        label: boothCode,
+        count: 0,
+        volumePhp: 0,
+      };
+      boothEntry.count += 1;
+      boothEntry.volumePhp += ticketGross;
+      boothMap.set(boothCode, boothEntry);
+
+      for (const item of ticket.items) {
+        totalItemsPoured += item.qty;
+        if (isBottleItemSku(item.sku_id, item.name)) {
+          totalBottlesPoured += item.qty;
+        }
+        const cleanName = shortenDrinkName(item.name);
+        const key = cleanName.toLowerCase();
+        const existing = itemMap.get(key) || { name: cleanName, qty: 0, volumePhp: 0 };
+        existing.qty += item.qty;
+        existing.volumePhp += item.qty * item.unit_price_php;
+        itemMap.set(key, existing);
+      }
+    }
+
+    const approvedCompsPhp =
+      recentlyBumpedTickets.length > 0
+        ? readLocalApprovedComps().reduce(
+            (sum, comp) => sum + Math.max(0, comp.discountAmountPhp || 0),
+            0
+          )
+        : 0;
+
+    const compedValuePhp = Math.max(ticketLevelCompsPhp, approvedCompsPhp);
+
+    return {
+      totalTickets: recentlyBumpedTickets.length,
+      totalItemsPoured,
+      totalBottlesPoured,
+      compedValuePhp,
+      totalBarVolumePhp,
+      boothBreakdown: Array.from(boothMap.values()).sort((a, b) => b.volumePhp - a.volumePhp),
+      topItems: Array.from(itemMap.values()).sort(
+        (a, b) => b.qty - a.qty || b.volumePhp - a.volumePhp
+      ),
+    };
+  }, [recentlyBumpedTickets]);
+
+  // PIN-confirmed End-of-Night Bar Reconciliation: locks ledger snapshot, archives shift tickets, resets counter
+  const handleConfirmBarReconcile = useCallback(
+    async (authorizedBy: string, authorizedRole: string): Promise<BarEodSummary> => {
+      const closedAtIso = new Date().toISOString();
+      const summary: BarEodSummary = {
+        id: `bar-eod-${Date.now()}`,
+        closedAtIso,
+        authorizedBy,
+        authorizedRole,
+        totalTickets: reconcileTotals.totalTickets,
+        totalItemsPoured: reconcileTotals.totalItemsPoured,
+        totalBottlesPoured: reconcileTotals.totalBottlesPoured,
+        compedValuePhp: reconcileTotals.compedValuePhp,
+        totalBarVolumePhp: reconcileTotals.totalBarVolumePhp,
+        boothBreakdown: reconcileTotals.boothBreakdown,
+        topItems: reconcileTotals.topItems,
+      };
+
+      persistBarEodSummary(summary);
+      setLockedEodSummary(summary);
+
+      const keysToArchive = recentlyBumpedTickets.map((t) => t.idempotency_key);
+      if (keysToArchive.length > 0) {
+        setArchivedTicketMap((prev) => {
+          const next = { ...prev };
+          for (const key of keysToArchive) {
+            next[key] = closedAtIso;
+          }
+          writeArchivedTicketMap(next);
+          return next;
+        });
+
+        try {
+          const supabase = createNixSupabaseClient();
+          if (supabase) {
+            await supabase
+              .from('drink_tickets')
+              .update({ archived_at: closedAtIso, updated_at: closedAtIso })
+              .in('idempotency_key', keysToArchive);
+          }
+        } catch {
+          // Gracefully ignore if archived_at column is not yet added in Supabase
+        }
+      }
+
+      showToast(`Bar shift reconciled & locked by ${authorizedBy}`);
+      return summary;
+    },
+    [recentlyBumpedTickets, reconcileTotals, showToast]
+  );
+
   // Recall bumped ticket back to 'preparing' in Supabase & focus it in the Hero Orb
   const handleRecallTicket = useCallback(
     async (ticket: DrinkTicket) => {
       seenActiveKeysRef.current.add(ticket.idempotency_key);
       setOrbFlash(null);
+      setIsHistoryOpen(false);
       setArchivedTicketMap((prev) => {
         if (!prev[ticket.idempotency_key]) return prev;
         const next = { ...prev };
@@ -682,7 +871,7 @@ export function BarDispatchKiosk() {
       ) {
         return;
       }
-      if (clearedDrawerOpen || headerMenuOpen) return;
+      if (clearedDrawerOpen || headerMenuOpen || reconcileModalOpen) return;
       if (!focusedTicket) return;
       e.preventDefault();
       if (orbFlash) {
@@ -694,7 +883,14 @@ export function BarDispatchKiosk() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [clearedDrawerOpen, focusedTicket, handleOrbPrimaryAction, headerMenuOpen, orbFlash]);
+  }, [
+    clearedDrawerOpen,
+    focusedTicket,
+    handleOrbPrimaryAction,
+    headerMenuOpen,
+    orbFlash,
+    reconcileModalOpen,
+  ]);
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -753,6 +949,7 @@ export function BarDispatchKiosk() {
   const isIncomingStrobeActive = unacknowledgedTickets.length > 0;
   const isShowingOrbFlash = orbFlash !== null;
   const isDispatchActive = activeTickets.length > 0 || isShowingOrbFlash;
+  const showHistoryPanel = isHistoryOpen && !isDispatchActive;
   const isLiquidActive = isFocusedPreparing && !isShowingOrbFlash;
 
   return (
@@ -1155,13 +1352,219 @@ export function BarDispatchKiosk() {
           )}
         </div>
 
-        {/* SLIDING HERO ORB LAYER: DEAD-CENTER WHEN IDLE, GLIDES TO RIGHT THUMB ZONE WHEN ACTIVE */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        {/* LEFT PANEL (IDLE HISTORY MODE): COMPLETED TICKETS SCROLL + NIGHTLY RECONCILIATION FOOTER */}
+        <aside
+          aria-hidden={!showHistoryPanel}
+          aria-label="Completed tickets and nightly bar reconciliation"
+          className={`absolute top-1 bottom-1 left-5 right-5 md:right-auto md:w-[54%] max-w-xl z-20 flex flex-col rounded-3xl bg-[#10091E]/88 backdrop-blur-xl border border-purple-400/25 shadow-[0_24px_70px_rgba(0,0,0,0.78),0_0_32px_rgba(168,85,247,0.14)] overflow-hidden transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            showHistoryPanel
+              ? 'opacity-100 translate-x-0 pointer-events-auto'
+              : 'opacity-0 -translate-x-10 pointer-events-none'
+          }`}
+        >
+          {/* Drawer Header */}
+          <div className="shrink-0 px-5 py-3.5 border-b border-white/[0.07] bg-white/[0.02] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h2 className="font-display font-extrabold text-base text-white tracking-tight truncate">
+                Completed Tickets
+              </h2>
+              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/35 text-[10px] font-extrabold uppercase tracking-wider text-purple-100 tabular-nums">
+                {recentlyBumpedTickets.length} Tonight
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsHistoryOpen(false)}
+              aria-label="Close completed tickets panel"
+              className="shrink-0 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[11px] font-bold text-purple-200 hover:text-white transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+
+          {/* Scrollable Reverse-Chronological Completed Ticket List */}
+          <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 py-3.5 space-y-2.5">
+            {recentlyBumpedTickets.length === 0 ? (
+              <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-6 py-8">
+                <div className="w-11 h-11 rounded-full bg-white/[0.04] border border-purple-400/20 flex items-center justify-center text-purple-300/60 mb-3">
+                  <svg
+                    className="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <p className="font-display font-bold text-sm text-purple-100/85">
+                  No completed tickets yet tonight
+                </p>
+                <p className="text-xs text-purple-300/55 mt-1">
+                  Bumped VIP bar tickets will appear here in reverse-chronological order.
+                </p>
+              </div>
+            ) : (
+              recentlyBumpedTickets.map((ticket) => {
+                const boothInfo = resolveBoothDisplay(ticket.table_id);
+                const isOwnersBooth = boothInfo.code.toUpperCase() === "OWNER'S TABLE";
+                const serverShort = formatServerShortName(ticket.staff_name);
+                const bumpedClock = formatBumpedClockTime(
+                  ticket.ready_at || ticket.updated_at || ticket.created_at
+                );
+                const ticketTotalPhp = getTicketGrossPhp(ticket);
+                const ticketCompPhp = getTicketCompPhp(ticket);
+
+                return (
+                  <article
+                    key={ticket.idempotency_key}
+                    className={`rounded-2xl p-3.5 border transition-colors ${
+                      isOwnersBooth
+                        ? 'bg-[#171109]/90 border-[#E5B869]/35'
+                        : 'bg-white/[0.04] border-white/[0.08]'
+                    }`}
+                  >
+                    {/* Top Row: Booth Name + Server + Bumped Timestamp */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`font-display font-extrabold text-sm tracking-tight truncate ${
+                            isOwnersBooth ? 'text-[#F7DC9E]' : 'text-white'
+                          }`}
+                        >
+                          {boothInfo.code}
+                        </span>
+                        <span className="text-[11px] font-semibold text-purple-200/75 truncate">
+                          • {serverShort}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-bold text-purple-200/70 tabular-nums">
+                        {bumpedClock}
+                      </span>
+                    </div>
+
+                    {/* Itemized Order Lines */}
+                    <ul className="mt-2 space-y-1">
+                      {ticket.items.map((item, idx) => (
+                        <li
+                          key={`${ticket.idempotency_key}-hist-${item.sku_id}-${idx}`}
+                          className="flex items-baseline justify-between gap-2 text-xs text-purple-100/90"
+                        >
+                          <span className="truncate">
+                            <span className="font-extrabold text-amber-300 mr-1.5 tabular-nums">
+                              {item.qty}x
+                            </span>
+                            <span className="font-medium text-white/95">{item.name}</span>
+                          </span>
+                          <span className="shrink-0 text-[11px] font-semibold text-purple-300/65 tabular-nums">
+                            {formatPhpCurrency(item.qty * item.unit_price_php)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* Footer Row: Ticket Total + Recall / Reprint Button */}
+                    <div className="mt-2.5 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-display font-extrabold text-sm text-white tabular-nums">
+                          {formatPhpCurrency(ticketTotalPhp)}
+                        </span>
+                        {ticketCompPhp > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[9.5px] font-bold text-amber-200 tabular-nums">
+                            Comp {formatPhpCurrency(ticketCompPhp)}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRecallTicket(ticket)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 border border-amber-400/35 text-[11px] font-extrabold text-amber-200 transition-all cursor-pointer"
+                      >
+                        Recall / Reprint
+                      </button>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          {/* Pinned Nightly Bar Reconciliation Footer */}
+          <div className="shrink-0 border-t border-purple-400/20 bg-[#0B0617]/95 px-4 py-3.5">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#E5B869]">
+                Reconcile Bar for the Night
+              </span>
+              <span className="text-[10px] font-semibold text-purple-300/65">
+                Live Shift Ledger
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-2.5 py-2">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-purple-300/65">
+                  Completed
+                </span>
+                <span className="mt-0.5 block font-display font-extrabold text-sm text-white tabular-nums">
+                  {reconcileTotals.totalTickets}
+                </span>
+              </div>
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-2.5 py-2">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-purple-300/65">
+                  Poured
+                </span>
+                <span className="mt-0.5 block font-display font-extrabold text-sm text-white tabular-nums">
+                  {reconcileTotals.totalItemsPoured}
+                  <span className="text-[10px] font-semibold text-purple-300/70 ml-1">
+                    ({reconcileTotals.totalBottlesPoured}b)
+                  </span>
+                </span>
+              </div>
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-2.5 py-2">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-purple-300/65">
+                  Comped
+                </span>
+                <span className="mt-0.5 block font-display font-extrabold text-sm text-amber-200 tabular-nums">
+                  {formatPhpCurrency(reconcileTotals.compedValuePhp)}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#1A1309]/90 border border-[#E5B869]/35 px-2.5 py-2">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-[#F5D28E]/80">
+                  Bar Volume
+                </span>
+                <span className="mt-0.5 block font-display font-extrabold text-sm text-[#F7DC9E] tabular-nums">
+                  {formatPhpCurrency(reconcileTotals.totalBarVolumePhp)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLockedEodSummary(null);
+                setReconcileModalOpen(true);
+              }}
+              className="mt-3 w-full py-3 rounded-2xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-[0.16em] shadow-[0_0_24px_rgba(229,184,105,0.32)] hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
+            >
+              Reconcile &amp; Close Night
+            </button>
+          </div>
+        </aside>
+
+        {/* SLIDING HERO ORB LAYER: DEAD-CENTER WHEN IDLE, GLIDES RIGHT WHEN ACTIVE OR HISTORY OPEN */}
+        <div
+          className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-300 ${
+            showHistoryPanel ? 'opacity-0 md:opacity-100' : 'opacity-100'
+          }`}
+        >
           <div
             className={`w-full flex flex-col items-center justify-center transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
               isDispatchActive
                 ? 'translate-y-[30%] md:translate-y-0 md:translate-x-[30.5%] lg:translate-x-[32.5%]'
-                : 'translate-x-0 translate-y-0'
+                : showHistoryPanel
+                  ? 'md:translate-x-[30.5%] lg:translate-x-[32.5%] md:scale-[0.84]'
+                  : 'translate-x-0 translate-y-0 scale-100'
             }`}
           >
             <div className="pointer-events-auto relative flex items-center justify-center">
@@ -1218,14 +1621,17 @@ export function BarDispatchKiosk() {
             ) : (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-[272px] h-[272px] rounded-full border border-purple-400/20 shadow-[0_0_42px_rgba(168,85,247,0.16)]"
+                className={`pointer-events-none absolute w-[272px] h-[272px] rounded-full border transition-all duration-300 ${
+                  showHistoryPanel
+                    ? 'border-purple-300/45 shadow-[0_0_52px_rgba(168,85,247,0.34)]'
+                    : 'border-purple-400/25 shadow-[0_0_42px_rgba(168,85,247,0.18)]'
+                }`}
               />
             )}
 
             {/* Signature Circular Hero Orb (w-64 h-64) */}
             <button
               type="button"
-              disabled={!focusedTicket && !isShowingOrbFlash}
               onClick={() => {
                 if (isShowingOrbFlash) {
                   setOrbFlash(null);
@@ -1233,8 +1639,11 @@ export function BarDispatchKiosk() {
                 }
                 if (focusedTicket) {
                   handleOrbPrimaryAction(focusedTicket);
+                  return;
                 }
+                setIsHistoryOpen((prev) => !prev);
               }}
+              aria-expanded={!focusedTicket && !isShowingOrbFlash ? showHistoryPanel : undefined}
               aria-label={
                 isShowingOrbFlash
                   ? orbFlash.kind === 'accepted'
@@ -1244,18 +1653,22 @@ export function BarDispatchKiosk() {
                     ? `Accept incoming order for Booth ${focusedTicket.table_id} from ${focusedServerShort}`
                     : focusedTicket
                       ? `Mark Booth ${focusedTicket.table_id} ready for ${focusedServerShort}`
-                      : 'Bar caught up, no active tickets'
+                      : showHistoryPanel
+                        ? 'Close completed ticket history and return orb to center'
+                        : 'Bar caught up — tap to open completed ticket history and nightly reconciliation'
               }
-              className={`relative z-10 w-64 h-64 rounded-full overflow-hidden flex flex-col items-center justify-center px-6 text-center transition-all duration-300 active:scale-95 ${
+              className={`relative z-10 w-64 h-64 rounded-full overflow-hidden flex flex-col items-center justify-center px-6 text-center transition-all duration-300 active:scale-95 cursor-pointer ${
                 isShowingOrbFlash
                   ? orbFlash.kind === 'accepted'
-                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-300/80 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(139,92,246,0.48)] cursor-pointer'
-                    : 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)] cursor-pointer'
+                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-emerald-600 border-2 border-emerald-300/80 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(139,92,246,0.48)]'
+                    : 'bg-gradient-to-b from-emerald-500/85 via-emerald-600/85 to-emerald-800/90 border border-emerald-300/75 shadow-[inset_0_2px_20px_rgba(255,255,255,0.35),0_0_52px_rgba(52,211,153,0.45)]'
                   : isFocusedPending
-                    ? 'bg-gradient-to-br from-violet-600 via-fuchsia-600 to-amber-500 border-2 border-amber-300/85 shadow-[inset_0_2px_22px_rgba(255,255,255,0.34),0_0_58px_rgba(245,158,11,0.46),0_0_40px_rgba(168,85,247,0.52)] hover:brightness-110 cursor-pointer'
+                    ? 'bg-gradient-to-br from-violet-600 via-fuchsia-600 to-amber-500 border-2 border-amber-300/85 shadow-[inset_0_2px_22px_rgba(255,255,255,0.34),0_0_58px_rgba(245,158,11,0.46),0_0_40px_rgba(168,85,247,0.52)] hover:brightness-110'
                     : isFocusedPreparing
-                      ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110 cursor-pointer'
-                      : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.26),rgba(17,10,34,0.94))] border border-purple-400/25 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_42px_rgba(168,85,247,0.16)] cursor-default'
+                      ? 'bg-gradient-to-b from-[#2a1454] via-[#1c0d3b] to-[#110726] border border-amber-300/60 shadow-[inset_0_2px_20px_rgba(255,255,255,0.18),0_0_48px_rgba(251,191,36,0.34)] hover:brightness-110'
+                      : showHistoryPanel
+                        ? 'bg-[radial-gradient(circle_at_50%_28%,rgba(147,51,234,0.38),rgba(17,10,34,0.96))] border-2 border-purple-300/55 shadow-[inset_0_2px_18px_rgba(255,255,255,0.14),0_0_52px_rgba(168,85,247,0.34)] hover:brightness-110'
+                        : 'bg-[radial-gradient(circle_at_50%_28%,rgba(126,34,206,0.28),rgba(17,10,34,0.94))] border border-purple-400/30 shadow-[inset_0_2px_16px_rgba(255,255,255,0.08),0_0_44px_rgba(168,85,247,0.2)] hover:border-purple-300/55 hover:shadow-[inset_0_2px_18px_rgba(255,255,255,0.14),0_0_54px_rgba(168,85,247,0.36)]'
               }`}
             >
               {/* Step 2 Only: Champagne-Amber Rising Concave Liquid & Sparkling Bubbles Layer (z-0) */}
@@ -1421,33 +1834,46 @@ export function BarDispatchKiosk() {
               ) : (
                 <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
                   <svg
-                    className="w-8 h-8 text-purple-200/80"
+                    className="w-8 h-8 text-purple-200/85"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"
                     viewBox="0 0 24 24"
                     aria-hidden="true"
                   >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    {showHistoryPanel ? (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    ) : (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    )}
                   </svg>
                   <span className="font-display font-extrabold text-lg tracking-[0.14em] text-white uppercase">
                     BAR CAUGHT UP
                   </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-purple-200/65">
-                    0 ACTIVE TICKETS
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-purple-200/70 tabular-nums">
+                    {showHistoryPanel
+                      ? `${recentlyBumpedTickets.length} COMPLETED`
+                      : '0 ACTIVE TICKETS'}
                   </span>
+                  {showHistoryPanel && (
+                    <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-purple-300/30 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-purple-100">
+                      Tap to Close
+                    </span>
+                  )}
                 </div>
               )}
             </button>
           </div>
 
             {/* Step-Specific Helper Text Beneath Orb */}
-            <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/65 text-center">
+            <p className="mt-5 text-[11px] font-semibold tracking-wide text-purple-200/70 text-center">
               {isFocusedPending
                 ? 'Tap orb or press Space to confirm receipt'
                 : isFocusedPreparing
                   ? 'Tap orb or press Space when ready for pickup'
-                  : 'Waiting for next VIP table order'}
+                  : showHistoryPanel
+                    ? 'Tap orb to close history & return to center'
+                    : 'Tap orb for completed tickets'}
             </p>
           </div>
         </div>
@@ -1538,6 +1964,23 @@ export function BarDispatchKiosk() {
         onClose={() => setClearedDrawerOpen(false)}
         onRecallTicket={(ticket) => {
           void handleRecallTicket(ticket);
+        }}
+      />
+
+      {/* PIN-Protected Nightly Bar Reconciliation & Locked EOD Summary Modal */}
+      <BarReconcileModal
+        open={reconcileModalOpen}
+        liveTotals={reconcileTotals}
+        lockedSummary={lockedEodSummary}
+        onClose={() => {
+          setReconcileModalOpen(false);
+          setLockedEodSummary(null);
+        }}
+        onConfirmReconcile={handleConfirmBarReconcile}
+        onCompleteFreshShift={() => {
+          setReconcileModalOpen(false);
+          setLockedEodSummary(null);
+          setIsHistoryOpen(false);
         }}
       />
     </main>
