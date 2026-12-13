@@ -1465,25 +1465,25 @@ export function StaffPosApp() {
         ) : (
           <>
             {/* Seamless Unclipped Interpol Cat Emblem Header (Zero Border / Divider Line) */}
-            <header className="relative z-50 shrink-0 bg-transparent overflow-visible px-4 pt-5 pb-2 min-h-[112px]">
-              <div className="relative flex items-center justify-center overflow-visible min-h-[90px]">
+            <header className="relative z-50 shrink-0 bg-transparent overflow-visible px-4 pt-4 pb-2 min-h-[144px]">
+              <div className="relative flex items-center justify-center overflow-visible min-h-[124px]">
                 {/* Soft Radial Ambient Backlight + Full Unclipped Interpol Black-Cat Emblem */}
                 <div
                   className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible"
                   aria-hidden="true"
                 >
                   <div
-                    className={`pointer-events-none absolute w-44 h-44 rounded-full ${
+                    className={`pointer-events-none absolute w-56 h-56 rounded-full ${
                       isOwnerView
                         ? 'bg-[radial-gradient(circle,rgba(245,158,11,0.22)_0%,rgba(180,83,9,0.08)_42%,transparent_68%)]'
                         : 'bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)]'
                     }`}
                   />
                   <svg
-                    className={`relative w-[90px] h-[90px] overflow-visible opacity-[0.28] transition-all duration-300 ${
+                    className={`relative w-[118px] h-[118px] overflow-visible opacity-[0.22] transition-all duration-300 ${
                       isOwnerView
-                        ? 'text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.52)]'
-                        : 'text-purple-400 drop-shadow-[0_0_16px_rgba(168,85,247,0.45)]'
+                        ? 'text-amber-400 drop-shadow-[0_0_18px_rgba(245,158,11,0.52)]'
+                        : 'text-purple-400 drop-shadow-[0_0_18px_rgba(168,85,247,0.45)]'
                     }`}
                     viewBox={NIX_CAT_EMBLEM.viewBox}
                     fill="none"
@@ -1506,23 +1506,23 @@ export function StaffPosApp() {
                     <img
                       src="/interpol-logo.png"
                       alt="Interpol"
-                      className="h-6 w-auto object-contain opacity-90 drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]"
+                      className="w-52 sm:w-64 h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)]"
                     />
                   </h1>
                   <span
-                    className={`text-xs font-semibold tracking-[0.35em] uppercase mt-1 pl-[0.35em] transition-colors duration-300 ${
+                    className={`text-[13px] font-semibold tracking-[0.25em] opacity-90 uppercase mt-2 pl-[0.25em] transition-colors duration-300 ${
                       isOwnerView
                         ? 'text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
-                        : 'text-purple-200/90 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
+                        : 'text-purple-200 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
                     }`}
                   >
                     {isOwnerView ? 'OWNER' : 'STAFF'}
                   </span>
                   <p
-                    className={`text-[10px] font-semibold mt-1 truncate max-w-full transition-colors duration-300 ${
+                    className={`text-[11px] font-semibold mt-0.5 truncate max-w-full transition-colors duration-300 ${
                       isOwnerView
                         ? 'text-amber-300/90 drop-shadow-[0_0_8px_rgba(245,158,11,0.45)]'
-                        : 'text-purple-300/75 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]'
+                        : 'text-purple-300/80 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]'
                     }`}
                   >
                     {staffName}

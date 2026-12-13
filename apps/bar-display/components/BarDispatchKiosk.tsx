@@ -781,16 +781,16 @@ export function BarDispatchKiosk() {
       {/* =================================================================== */}
       {/* BORDERLESS INTERPOL BAR HEADER (iPadOS SAFE-AREA AWARE)             */}
       {/* =================================================================== */}
-      <header className="relative z-30 shrink-0 bg-transparent overflow-visible px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-1">
-        <div className="relative flex items-center justify-end min-h-[78px]">
+      <header className="relative z-30 shrink-0 bg-transparent overflow-visible px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+        <div className="relative flex items-center justify-end min-h-[108px]">
           {/* Centered Unclipped Interpol Black-Cat Emblem + INTERPOL BAR Lockup */}
           <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute w-40 h-40 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_44%,transparent_70%)]"
+              className="pointer-events-none absolute w-52 h-52 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_44%,transparent_70%)]"
             />
             <svg
-              className="relative w-[82px] h-[82px] overflow-visible text-purple-400 opacity-[0.28] drop-shadow-[0_0_16px_rgba(168,85,247,0.48)]"
+              className="relative w-[112px] h-[112px] overflow-visible text-purple-400 opacity-[0.22] drop-shadow-[0_0_18px_rgba(168,85,247,0.48)]"
               viewBox={NIX_CAT_EMBLEM.viewBox}
               fill="none"
               aria-hidden="true"
@@ -810,10 +810,10 @@ export function BarDispatchKiosk() {
                 <img
                   src="/interpol-logo.png"
                   alt="Interpol"
-                  className="h-6 w-auto object-contain opacity-90 drop-shadow-[0_2px_10px_rgba(9,5,18,0.95)]"
+                  className="w-48 sm:w-56 h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)]"
                 />
               </h1>
-              <span className="text-[10px] font-bold tracking-[0.38em] text-purple-200/90 uppercase mt-1 pl-[0.38em] drop-shadow-[0_1px_6px_rgba(9,5,18,0.95)]">
+              <span className="text-[12px] font-semibold tracking-[0.28em] text-purple-200 opacity-90 uppercase mt-1.5 pl-[0.28em] drop-shadow-[0_1px_6px_rgba(9,5,18,0.95)]">
                 BAR
               </span>
             </div>

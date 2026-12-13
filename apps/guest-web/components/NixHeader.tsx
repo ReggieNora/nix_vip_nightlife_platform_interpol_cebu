@@ -89,12 +89,12 @@ export function NixHeader({
   return (
     <header
       className={`relative z-50 shrink-0 bg-transparent overflow-visible ${
-        isConciergeHeader ? 'px-4 pt-5 pb-4 min-h-[116px]' : 'px-3 pt-2.5 pb-1.5'
+        isConciergeHeader ? 'px-4 pt-5 pb-3 min-h-[138px]' : 'px-3 pt-2.5 pb-1.5'
       }`}
     >
       <div
         className={`relative flex items-center justify-center overflow-visible ${
-          isConciergeHeader ? 'min-h-[92px]' : 'min-h-[76px]'
+          isConciergeHeader ? 'min-h-[114px]' : 'min-h-[96px]'
         }`}
       >
         {/* Soft Radial Ambient Purple Backlight + Full Unclipped Interpol Black-Cat Emblem */}
@@ -104,12 +104,12 @@ export function NixHeader({
         >
           <div
             className={`pointer-events-none absolute rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)] ${
-              isConciergeHeader ? 'w-44 h-44' : 'w-36 h-36'
+              isConciergeHeader ? 'w-56 h-56' : 'w-48 h-48'
             }`}
           />
           <svg
-            className={`relative overflow-visible text-purple-400 opacity-[0.28] drop-shadow-[0_0_16px_rgba(168,85,247,0.45)] ${
-              isConciergeHeader ? 'w-[92px] h-[92px]' : 'w-[74px] h-[74px]'
+            className={`relative overflow-visible text-purple-400 opacity-[0.22] drop-shadow-[0_0_18px_rgba(168,85,247,0.45)] ${
+              isConciergeHeader ? 'w-[118px] h-[118px]' : 'w-[96px] h-[96px]'
             }`}
             viewBox="0 0 24 24"
             fill="none"
@@ -142,18 +142,20 @@ export function NixHeader({
             onTriggerStaffPin();
           }}
           onClick={handleClick}
-          className="relative z-10 flex flex-col items-center justify-center px-6 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
+          className="relative z-10 flex flex-col items-center justify-center px-10 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
         >
           <h1 className="leading-none flex items-center justify-center">
             <img
               src="/interpol-logo.png"
               alt="Interpol"
-              className="h-6 w-auto object-contain opacity-90 drop-shadow-[0_2px_10px_rgba(7,4,15,0.95)]"
+              className={`h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
+                isConciergeHeader ? 'w-52 sm:w-64' : 'w-44 sm:w-52'
+              }`}
             />
           </h1>
           <span
-            className={`font-semibold tracking-[0.35em] text-purple-200/90 uppercase pl-[0.35em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] ${
-              isConciergeHeader ? 'text-xs mt-1' : 'text-[10px] mt-0.5'
+            className={`font-semibold tracking-[0.25em] text-purple-200 opacity-90 uppercase pl-[0.25em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] ${
+              isConciergeHeader ? 'text-[13px] mt-2' : 'text-[11px] mt-1'
             }`}
           >
             VIP
