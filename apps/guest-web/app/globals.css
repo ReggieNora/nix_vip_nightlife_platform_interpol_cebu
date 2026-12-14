@@ -220,6 +220,46 @@ body {
   animation: liquidPourLoop 4.5s ease-in-out infinite;
 }
 
+/* Stage 2 SLA Overflow ("Sorry for the Wait"): liquid fills all the way to the top rim & drips */
+@keyframes liquidOverflowRim {
+  0% {
+    transform: translateY(32%);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translateY(2%);
+    opacity: 1;
+  }
+}
+
+.liquid-overflow-rim {
+  animation: liquidOverflowRim 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes nixOverflowDrip {
+  0% {
+    transform: translate3d(0, 0, 0) scaleY(0.75);
+    opacity: 0;
+  }
+  18% {
+    transform: translate3d(0, 6px, 0) scaleY(1.05);
+    opacity: 0.95;
+  }
+  75% {
+    transform: translate3d(0, 34px, 0) scaleY(1.15);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(0, 48px, 0) scaleY(0.8);
+    opacity: 0;
+  }
+}
+
+.overflow-drip {
+  animation: nixOverflowDrip var(--drip-duration, 2.2s) cubic-bezier(0.45, 0, 0.75, 0.75) infinite;
+  will-change: transform, opacity;
+}
+
 @keyframes nixConcaveSloshPrimary {
   0% {
     transform: translate3d(0%, 0, 0) rotate(-1.8deg);

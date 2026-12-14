@@ -104,7 +104,7 @@ const ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
 
 const PROFILE_COUNT = ORB_STAFF_PROFILES.length;
 const STEP_DEG = 360 / PROFILE_COUNT;
-const ORBIT_RADIUS_PX = 132;
+const ORBIT_RADIUS_PX = 146;
 const STAFF_PIN = '1234';
 
 function wrapAngleDelta(deltaDeg: number): number {
@@ -918,10 +918,59 @@ export function StaffPinGate({
                       : 'active:scale-95 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
               }`}
             >
+              {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting Mode) */}
+              {authStage === 'selecting' && (
+                <>
+                  {ORB_STAFF_PROFILES.map((profile) => {
+                    const isSelected = profile.id === activeProfile.id;
+                    const hasPhoto = Boolean(profile.avatarUrl && !failedAvatars[profile.id]);
+                    return (
+                      <div
+                        key={`center-portrait-${profile.id}`}
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden transition-all duration-300 ease-out ${
+                          isSelected ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
+                        }`}
+                      >
+                        {hasPhoto ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={profile.avatarUrl!}
+                            alt=""
+                            onError={() =>
+                              setFailedAvatars((prev) =>
+                                prev[profile.id] ? prev : { ...prev, [profile.id]: true }
+                              )
+                            }
+                            className="w-full h-full object-cover object-center"
+                          />
+                        ) : (
+                          <div
+                            className={`w-full h-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center`}
+                          >
+                            <span className="font-display font-black text-6xl tracking-tight text-white/25 select-none pb-7">
+                              {profile.initials}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full z-[5]"
+                    style={{
+                      background:
+                        'linear-gradient(to top, rgba(10, 6, 20, 0.92) 0%, rgba(10, 6, 20, 0.55) 55%, transparent 100%)',
+                    }}
+                  />
+                </>
+              )}
+
               {/* Specular Glass Top Highlight */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_10%,rgba(255,255,255,0.28)_0%,rgba(255,255,255,0.04)_42%,transparent_68%)]"
+                className="pointer-events-none absolute inset-0 z-[6] bg-[radial-gradient(circle_at_50%_10%,rgba(255,255,255,0.28)_0%,rgba(255,255,255,0.04)_42%,transparent_68%)]"
               />
 
               {isClockedInFlash ? (
@@ -979,18 +1028,15 @@ export function StaffPinGate({
               ) : authStage === 'selecting' ? (
                 <div
                   key={activeProfile.id}
-                  className="relative z-10 flex flex-col items-center justify-center gap-1 gm-kpi-fade"
+                  className="relative z-10 w-full h-full flex flex-col items-center justify-end pb-5 gap-0.5 gm-kpi-fade"
                 >
-                  <div className="p-0.5 rounded-full ring-2 ring-amber-300/75 shadow-[0_0_16px_rgba(251,191,36,0.4)]">
-                    {renderProfileAvatar(activeProfile, 'w-12 h-12', 'text-sm')}
-                  </div>
-                  <span className="font-display font-extrabold text-[16px] leading-tight text-white mt-0.5 truncate max-w-[152px]">
+                  <span className="font-display font-extrabold text-[17px] leading-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] truncate max-w-[152px]">
                     {activeProfile.shortName}
                   </span>
-                  <span className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85 truncate max-w-[158px]">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-100/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] truncate max-w-[158px]">
                     {activeProfile.role} • {activeStatusLabel}
                   </span>
-                  <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400/25 via-amber-300/30 to-amber-500/25 border border-amber-300/70 text-[9px] font-extrabold uppercase tracking-[0.14em] text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+                  <span className="mt-1 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                     TAP TO ENTER PIN
                   </span>
                 </div>

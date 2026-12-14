@@ -25,6 +25,8 @@ const DRAWER_PEEK_HEIGHT = 144;
 const RADIAL_HOLD_MS = 300;
 const RADIAL_CHARGE_RING_RADIUS = 102;
 const RADIAL_CHARGE_RING_CIRCUMFERENCE = 2 * Math.PI * RADIAL_CHARGE_RING_RADIUS;
+const ORDER_PREP_SLA_SECONDS = 300;
+const ORDER_PREP_SLA_DEMO_SECONDS = 15;
 
 interface RadialSatelliteSpec {
   kind: TablePageKind;
@@ -233,6 +235,8 @@ export function VipPassOverlay({
   const deliveredClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
+  const [slaDemoMode, setSlaDemoMode] = useState(false);
+  const [slaForceOverflow, setSlaForceOverflow] = useState(false);
   const [drawerPanelTab, setDrawerPanelTab] = useState<'tab' | 'menu'>('tab');
   const [flipBarBeat, setFlipBarBeat] = useState<'tab' | 'consumable'>('tab');
   const [flipBarPaused, setFlipBarPaused] = useState(false);
@@ -1666,9 +1670,26 @@ export function VipPassOverlay({
             const orderElapsedLabel = `${Math.floor(orderElapsedSec / 60)}:${String(
               orderElapsedSec % 60
             ).padStart(2, '0')} ELAPSED`;
+            const activeSlaThresholdSec = slaDemoMode
+              ? ORDER_PREP_SLA_DEMO_SECONDS
+              : ORDER_PREP_SLA_SECONDS;
+            const isOrderSlaOverflow = Boolean(
+              (isOrderPouring || isOrderSent) &&
+                (slaForceOverflow || orderElapsedSec >= activeSlaThresholdSec)
+            );
 
             const isRadialOpen = radialPhase === 'open';
             const isRadialCharging = radialPhase === 'charging';
+            const showServerPortraitWatermark = Boolean(
+              boothInfo.assignedServer.avatarUrl &&
+                avatarFailedId !== boothInfo.assignedServer.id &&
+                !isRadialOpen &&
+                !isOrderPouring &&
+                !isOrderSent &&
+                !isOrderOnTheWay &&
+                !isOrderDeliveredHero &&
+                !isOrderSlaOverflow
+            );
             const activeSatelliteSpec = activeSatelliteKind
               ? RADIAL_SATELLITES.find((s) => s.kind === activeSatelliteKind) ?? null
               : null;
@@ -1906,6 +1927,47 @@ export function VipPassOverlay({
                         className="pointer-events-none absolute w-52 h-52 rounded-full border border-emerald-400/45 shadow-[0_0_44px_rgba(52,211,153,0.38)]"
                       />
                     </>
+                  ) : !isRadialOpen && isOrderSlaOverflow ? (
+                    <>
+                      {/* SLA Overflow Halo & Animated Golden Liquid Droplets Trickling Down Outer Rim */}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full border-2 border-amber-300/75 shadow-[0_0_48px_rgba(245,158,11,0.5)] amber-halo-breathe"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-56 h-56 rounded-full bg-amber-400/15 blur-md amber-halo-breathe"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute w-48 h-48 z-20 overflow-visible"
+                      >
+                        <span
+                          className="overflow-drip absolute left-[18px] top-[14px] w-2 h-3 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-500 shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+                          style={{ '--drip-duration': '2.1s', animationDelay: '0s' } as React.CSSProperties}
+                        />
+                        <span
+                          className="overflow-drip absolute right-[16px] top-[20px] w-2 h-3.5 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-500 shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+                          style={{ '--drip-duration': '2.4s', animationDelay: '0.55s' } as React.CSSProperties}
+                        />
+                        <span
+                          className="overflow-drip absolute left-[4px] top-[64px] w-1.5 h-2.5 rounded-full bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500 shadow-[0_0_6px_rgba(251,191,36,0.7)]"
+                          style={{ '--drip-duration': '1.9s', animationDelay: '0.95s' } as React.CSSProperties}
+                        />
+                        <span
+                          className="overflow-drip absolute right-[5px] top-[72px] w-1.5 h-3 rounded-full bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500 shadow-[0_0_6px_rgba(251,191,36,0.7)]"
+                          style={{ '--drip-duration': '2.3s', animationDelay: '1.35s' } as React.CSSProperties}
+                        />
+                        <span
+                          className="overflow-drip absolute left-[44px] bottom-[8px] w-2 h-3 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-[0_0_8px_rgba(245,158,11,0.75)]"
+                          style={{ '--drip-duration': '2.0s', animationDelay: '0.35s' } as React.CSSProperties}
+                        />
+                        <span
+                          className="overflow-drip absolute right-[42px] bottom-[6px] w-2 h-3 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-[0_0_8px_rgba(245,158,11,0.75)]"
+                          style={{ '--drip-duration': '2.25s', animationDelay: '1.1s' } as React.CSSProperties}
+                        />
+                      </div>
+                    </>
                   ) : !isRadialOpen && isOrderPouring ? (
                     <>
                       {/* Stage 2: Warm Champagne-Amber Breathing Outer Halo (2.4s ease-in-out) */}
@@ -1999,8 +2061,10 @@ export function VipPassOverlay({
                                 ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-emerald-400/75 shadow-[0_0_44px_rgba(52,211,153,0.4),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
                                 : isOrderOnTheWay
                                   ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
-                                  : isOrderPouring
-                                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                  : isOrderSlaOverflow
+                                    ? 'bg-gradient-to-br from-amber-600 via-amber-700 to-violet-800 border-2 border-amber-300/85 shadow-[0_0_52px_rgba(245,158,11,0.55),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                    : isOrderPouring
+                                      ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
                                     : isOrderSent
                                       ? 'bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-2 border-violet-300/65 shadow-[0_0_44px_rgba(139,92,246,0.45),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
                                       : isGuestLastCall
@@ -2012,6 +2076,29 @@ export function VipPassOverlay({
                                             }`
                     }`}
                   >
+                    {/* Full-Bleed Server Portrait Watermark + Soft Dark-Amber/Obsidian Radial Vignette */}
+                    {showServerPortraitWatermark && boothInfo.assignedServer.avatarUrl && (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={boothInfo.assignedServer.avatarUrl}
+                          alt=""
+                          aria-hidden="true"
+                          onError={() => setAvatarFailedId(boothInfo.assignedServer.id)}
+                          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-30 grayscale-[35%] sepia-[25%] z-[1]"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-full z-[2]"
+                          style={{
+                            background: isOwnersTable
+                              ? 'radial-gradient(circle at 50% 42%, rgba(53, 36, 12, 0.18) 25%, rgba(28, 18, 6, 0.72) 76%, rgba(16, 10, 4, 0.92) 100%)'
+                              : 'radial-gradient(circle at 50% 42%, rgba(76, 29, 149, 0.18) 25%, rgba(30, 12, 62, 0.72) 76%, rgba(15, 6, 34, 0.92) 100%)',
+                          }}
+                        />
+                      </>
+                    )}
+
                     {/* Last Call Radial/Conic Closing Circular Shading Sweep */}
                     {isGuestLastCall && !isRadialOpen && !isPagerLocked && !ackCelebration && !heroOrder && (
                       <span
@@ -2022,16 +2109,20 @@ export function VipPassOverlay({
                         }}
                       />
                     )}
-                    {/* Stage 2 Interior: Seamless Concave Meniscus SVG Liquid Pour Loop + Clipped Champagne Bubbles */}
+                    {/* Stage 2 Interior: Seamless Concave Meniscus SVG Liquid Pour Loop (or Top-Rim SLA Overflow) + Clipped Champagne Bubbles */}
                     <span
                       aria-hidden="true"
                       className={`pointer-events-none absolute inset-0 rounded-full overflow-hidden z-[5] bg-transparent transition-opacity duration-500 ${
-                        isOrderPouring ? 'opacity-100' : 'opacity-0'
+                        isOrderPouring || isOrderSlaOverflow ? 'opacity-100' : 'opacity-0'
                       }`}
                     >
                       <span
                         className={`absolute inset-0 bg-transparent ${
-                          isOrderPouring ? 'liquid-pour-loop' : 'translate-y-full'
+                          isOrderSlaOverflow
+                            ? 'liquid-overflow-rim'
+                            : isOrderPouring
+                              ? 'liquid-pour-loop'
+                              : 'translate-y-full'
                         }`}
                       >
                         {/* Secondary Translucent Back-Wave (Subtle Depth & Counter-Slosh) */}
@@ -2087,7 +2178,7 @@ export function VipPassOverlay({
                           />
 
                           {/* Rising Champagne Bubbles & Meniscus Fizz Strictly Clipped Below Concave Surface */}
-                          {isOrderPouring && (
+                          {(isOrderPouring || isOrderSlaOverflow) && (
                             <g clipPath="url(#nix-champagne-meniscus-clip)">
                               {MENISCUS_FIZZ_CLUSTERS.map((fizz, idx) => (
                                 <circle
@@ -2280,7 +2371,7 @@ export function VipPassOverlay({
                           </div>
                         ) : (
                           <svg
-                            className={`w-9 h-9 text-white drop-shadow-sm ${
+                            className={`w-9 h-9 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
                               bellTapRinging
                                 ? 'bell-ring-tap'
                                 : isPagerLocked
@@ -2304,7 +2395,7 @@ export function VipPassOverlay({
 
                       {/* Main Bold Orb Headline */}
                       <span
-                        className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-sm ${
+                        className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
                           isRadialOpen
                             ? activeSatelliteSpec
                               ? 'text-[13px] max-w-[136px]'
@@ -2377,13 +2468,53 @@ export function VipPassOverlay({
                           TAB &amp; ENTRY QR BELOW
                         </span>
                       ) : (
-                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-100/90 drop-shadow-sm">
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-100/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
                           TAP • HOLD FOR MENU
                         </span>
                       )}
                     </div>
                   </button>
                 </div>
+
+                {/* Friendly VIP Recovery Caption + Subtle 15s SLA Demo Override During Active Pour/Queue */}
+                {!isRadialOpen && isOrderSlaOverflow && (
+                  <p className="mt-4 max-w-[260px] text-[11.5px] font-medium leading-snug text-amber-200/90 drop-shadow-sm gm-kpi-fade">
+                    Pouring a little heavy tonight—hang tight, your round is up next.
+                  </p>
+                )}
+
+                {!isRadialOpen && (isOrderPouring || isOrderSent) && (
+                  <div className="mt-2.5 flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSlaDemoMode((prev) => {
+                          const next = !prev;
+                          if (!next) setSlaForceOverflow(false);
+                          return next;
+                        });
+                      }}
+                      className={`px-2.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                        slaDemoMode
+                          ? 'bg-amber-500/20 border-amber-300/55 text-amber-200'
+                          : 'bg-white/[0.04] border-purple-400/25 text-purple-200/60 hover:text-purple-100'
+                      }`}
+                    >
+                      {slaDemoMode ? '15s SLA Active' : '15s SLA Test'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSlaForceOverflow((prev) => !prev)}
+                      className={`px-2.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                        slaForceOverflow
+                          ? 'bg-amber-400/25 border-amber-300/65 text-amber-100'
+                          : 'bg-white/[0.04] border-purple-400/25 text-purple-200/60 hover:text-purple-100'
+                      }`}
+                    >
+                      {slaForceOverflow ? 'Reset Overflow' : 'Preview Overflow'}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })()}
