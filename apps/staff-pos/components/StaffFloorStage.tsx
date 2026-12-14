@@ -1290,14 +1290,14 @@ export function StaffFloorStage({
           {/* Universal Long-Press Clock-Out Perimeter Halos & 3.0s Crimson-Amber SVG Ring */}
           {isClockOutDone ? (
             <>
+              {/* Subtle Left-Biased Warm Amber Outer Rim Glow */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-200/55 shadow-[0_0_48px_rgba(251,191,36,0.28)] emerald-sonar-ring"
+                className="pointer-events-none absolute w-48 h-48 rounded-full shadow-[-12px_0_34px_rgba(217,155,78,0.42),0_0_46px_rgba(7,5,15,0.85)]"
               />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-300/45 emerald-sonar-ring"
-                style={{ animationDelay: '0.35s' }}
+                className="pointer-events-none absolute w-[204px] h-[204px] rounded-full bg-[radial-gradient(circle_at_12%_50%,rgba(217,155,78,0.22)_0%,rgba(140,83,25,0.08)_38%,transparent_66%)] blur-md"
               />
             </>
           ) : isClockOutHolding ? (
@@ -1501,7 +1501,7 @@ export function StaffFloorStage({
             }
             className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white disabled:opacity-90 cursor-pointer ${
               isClockOutDone
-                ? 'bg-gradient-to-b from-[#170C30] via-[#0E0720] to-[#06030D] border-2 border-amber-200/45 shadow-[0_0_56px_rgba(168,85,247,0.38),0_0_32px_rgba(251,191,36,0.22),inset_0_2px_20px_rgba(255,255,255,0.16)]'
+                ? 'bg-[#07050f] shadow-[inset_6px_0_18px_rgba(217,155,78,0.24),0_0_40px_rgba(7,5,15,0.95)]'
                 : isClockOutHolding
                   ? 'scale-[0.96] bg-gradient-to-br from-rose-600 via-rose-700 to-amber-700 border-2 border-rose-300/85 shadow-[0_0_56px_rgba(244,63,94,0.52),inset_0_2px_20px_rgba(255,255,255,0.28)]'
                   : heroAction.kind === 'guest_page' && activePageVisual
@@ -1635,47 +1635,92 @@ export function StaffFloorStage({
             {/* Crisp White Foreground Content (z-20) */}
             {isClockOutDone ? (
               <>
-                {/* Glowing Crescent Moon + Ambient Starfield Backdrop */}
+                {/* Astronomical Waning Crescent Moon Hugging Left Inner Rim (~11 o'clock to ~7 o'clock) */}
                 <svg
                   viewBox="0 0 192 192"
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 w-full h-full z-[6]"
                 >
                   <defs>
-                    <radialGradient id="nix-moon-ambient" cx="62%" cy="34%" r="54%">
-                      <stop offset="0%" stopColor="rgba(253, 230, 138, 0.28)" />
-                      <stop offset="48%" stopColor="rgba(168, 85, 247, 0.14)" />
-                      <stop offset="100%" stopColor="rgba(9, 5, 18, 0)" />
-                    </radialGradient>
-                    <linearGradient id="nix-crescent-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#FEF3C7" stopOpacity="0.9" />
-                      <stop offset="55%" stopColor="#FDE68A" stopOpacity="0.65" />
-                      <stop offset="100%" stopColor="#C4B5FD" stopOpacity="0.45" />
+                    <clipPath id="nix-lunar-sphere">
+                      <circle cx="96" cy="96" r="95" />
+                    </clipPath>
+                    <linearGradient id="nix-lunar-lit" x1="0%" y1="12%" x2="45%" y2="88%">
+                      <stop offset="0%" stopColor="#E6AF65" />
+                      <stop offset="45%" stopColor="#D99B4E" />
+                      <stop offset="100%" stopColor="#8C5319" />
                     </linearGradient>
+                    <linearGradient id="nix-lunar-rim-stroke" x1="0%" y1="50%" x2="100%" y2="50%">
+                      <stop offset="0%" stopColor="#F3C67A" stopOpacity="0.82" />
+                      <stop offset="28%" stopColor="#D99B4E" stopOpacity="0.4" />
+                      <stop offset="68%" stopColor="#8B5CF6" stopOpacity="0.16" />
+                      <stop offset="100%" stopColor="#07050F" stopOpacity="0.5" />
+                    </linearGradient>
+                    <radialGradient id="nix-terminator-shadow" cx="56%" cy="50%" r="54%">
+                      <stop offset="0%" stopColor="#07050F" stopOpacity="0.99" />
+                      <stop offset="72%" stopColor="#07050F" stopOpacity="0.96" />
+                      <stop offset="88%" stopColor="#1B100A" stopOpacity="0.68" />
+                      <stop offset="100%" stopColor="#07050F" stopOpacity="0" />
+                    </radialGradient>
+                    <filter id="nix-terminator-feather" x="-20%" y="-20%" width="140%" height="140%">
+                      <feGaussianBlur stdDeviation="7.5" />
+                    </filter>
                   </defs>
-                  <circle cx="96" cy="96" r="96" fill="url(#nix-moon-ambient)" />
-                  {/* Subtle Starfield */}
-                  <circle cx="42" cy="48" r="1.2" fill="#E9D5FF" opacity="0.55" />
-                  <circle cx="64" cy="30" r="0.9" fill="#FEF3C7" opacity="0.6" />
-                  <circle cx="148" cy="128" r="1.1" fill="#E9D5FF" opacity="0.5" />
-                  <circle cx="50" cy="136" r="0.9" fill="#DDD6FE" opacity="0.45" />
-                  <circle cx="152" cy="64" r="1" fill="#FEF3C7" opacity="0.5" />
-                  {/* Glowing Crescent Moon */}
-                  <path
-                    d="M116 32c-22.5 5.2-38 25.4-38 48.8 0 27.6 22.4 50 50 50 10.6 0 20.5-3.3 28.6-9-6.6 15.6-22 26.5-40 26.5-24 0-43.5-19.5-43.5-43.5 0-21.3 15.3-39 35.5-42.8 2.5-.5 5-.7 7.4-.8z"
-                    fill="url(#nix-crescent-gold)"
-                    opacity="0.32"
-                    style={{ filter: 'drop-shadow(0 0 12px rgba(253, 230, 138, 0.45))' }}
+
+                  <g clipPath="url(#nix-lunar-sphere)">
+                    {/* Deep Obsidian Lunar Void */}
+                    <rect x="0" y="0" width="192" height="192" fill="#07050F" />
+
+                    {/* Illuminated Golden-Amber Lunar Surface Underlay (Revealed on Left Rim) */}
+                    <circle cx="96" cy="96" r="95" fill="url(#nix-lunar-lit)" />
+
+                    {/* Soft Lunar Mare & Crater Texture Along the Left Crescent Arc */}
+                    <g opacity="0.28" fill="#5C340D">
+                      <ellipse cx="24" cy="54" rx="14" ry="9" transform="rotate(-22 24 54)" />
+                      <circle cx="14" cy="88" r="10" />
+                      <ellipse cx="26" cy="118" rx="12" ry="8" transform="rotate(18 26 118)" />
+                      <circle cx="38" cy="34" r="6" />
+                      <circle cx="18" cy="138" r="7" />
+                      <circle cx="32" cy="74" r="4.5" />
+                      <circle cx="10" cy="106" r="5" />
+                    </g>
+                    <g opacity="0.22" fill="#FDE68A">
+                      <circle cx="19" cy="68" r="3.5" />
+                      <circle cx="13" cy="122" r="2.8" />
+                      <circle cx="29" cy="44" r="2.5" />
+                      <circle cx="22" cy="146" r="3" />
+                    </g>
+
+                    {/* Feathered Terminator Shadow Confining Illumination to Left ~20-25% Rim */}
+                    <ellipse
+                      cx="125"
+                      cy="96"
+                      rx="92"
+                      ry="110"
+                      fill="#07050F"
+                      filter="url(#nix-terminator-feather)"
+                    />
+                    <rect x="38" y="0" width="154" height="192" fill="url(#nix-terminator-shadow)" />
+                  </g>
+
+                  {/* Warm Amber Left Rim -> Faint Violet/Dark Right Edge */}
+                  <circle
+                    cx="96"
+                    cy="96"
+                    r="95"
+                    fill="none"
+                    stroke="url(#nix-lunar-rim-stroke)"
+                    strokeWidth="2"
                   />
                 </svg>
 
-                <div className="relative z-20 flex flex-col items-center justify-center gap-1 gm-kpi-fade">
-                  <span className="font-display font-extrabold text-[15px] tracking-wide leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                <div className="relative z-20 flex flex-col items-center justify-center gap-1 pl-3 gm-kpi-fade">
+                  <span className="font-display font-extrabold text-[15px] tracking-wide leading-tight text-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                     Clocked Out @{' '}
                     {clockedOutAtLabel ||
                       new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                   </span>
-                  <span className="text-[10.5px] font-extrabold uppercase tracking-[0.22em] text-amber-200/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-[0.22em] text-amber-200/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                     Good night
                   </span>
                 </div>
