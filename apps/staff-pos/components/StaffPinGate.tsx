@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NIX_CAT_EMBLEM } from '@nix/ui';
 import { OWNER_DEMO_PIN, OWNER_VALID_PINS } from './OwnerPinModal';
 import {
   evaluateClockInEligibility,
@@ -675,25 +674,6 @@ export function StaffPinGate({
                   : 'bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)]'
               }`}
             />
-            <svg
-              className={`relative w-[116px] h-[116px] overflow-visible opacity-[0.22] transition-all duration-300 ${
-                bubblesBloomed && isOwnerActive
-                  ? 'text-amber-400 drop-shadow-[0_0_18px_rgba(245,158,11,0.52)]'
-                  : 'text-purple-400 drop-shadow-[0_0_18px_rgba(168,85,247,0.45)]'
-              }`}
-              viewBox={NIX_CAT_EMBLEM.viewBox}
-              fill="none"
-            >
-              <path
-                d={NIX_CAT_EMBLEM.silhouettePath}
-                fill="currentColor"
-                stroke={bubblesBloomed && isOwnerActive ? '#FBBF24' : NIX_CAT_EMBLEM.strokeColor}
-                strokeWidth="1.1"
-                strokeLinejoin="round"
-              />
-              <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-              <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-            </svg>
           </div>
 
           <div className="relative z-10 flex flex-col items-center justify-center text-center">
@@ -702,18 +682,9 @@ export function StaffPinGate({
                 data-header-logo
                 src="/interpol-logo.png"
                 alt="Interpol"
-                className="w-48 sm:w-56 h-auto object-contain opacity-90 drop-shadow-[0_2px_14px_rgba(7,4,15,0.95)]"
+                className="w-48 sm:w-56 h-auto object-contain opacity-95 drop-shadow-[0_2px_14px_rgba(7,4,15,0.95)]"
               />
             </h1>
-            <span
-              className={`text-[13px] font-semibold tracking-[0.25em] opacity-90 uppercase mt-2 pl-[0.25em] transition-colors duration-300 ${
-                bubblesBloomed && isOwnerActive
-                  ? 'text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
-                  : 'text-purple-200 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
-              }`}
-            >
-              {bubblesBloomed && isOwnerActive ? 'OWNER' : 'STAFF'}
-            </span>
           </div>
         </div>
       </header>

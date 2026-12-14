@@ -97,36 +97,6 @@ export function NixHeader({
           isConciergeHeader ? 'min-h-[124px]' : 'min-h-[96px]'
         }`}
       >
-        {/* Soft Radial Ambient Purple Backlight + Full Unclipped Interpol Black-Cat Emblem */}
-        <div
-          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-visible"
-          aria-hidden="true"
-        >
-          <div
-            className={`pointer-events-none absolute rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)] ${
-              isConciergeHeader ? 'w-56 h-56' : 'w-48 h-48'
-            }`}
-          />
-          <svg
-            className={`relative overflow-visible text-purple-400 opacity-[0.22] drop-shadow-[0_0_18px_rgba(168,85,247,0.45)] ${
-              isConciergeHeader ? 'w-[118px] h-[118px]' : 'w-[96px] h-[96px]'
-            }`}
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M5 3.5L8.6 7.4C9.65 7.05 10.8 6.85 12 6.85C13.2 6.85 14.35 7.05 15.4 7.4L19 3.5L19.6 11.4C19.85 12.2 20 13.05 20 13.95C20 18.1 16.4 20.5 12 20.5C7.6 20.5 4 18.1 4 13.95C4 13.05 4.15 12.2 4.4 11.4L5 3.5Z"
-              fill="currentColor"
-              stroke="#C084FC"
-              strokeWidth="1.1"
-              strokeLinejoin="round"
-            />
-            <path d="M8.1 12.6L10.4 13.5L8.5 14.3L8.1 12.6Z" fill="#07040F" />
-            <path d="M15.9 12.6L13.6 13.5L15.5 14.3L15.9 12.6Z" fill="#07040F" />
-          </svg>
-        </div>
-
         {/* Centered Editorial Venue Title (Double-click / Double-tap / 700ms Hold for Staff PIN) */}
         <button
           id="nix-secret-trigger"
@@ -154,13 +124,6 @@ export function NixHeader({
               }`}
             />
           </h1>
-          <span
-            className={`font-semibold tracking-[0.25em] text-purple-200 opacity-90 uppercase pl-[0.25em] drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)] ${
-              isConciergeHeader ? 'text-[13px] mt-2' : 'text-[11px] mt-1'
-            }`}
-          >
-            VIP
-          </span>
           {holding && (
             <span
               aria-hidden="true"

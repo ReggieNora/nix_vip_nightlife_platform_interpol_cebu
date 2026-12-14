@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 const SPLASH_SESSION_KEY = 'nix_splash_seen';
-const PULSE_DURATION_MS = 850;
-const DONE_DURATION_MS = 1400;
+const PULSE_DURATION_MS = 800;
+const DONE_DURATION_MS = 1450;
 
 type SplashPhase = 'pulse' | 'flying' | 'done';
 
@@ -71,15 +71,15 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
           } else {
             setFlyTransform({
               deltaX: 0,
-              deltaY: Math.round(36 - splashCenterY),
-              targetScale: 0.32,
+              deltaY: Math.round(56 - splashCenterY),
+              targetScale: 0.8,
             });
           }
         } else {
           setFlyTransform({
             deltaX: 0,
-            deltaY: Math.round(36 - splashCenterY),
-            targetScale: 0.32,
+            deltaY: Math.round(56 - splashCenterY),
+            targetScale: 0.8,
           });
         }
       }
@@ -107,19 +107,15 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
 
   return (
     <>
-      {/* Isolate [data-header-logo] while splash is active so there is zero double-logo overlap */}
-      {isActive ? (
-        <style>{`[data-header-logo] { opacity: 0 !important; }`}</style>
-      ) : (
-        <style>{`[data-header-logo] { transition: opacity 240ms ease-out; }`}</style>
-      )}
+      {/* Keep [data-header-logo] invisible during Phases 1 & 2, flipping to opacity-100 at 1450ms */}
+      {isActive && <style>{`[data-header-logo] { opacity: 0 !important; }`}</style>}
 
       {/* Live App Content Underneath */}
       <div className="w-full h-full flex items-center justify-center">{children}</div>
 
       {isActive && (
         <>
-          {/* LAYER A: Dark Backdrop (opacity-100 during 'pulse', transitions to opacity-0 during 'flying') */}
+          {/* LAYER A: Solid Backdrop (opacity-100 during 'pulse', fades out over 500ms during 'flying') */}
           <div
             aria-hidden="true"
             className={`fixed inset-0 z-40 bg-[#07050f] transition-opacity duration-500 ease-out pointer-events-none ${
@@ -127,24 +123,24 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
             }`}
           />
 
-          {/* LAYER B: Flying Logo & Subtitle (stays opacity-100 across both 'pulse' and 'flying') */}
+          {/* LAYER B: Flying Logo & Subtitle Starting at Center Orb Position (top: 62%) */}
           <div
             aria-hidden="true"
-            className="fixed inset-0 z-50 pointer-events-none flex flex-col items-center justify-center overflow-hidden"
+            className="fixed inset-0 z-50 pointer-events-none overflow-hidden"
           >
             <style>{`
               @keyframes nixCinematicLogoPulse {
                 0% {
                   opacity: 0;
-                  transform: translate3d(0, 0, 0) scale(0.85);
+                  transform: translate3d(0, 0, 0) scale(0.86);
                 }
-                40% {
+                38% {
                   opacity: 1;
-                  transform: translate3d(0, 0, 0) scale(0.65);
+                  transform: translate3d(0, 0, 0) scale(0.7);
                 }
                 72% {
                   opacity: 1;
-                  transform: translate3d(0, 0, 0) scale(1.24);
+                  transform: translate3d(0, 0, 0) scale(1.22);
                 }
                 100% {
                   opacity: 1;
@@ -190,44 +186,45 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                 }
               }
               .nix-cinematic-logo {
-                animation: nixCinematicLogoPulse 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+                animation: nixCinematicLogoPulse 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
                 will-change: transform, opacity;
               }
               .nix-volumetric-globe {
-                animation: nixVolumetricGlobeBurst 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+                animation: nixVolumetricGlobeBurst 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
                 will-change: transform, opacity;
               }
               .nix-subwoofer-ring-1 {
-                animation: nixSubwooferRing 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+                animation: nixSubwooferRing 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.26s both;
                 will-change: transform, opacity;
               }
               .nix-subwoofer-ring-2 {
-                animation: nixSubwooferRing 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both;
+                animation: nixSubwooferRing 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.38s both;
                 will-change: transform, opacity;
               }
               .nix-gold-subtitle-in {
-                animation: nixGoldSubtitleReveal 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both;
+                animation: nixGoldSubtitleReveal 0.42s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
                 will-change: transform, opacity;
               }
             `}</style>
 
-            <div className="relative flex flex-col items-center justify-center">
-              {/* Logo Wrapper: Glides Upward into [data-header-logo] During Phase 2 ('flying') */}
+            {/* Anchored at Exact Center Orb Vertical Position (top: 62%, left: 50%) */}
+            <div className="absolute left-1/2 top-[62%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center">
+              {/* Logo Wrapper: Glides Upward over 600ms (800ms -> 1400ms) into [data-header-logo] */}
               <div
                 style={{
                   transform:
                     isFlying && flyTransform
                       ? `translate3d(${flyTransform.deltaX}px, ${flyTransform.deltaY}px, 0) scale(${flyTransform.targetScale.toFixed(4)})`
                       : 'translate3d(0, 0, 0) scale(1)',
-                  transition: 'transform 550ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  transition: 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1)',
                   willChange: 'transform',
                 }}
                 className="relative inline-flex items-center justify-center"
               >
-                {/* Volumetric Glow + Dual Subwoofer Rings (Fade Out on 'flying') */}
+                {/* Volumetric Glow + Dual Subwoofer Rings (Fade Out in 150ms on 'flying') */}
                 <div
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out ${
+                  className={`pointer-events-none absolute inset-0 transition-opacity duration-150 ease-out ${
                     isFlying ? 'opacity-0' : 'opacity-100'
                   }`}
                 >
@@ -246,9 +243,9 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                 />
               </div>
 
-              {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out on 'flying') */}
+              {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out in 150ms on 'flying') */}
               <div
-                className={`mt-5 flex flex-col items-center gap-2.5 transition-opacity duration-200 ease-out ${
+                className={`mt-5 flex flex-col items-center gap-2.5 transition-opacity duration-150 ease-out ${
                   isFlying ? 'opacity-0' : 'opacity-100'
                 }`}
               >

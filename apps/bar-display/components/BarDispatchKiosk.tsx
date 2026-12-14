@@ -12,7 +12,7 @@ import {
   VIP_DRINK_CATALOG,
   type DrinkTicket,
 } from '@nix/database';
-import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { BarLastCallModal } from './BarLastCallModal';
 import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
@@ -1125,22 +1125,6 @@ export function BarDispatchKiosk() {
               aria-hidden="true"
               className="pointer-events-none absolute w-52 h-52 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_44%,transparent_70%)]"
             />
-            <svg
-              className="relative w-[112px] h-[112px] overflow-visible text-purple-400 opacity-[0.22] drop-shadow-[0_0_18px_rgba(168,85,247,0.48)]"
-              viewBox={NIX_CAT_EMBLEM.viewBox}
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d={NIX_CAT_EMBLEM.silhouettePath}
-                fill="currentColor"
-                stroke={NIX_CAT_EMBLEM.strokeColor}
-                strokeWidth="1.1"
-                strokeLinejoin="round"
-              />
-              <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-              <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-            </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <h1 className="leading-none flex items-center justify-center">
                 <img
@@ -1150,9 +1134,6 @@ export function BarDispatchKiosk() {
                   className="w-48 sm:w-56 h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)]"
                 />
               </h1>
-              <span className="text-[12px] font-semibold tracking-[0.28em] text-purple-200 opacity-90 uppercase mt-1.5 pl-[0.28em] drop-shadow-[0_1px_6px_rgba(9,5,18,0.95)]">
-                BAR
-              </span>
             </div>
           </div>
 

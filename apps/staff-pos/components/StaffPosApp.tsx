@@ -24,7 +24,7 @@ import {
   type DrinkTicketItem,
   type TablePageRequest,
 } from '@nix/database';
-import { INTERPOL_CEBU_BRAND, NIX_CAT_EMBLEM } from '@nix/ui';
+import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { CompDiscountModal } from './CompDiscountModal';
 import {
   COMP_REQUESTS_STORAGE_KEY,
@@ -1618,28 +1618,9 @@ export function StaffPosApp() {
                         : 'bg-[radial-gradient(circle,rgba(168,85,247,0.20)_0%,rgba(88,28,135,0.07)_42%,transparent_68%)]'
                     }`}
                   />
-                  <svg
-                    className={`relative w-[118px] h-[118px] overflow-visible opacity-[0.22] transition-all duration-300 ${
-                      isOwnerView
-                        ? 'text-amber-400 drop-shadow-[0_0_18px_rgba(245,158,11,0.52)]'
-                        : 'text-purple-400 drop-shadow-[0_0_18px_rgba(168,85,247,0.45)]'
-                    }`}
-                    viewBox={NIX_CAT_EMBLEM.viewBox}
-                    fill="none"
-                  >
-                    <path
-                      d={NIX_CAT_EMBLEM.silhouettePath}
-                      fill="currentColor"
-                      stroke={isOwnerView ? '#FBBF24' : NIX_CAT_EMBLEM.strokeColor}
-                      strokeWidth="1.1"
-                      strokeLinejoin="round"
-                    />
-                    <path d={NIX_CAT_EMBLEM.leftEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-                    <path d={NIX_CAT_EMBLEM.rightEyePath} fill={NIX_CAT_EMBLEM.eyeDarkFill} />
-                  </svg>
                 </div>
 
-                {/* Symmetrical Centered Lockup + Active Staff Subtitle */}
+                {/* Symmetrical Centered Lockup */}
                 <div className="relative z-10 flex flex-col items-center justify-center text-center select-none px-12">
                   <h1 className="leading-none flex items-center justify-center">
                     <img
@@ -1649,15 +1630,6 @@ export function StaffPosApp() {
                       className="w-52 sm:w-64 h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)]"
                     />
                   </h1>
-                  <span
-                    className={`text-[13px] font-semibold tracking-[0.25em] opacity-90 uppercase mt-2 pl-[0.25em] transition-colors duration-300 ${
-                      isOwnerView
-                        ? 'text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.65)]'
-                        : 'text-purple-200 drop-shadow-[0_1px_6px_rgba(7,4,15,0.95)]'
-                    }`}
-                  >
-                    {isOwnerView ? 'OWNER' : 'STAFF'}
-                  </span>
                   <p
                     className={`text-[11px] font-semibold mt-0.5 truncate max-w-full transition-colors duration-300 ${
                       isOwnerView
