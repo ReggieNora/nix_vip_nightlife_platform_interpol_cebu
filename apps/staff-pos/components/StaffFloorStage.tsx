@@ -380,6 +380,7 @@ export function StaffFloorStage({
 
   // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
   const [clockOutPhase, setClockOutPhase] = useState<'idle' | 'holding' | 'done_flash'>('idle');
+  const [clockedOutAtLabel, setClockedOutAtLabel] = useState('');
   const [clockOutProgress, setClockOutProgress] = useState<number>(0);
   const longPressThresholdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clockOutRafRef = useRef<number | null>(null);
@@ -1058,9 +1059,13 @@ export function StaffFloorStage({
           clockOutCompletedRef.current = true;
           clockOutRafRef.current = null;
           clockOutStartMsRef.current = null;
+          const nowDate = new Date();
+          setClockedOutAtLabel(
+            nowDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          );
           setClockOutPhase('done_flash');
 
-          const nowIso = new Date().toISOString();
+          const nowIso = nowDate.toISOString();
           if (clockOutFinishTimerRef.current) clearTimeout(clockOutFinishTimerRef.current);
           clockOutFinishTimerRef.current = setTimeout(() => {
             onUniversalOrbClockOut(nowIso);
@@ -1287,11 +1292,11 @@ export function StaffFloorStage({
             <>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/85 shadow-[0_0_48px_rgba(52,211,153,0.52)] emerald-sonar-ring"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-200/55 shadow-[0_0_48px_rgba(251,191,36,0.28)] emerald-sonar-ring"
               />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/75 emerald-sonar-ring"
+                className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-300/45 emerald-sonar-ring"
                 style={{ animationDelay: '0.35s' }}
               />
             </>
@@ -1496,7 +1501,7 @@ export function StaffFloorStage({
             }
             className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white disabled:opacity-90 cursor-pointer ${
               isClockOutDone
-                ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
+                ? 'bg-gradient-to-b from-[#170C30] via-[#0E0720] to-[#06030D] border-2 border-amber-200/45 shadow-[0_0_56px_rgba(168,85,247,0.38),0_0_32px_rgba(251,191,36,0.22),inset_0_2px_20px_rgba(255,255,255,0.16)]'
                 : isClockOutHolding
                   ? 'scale-[0.96] bg-gradient-to-br from-rose-600 via-rose-700 to-amber-700 border-2 border-rose-300/85 shadow-[0_0_56px_rgba(244,63,94,0.52),inset_0_2px_20px_rgba(255,255,255,0.28)]'
                   : heroAction.kind === 'guest_page' && activePageVisual
@@ -1629,21 +1634,52 @@ export function StaffFloorStage({
 
             {/* Crisp White Foreground Content (z-20) */}
             {isClockOutDone ? (
-              <div className="relative z-20 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
+              <>
+                {/* Glowing Crescent Moon + Ambient Starfield Backdrop */}
                 <svg
-                  className="w-9 h-9 text-white drop-shadow-sm"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  viewBox="0 0 24 24"
+                  viewBox="0 0 192 192"
                   aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full z-[6]"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  <defs>
+                    <radialGradient id="nix-moon-ambient" cx="62%" cy="34%" r="54%">
+                      <stop offset="0%" stopColor="rgba(253, 230, 138, 0.28)" />
+                      <stop offset="48%" stopColor="rgba(168, 85, 247, 0.14)" />
+                      <stop offset="100%" stopColor="rgba(9, 5, 18, 0)" />
+                    </radialGradient>
+                    <linearGradient id="nix-crescent-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#FEF3C7" stopOpacity="0.9" />
+                      <stop offset="55%" stopColor="#FDE68A" stopOpacity="0.65" />
+                      <stop offset="100%" stopColor="#C4B5FD" stopOpacity="0.45" />
+                    </linearGradient>
+                  </defs>
+                  <circle cx="96" cy="96" r="96" fill="url(#nix-moon-ambient)" />
+                  {/* Subtle Starfield */}
+                  <circle cx="42" cy="48" r="1.2" fill="#E9D5FF" opacity="0.55" />
+                  <circle cx="64" cy="30" r="0.9" fill="#FEF3C7" opacity="0.6" />
+                  <circle cx="148" cy="128" r="1.1" fill="#E9D5FF" opacity="0.5" />
+                  <circle cx="50" cy="136" r="0.9" fill="#DDD6FE" opacity="0.45" />
+                  <circle cx="152" cy="64" r="1" fill="#FEF3C7" opacity="0.5" />
+                  {/* Glowing Crescent Moon */}
+                  <path
+                    d="M116 32c-22.5 5.2-38 25.4-38 48.8 0 27.6 22.4 50 50 50 10.6 0 20.5-3.3 28.6-9-6.6 15.6-22 26.5-40 26.5-24 0-43.5-19.5-43.5-43.5 0-21.3 15.3-39 35.5-42.8 2.5-.5 5-.7 7.4-.8z"
+                    fill="url(#nix-crescent-gold)"
+                    opacity="0.32"
+                    style={{ filter: 'drop-shadow(0 0 12px rgba(253, 230, 138, 0.45))' }}
+                  />
                 </svg>
-                <span className="font-display font-extrabold text-[14.5px] tracking-wider uppercase leading-snug text-center text-white drop-shadow-sm max-w-[164px]">
-                  CLOCKED OUT • GOOD NIGHT ✓
-                </span>
-              </div>
+
+                <div className="relative z-20 flex flex-col items-center justify-center gap-1 gm-kpi-fade">
+                  <span className="font-display font-extrabold text-[15px] tracking-wide leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                    Clocked Out @{' '}
+                    {clockedOutAtLabel ||
+                      new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </span>
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-[0.22em] text-amber-200/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+                    Good night
+                  </span>
+                </div>
+              </>
             ) : isClockOutHolding ? (
               <div className="relative z-20 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
                 <span

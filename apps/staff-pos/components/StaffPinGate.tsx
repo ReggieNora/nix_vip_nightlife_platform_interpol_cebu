@@ -136,6 +136,7 @@ export function StaffPinGate({
   const [unlockedName, setUnlockedName] = useState<string>('');
   const [isHoldingClockIn, setIsHoldingClockIn] = useState(false);
   const [clockInProgress, setClockInProgress] = useState(0);
+  const [clockedInAtLabel, setClockedInAtLabel] = useState('');
 
   const orbitStageRef = useRef<HTMLDivElement | null>(null);
   const wheelRingRef = useRef<HTMLDivElement | null>(null);
@@ -516,7 +517,11 @@ export function StaffPinGate({
         holdStartRef.current = null;
         setIsHoldingClockIn(false);
 
-        const nowIso = new Date().toISOString();
+        const now = new Date();
+        const nowIso = now.toISOString();
+        setClockedInAtLabel(
+          now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        );
         if (activeProfile.staffProfileId) {
           onOrbClockIn(activeProfile.staffProfileId, nowIso);
         }
@@ -1004,9 +1009,11 @@ export function StaffPinGate({
                         : `Unlocked ${unlockedName}`
               }
               className={`relative z-20 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white transition-all duration-300 cursor-pointer select-none ${
-                isSuccessFlash
-                  ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
-                  : isClockInReady
+                isClockedInFlash
+                  ? 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.4),inset_0_2px_20px_rgba(255,255,255,0.24)]'
+                  : isAuthenticatedFlash
+                    ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
+                    : isClockInReady
                     ? isHoldingClockIn
                       ? 'scale-[0.96] bg-gradient-to-br from-amber-500 via-amber-600 to-violet-700 border-2 border-amber-200/85 shadow-[0_0_56px_rgba(251,191,36,0.52),inset_0_2px_20px_rgba(255,255,255,0.3)]'
                       : 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/60 shadow-[0_0_50px_rgba(251,191,36,0.3),inset_0_2px_18px_rgba(255,255,255,0.2)]'
@@ -1017,8 +1024,8 @@ export function StaffPinGate({
                       : 'active:scale-95 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
               }`}
             >
-              {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting & Clock-In Modes) */}
-              {(authStage === 'selecting' || isClockInReady) && (
+              {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting, Clock-In & Clocked-In Modes) */}
+              {(authStage === 'selecting' || isClockInReady || isClockedInFlash) && (
                 <>
                   {ORB_STAFF_PROFILES.map((profile) => {
                     const isSelected = profile.id === activeProfile.id;
@@ -1073,22 +1080,13 @@ export function StaffPinGate({
               />
 
               {isClockedInFlash ? (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
-                  <svg
-                    className="w-9 h-9 text-white drop-shadow-sm"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.6"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span className="font-display font-extrabold text-[16px] tracking-wider uppercase leading-tight text-white drop-shadow-sm">
-                    CLOCKED IN ✓
-                  </span>
-                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-white/90">
-                    READY FOR SERVICE
+                <div className="relative z-10 w-full h-full flex items-center justify-center px-3 gm-kpi-fade">
+                  <span className="font-display font-extrabold text-[15px] tracking-wide leading-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)]">
+                    Clocked In @{' '}
+                    <span className="text-amber-300">
+                      {clockedInAtLabel ||
+                        new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                    </span>
                   </span>
                 </div>
               ) : isAuthenticatedFlash ? (
