@@ -1017,8 +1017,8 @@ export function StaffPinGate({
                       : 'active:scale-95 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
               }`}
             >
-              {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting Mode) */}
-              {authStage === 'selecting' && (
+              {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting & Clock-In Modes) */}
+              {(authStage === 'selecting' || isClockInReady) && (
                 <>
                   {ORB_STAFF_PROFILES.map((profile) => {
                     const isSelected = profile.id === activeProfile.id;
@@ -1111,14 +1111,11 @@ export function StaffPinGate({
                   </span>
                 </div>
               ) : isClockInReady ? (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade">
-                  <div className="p-0.5 rounded-full ring-2 ring-amber-300/80 shadow-[0_0_16px_rgba(251,191,36,0.42)]">
-                    {renderProfileAvatar(activeProfile, 'w-11 h-11', 'text-xs')}
-                  </div>
-                  <span className="font-display font-extrabold text-[16px] tracking-wide uppercase leading-tight text-white drop-shadow-sm mt-0.5">
+                <div className="relative z-10 w-full h-full flex flex-col items-center justify-end pb-6 gap-1 gm-kpi-fade">
+                  <span className="font-display font-extrabold text-[16px] tracking-wide uppercase leading-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
                     WELCOME, {activeProfile.shortName.toUpperCase()}
                   </span>
-                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-amber-200/95 leading-snug max-w-[152px]">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-amber-300 leading-snug max-w-[152px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                     {isHoldingClockIn
                       ? `CLOCKING IN • ${Math.round(clockInProgress * 100)}%`
                       : 'PRESS & HOLD TO CLOCK IN'}
@@ -1166,31 +1163,33 @@ export function StaffPinGate({
             </button>
           </div>
 
-          {/* Secondary Subtle Escape Links Below Orb During Post-PIN Clock-In Step */}
+          {/* Secondary Subtle Escape Links Centered Directly Along Vertical Centerline Below Orb */}
           {isClockInReady && (
-            <div className="absolute left-1/2 -translate-x-1/2 top-[calc(50%+120px)] z-30 flex flex-col items-center gap-2 gm-kpi-fade">
-              <button
-                type="button"
-                onClick={() => {
-                  cancelClockInHold();
-                  onUnlock(activeProfile.fullName, { isOwner: false });
-                }}
-                className="text-xs font-semibold text-purple-200/75 hover:text-white underline decoration-purple-400/40 underline-offset-4 transition-colors whitespace-nowrap"
-              >
-                Skip Clock-In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  cancelClockInHold();
-                  setPin('');
-                  setPinError('');
-                  setAuthStage('selecting');
-                }}
-                className="text-[11px] font-semibold text-purple-300/60 hover:text-purple-100 transition-colors whitespace-nowrap"
-              >
-                ← Switch Staff
-              </button>
+            <div className="absolute inset-x-0 top-[calc(50%+120px)] z-30 flex justify-center">
+              <div className="flex flex-col items-center justify-center text-center mx-auto w-full gap-2 gm-kpi-fade">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelClockInHold();
+                    onUnlock(activeProfile.fullName, { isOwner: false });
+                  }}
+                  className="text-xs font-semibold text-purple-200/75 hover:text-white underline decoration-purple-400/40 underline-offset-4 transition-colors whitespace-nowrap"
+                >
+                  Skip Clock-In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelClockInHold();
+                    setPin('');
+                    setPinError('');
+                    setAuthStage('selecting');
+                  }}
+                  className="text-[11px] font-semibold text-purple-300/60 hover:text-purple-100 transition-colors whitespace-nowrap"
+                >
+                  ← Switch Staff
+                </button>
+              </div>
             </div>
           )}
         </div>
