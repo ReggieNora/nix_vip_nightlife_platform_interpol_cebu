@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { NixSplashIntro } from '@nix/ui/splash';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -39,6 +40,7 @@ export default function RootLayout({
         />
       </head>
       <body className="h-[100dvh] w-full overflow-hidden overscroll-none touch-manipulation select-none bg-[#090512] font-sans antialiased">
+        <NixSplashIntro />
         {children}
       </body>
     </html>
