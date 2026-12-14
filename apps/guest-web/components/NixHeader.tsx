@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useNixSplashActive } from '@nix/ui/splash';
 import { EVENT_NIGHTS } from '@/lib/mock-data';
 import type { AppMode } from '@/lib/types';
 
@@ -30,6 +31,7 @@ export function NixHeader({
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapTimeRef = useRef<number>(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const isSplashActive = useNixSplashActive();
   const [holding, setHolding] = useState(false);
   const [guestMenuOpen, setGuestMenuOpen] = useState(false);
 
@@ -114,14 +116,22 @@ export function NixHeader({
           onClick={handleClick}
           className="relative z-10 flex flex-col items-center justify-center px-10 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
         >
-          <h1 className="leading-none flex items-center justify-center">
+          <h1
+            className="leading-none flex items-center justify-center"
+            style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+          >
             <img
               data-header-logo
               src="/interpol-logo.png"
               alt="Interpol"
-              className={`h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
+              width={256}
+              height={116}
+              loading="eager"
+              decoding="sync"
+              style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+              className={`h-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
                 isConciergeHeader ? 'w-52 sm:w-64' : 'w-44 sm:w-52'
-              }`}
+              } ${isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
             />
           </h1>
           {holding && (

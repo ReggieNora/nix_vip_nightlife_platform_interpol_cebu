@@ -1,6 +1,15 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 
 const SPLASH_SESSION_KEY = 'nix_splash_seen';
 const PULSE_DURATION_MS = 800;
@@ -8,17 +17,18 @@ const DONE_DURATION_MS = 1450;
 
 type SplashPhase = 'pulse' | 'flying' | 'done';
 
-function shouldForceSplashFromUrl(): boolean {
-  try {
-    return new URLSearchParams(window.location.search).get('splash') === '1';
-  } catch {
-    return false;
-  }
+const NixSplashContext = createContext<boolean>(false);
+
+export function useNixSplashActive(): boolean {
+  return useContext(NixSplashContext);
 }
 
-function hasSeenSplashInSession(): boolean {
+function shouldShowSplashNow(): boolean {
+  if (typeof window === 'undefined') return false;
   try {
-    return window.sessionStorage.getItem(SPLASH_SESSION_KEY) === 'true';
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('splash')) return true;
+    return window.sessionStorage.getItem(SPLASH_SESSION_KEY) !== 'true';
   } catch {
     return false;
   }
@@ -33,17 +43,15 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
 
   const splashLogoRef = useRef<HTMLImageElement | null>(null);
 
-  // Skip immediately (0ms) on mount if already seen in this tab session and ?splash=1 is absent
+  // Immediately skip splash (0ms) on client if already seen in this tab session and ?splash is absent
   useLayoutEffect(() => {
-    if (!shouldForceSplashFromUrl() && hasSeenSplashInSession()) {
+    if (!shouldShowSplashNow()) {
       setPhase('done');
     }
   }, []);
 
   useEffect(() => {
-    if (phase === 'done') return;
-
-    if (!shouldForceSplashFromUrl() && hasSeenSplashInSession()) {
+    if (!shouldShowSplashNow()) {
       setPhase('done');
       return;
     }
@@ -86,18 +94,15 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
     };
   }, []);
 
-  const isActive = phase !== 'done';
+  const isSplashActive = phase !== 'done';
   const isFlying = phase === 'flying';
 
   return (
-    <>
-      {/* Isolate [data-header-logo] until phase === 'done' (1450ms) */}
-      {isActive && <style>{`[data-header-logo] { opacity: 0 !important; }`}</style>}
-
+    <NixSplashContext.Provider value={isSplashActive}>
       {/* Live App Content Underneath */}
       <div className="w-full h-full flex items-center justify-center">{children}</div>
 
-      {isActive && (
+      {isSplashActive && (
         <>
           {/* LAYER A: Solid Backdrop (opacity-100 during 'pulse', fades out over 500ms during 'flying') */}
           <div
@@ -229,6 +234,10 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                   ref={splashLogoRef}
                   src="/interpol-logo.png"
                   alt="Interpol"
+                  width={288}
+                  height={130}
+                  loading="eager"
+                  decoding="sync"
                   className="w-56 sm:w-72 h-auto object-contain relative z-10 select-none pointer-events-none"
                 />
 
@@ -252,6 +261,6 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
           </div>
         </>
       )}
-    </>
+    </NixSplashContext.Provider>
   );
 }

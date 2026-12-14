@@ -13,6 +13,7 @@ import {
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
+import { useNixSplashActive } from '@nix/ui/splash';
 import { BarLastCallModal } from './BarLastCallModal';
 import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
@@ -369,6 +370,7 @@ function playBumpConfirmTone(audioCtxRef: React.MutableRefObject<AudioContext | 
 }
 
 export function BarDispatchKiosk() {
+  const isSplashActive = useNixSplashActive();
   const {
     tickets,
     supabaseSyncStatus,
@@ -1125,13 +1127,23 @@ export function BarDispatchKiosk() {
               aria-hidden="true"
               className="pointer-events-none absolute w-52 h-52 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,rgba(88,28,135,0.08)_44%,transparent_70%)]"
             />
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <div
+              className="absolute inset-0 flex flex-col items-center justify-center text-center"
+              style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+            >
               <h1 className="leading-none flex items-center justify-center">
                 <img
                   data-header-logo
                   src="/interpol-logo.png"
                   alt="Interpol"
-                  className="w-48 sm:w-56 h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)]"
+                  width={224}
+                  height={102}
+                  loading="eager"
+                  decoding="sync"
+                  style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                  className={`w-48 sm:w-56 h-auto object-contain drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)] ${
+                    isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
                 />
               </h1>
             </div>
