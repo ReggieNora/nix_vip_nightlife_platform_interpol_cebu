@@ -127,7 +127,7 @@ export function StaffPinGate({
   onUnlock,
 }: StaffPinGateProps) {
   const [authStage, setAuthStage] = useState<AuthStage>('idle');
-  const [rotationDeg, setRotationDeg] = useState<number>(0);
+  const [activeStaffIndex, setActiveStaffIndex] = useState<number>(0);
   const [isDraggingOrbit, setIsDraggingOrbit] = useState(false);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, true>>({});
   const [pin, setPin] = useState('');
@@ -138,8 +138,12 @@ export function StaffPinGate({
   const [clockInProgress, setClockInProgress] = useState(0);
 
   const orbitStageRef = useRef<HTMLDivElement | null>(null);
+  const wheelRingRef = useRef<HTMLDivElement | null>(null);
+  const nodeCounterRotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const rotationRef = useRef<number>(0);
+  const activeIndexRef = useRef<number>(0);
   const animRafRef = useRef<number | null>(null);
+  const dragRafRef = useRef<number | null>(null);
   const holdRafRef = useRef<number | null>(null);
   const holdStartRef = useRef<number | null>(null);
   const holdCompletedRef = useRef(false);
@@ -151,27 +155,62 @@ export function StaffPinGate({
     pointerId: number;
     startClientX: number;
     startClientY: number;
+    centerX: number;
+    centerY: number;
     lastAngleDeg: number;
-    lastTimestamp: number;
-    velocityDegPerMs: number;
+    pendingAngleDeg: number;
+    samples: Array<{ deltaDeg: number; dtMs: number }>;
+    lastSampleTime: number;
     moved: boolean;
   } | null>(null);
+
+  const applyWheelRotation = useCallback((deg: number, fireHaptic = false) => {
+    rotationRef.current = deg;
+    if (wheelRingRef.current) {
+      wheelRingRef.current.style.transform = `translate3d(0, 0, 0) rotate(${deg.toFixed(3)}deg)`;
+    }
+    const counterTransform = `translate3d(0, 0, 0) rotate(${(-deg).toFixed(3)}deg)`;
+    const nodes = nodeCounterRotRefs.current;
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node) {
+        node.style.transform = counterTransform;
+      }
+    }
+
+    const raw = Math.round(-deg / STEP_DEG);
+    const nextIdx = ((raw % PROFILE_COUNT) + PROFILE_COUNT) % PROFILE_COUNT;
+    if (nextIdx !== activeIndexRef.current) {
+      activeIndexRef.current = nextIdx;
+      setActiveStaffIndex(nextIdx);
+      if (fireHaptic && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(8);
+        } catch {
+          // Ignore unsupported haptic environments
+        }
+      }
+    }
+  }, []);
 
   const stopOrbitAnimation = useCallback(() => {
     if (animRafRef.current !== null) {
       cancelAnimationFrame(animRafRef.current);
       animRafRef.current = null;
     }
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
   }, []);
 
   const animateRotationTo = useCallback(
-    (targetDeg: number, durationMs = 360) => {
+    (targetDeg: number, durationMs = 250) => {
       stopOrbitAnimation();
       const startDeg = rotationRef.current;
       const diff = targetDeg - startDeg;
       if (Math.abs(diff) < 0.05) {
-        rotationRef.current = targetDeg;
-        setRotationDeg(targetDeg);
+        applyWheelRotation(targetDeg, false);
         return;
       }
 
@@ -179,23 +218,21 @@ export function StaffPinGate({
       const tick = (now: number) => {
         const elapsed = now - startTime;
         const t = Math.min(1, elapsed / durationMs);
-        // Smooth cubic-bezier-like ease-out with gentle magnetic settle
+        // Fast cubic-bezier-like ease-out (~250ms) with crisp magnetic settle
         const eased = 1 - Math.pow(1 - t, 3);
         const current = startDeg + diff * eased;
-        rotationRef.current = current;
-        setRotationDeg(current);
+        applyWheelRotation(current, true);
         if (t < 1) {
           animRafRef.current = requestAnimationFrame(tick);
         } else {
-          rotationRef.current = targetDeg;
-          setRotationDeg(targetDeg);
+          applyWheelRotation(targetDeg, false);
           animRafRef.current = null;
         }
       };
 
       animRafRef.current = requestAnimationFrame(tick);
     },
-    [stopOrbitAnimation]
+    [applyWheelRotation, stopOrbitAnimation]
   );
 
   const cancelClockInHold = useCallback(() => {
@@ -219,15 +256,16 @@ export function StaffPinGate({
       unlockTimerRef.current = null;
     }
     holdCompletedRef.current = false;
-    rotationRef.current = 0;
-    setRotationDeg(0);
+    activeIndexRef.current = 0;
+    applyWheelRotation(0, false);
+    setActiveStaffIndex(0);
     setAuthStage('idle');
     setIsDraggingOrbit(false);
     setPin('');
     setPinError('');
     setUnlockedName('');
     setClockInProgress(0);
-  }, [cancelClockInHold, resetNonce, stopOrbitAnimation]);
+  }, [applyWheelRotation, cancelClockInHold, resetNonce, stopOrbitAnimation]);
 
   // Cleanup animation frames & timers on unmount
   useEffect(() => {
@@ -238,11 +276,7 @@ export function StaffPinGate({
     };
   }, [stopOrbitAnimation]);
 
-  const activeIndex = useMemo(() => {
-    const raw = Math.round(-rotationDeg / STEP_DEG);
-    return ((raw % PROFILE_COUNT) + PROFILE_COUNT) % PROFILE_COUNT;
-  }, [rotationDeg]);
-
+  const activeIndex = activeStaffIndex;
   const activeProfile = ORB_STAFF_PROFILES[activeIndex] ?? ORB_STAFF_PROFILES[0];
   const isOwnerActive = activeProfile.isOwner;
 
@@ -265,10 +299,20 @@ export function StaffPinGate({
       const currentPosOfIndex = (index * STEP_DEG + rotationRef.current) % 360;
       const deltaToTop = wrapAngleDelta(-currentPosOfIndex);
       const targetDeg = rotationRef.current + deltaToTop;
-      animateRotationTo(targetDeg, 380);
+      animateRotationTo(targetDeg, 250);
     },
     [animateRotationTo]
   );
+
+  const scheduleDragFrame = useCallback(() => {
+    if (dragRafRef.current !== null) return;
+    dragRafRef.current = requestAnimationFrame(() => {
+      dragRafRef.current = null;
+      const drag = dragStateRef.current;
+      if (!drag || !drag.moved) return;
+      applyWheelRotation(drag.pendingAngleDeg, true);
+    });
+  }, [applyWheelRotation]);
 
   const handleOrbitPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (authStage !== 'selecting') return;
@@ -287,9 +331,12 @@ export function StaffPinGate({
       pointerId: e.pointerId,
       startClientX: e.clientX,
       startClientY: e.clientY,
+      centerX: cx,
+      centerY: cy,
       lastAngleDeg: angleDeg,
-      lastTimestamp: performance.now(),
-      velocityDegPerMs: 0,
+      pendingAngleDeg: rotationRef.current,
+      samples: [],
+      lastSampleTime: performance.now(),
       moved: false,
     };
 
@@ -304,12 +351,6 @@ export function StaffPinGate({
     const drag = dragStateRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
 
-    const stageEl = orbitStageRef.current;
-    if (!stageEl) return;
-    const rect = stageEl.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-
     const distMoved = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
     if (!drag.moved && distMoved > 7) {
       drag.moved = true;
@@ -318,27 +359,31 @@ export function StaffPinGate({
 
     if (!drag.moved) return;
 
-    const angleDeg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+    const angleDeg = (Math.atan2(e.clientY - drag.centerY, e.clientX - drag.centerX) * 180) / Math.PI;
     const deltaDeg = wrapAngleDelta(angleDeg - drag.lastAngleDeg);
     const now = performance.now();
-    const dt = Math.max(1, now - drag.lastTimestamp);
+    const dtMs = Math.max(1, now - drag.lastSampleTime);
 
     drag.lastAngleDeg = angleDeg;
-    drag.lastTimestamp = now;
-    // Exponentially smoothed angular velocity for silky inertia
-    const instantVel = deltaDeg / dt;
-    drag.velocityDegPerMs = drag.velocityDegPerMs * 0.55 + instantVel * 0.45;
+    drag.lastSampleTime = now;
+    drag.pendingAngleDeg += deltaDeg;
+    drag.samples.push({ deltaDeg, dtMs });
+    if (drag.samples.length > 3) {
+      drag.samples.shift();
+    }
 
-    const nextRot = rotationRef.current + deltaDeg;
-    rotationRef.current = nextRot;
-    setRotationDeg(nextRot);
+    scheduleDragFrame();
   };
 
   const handleOrbitPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragStateRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
-    const { moved, velocityDegPerMs } = drag;
+    const { moved, samples, pendingAngleDeg } = drag;
     dragStateRef.current = null;
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
     setIsDraggingOrbit(false);
 
     try {
@@ -351,11 +396,20 @@ export function StaffPinGate({
 
     if (moved) {
       suppressBubbleClickUntilRef.current = Date.now() + 220;
-      // Project rotational inertia and magnetically snap to nearest profile detent
-      const inertiaDeg = Math.max(-160, Math.min(160, velocityDegPerMs * 165));
-      const projected = rotationRef.current + inertiaDeg;
-      const snappedDeg = Math.round(projected / STEP_DEG) * STEP_DEG;
-      animateRotationTo(snappedDeg, 360);
+      applyWheelRotation(pendingAngleDeg, false);
+
+      // Compute angular velocity from the last 2-3 pointer samples
+      let totalDelta = 0;
+      let totalDt = 0;
+      for (let i = 0; i < samples.length; i++) {
+        totalDelta += samples[i].deltaDeg;
+        totalDt += samples[i].dtMs;
+      }
+      const velocity = totalDt > 0 ? totalDelta / totalDt : 0;
+      const inertiaDeg = Math.max(-180, Math.min(180, velocity * 140));
+      const projectedAngle = rotationRef.current + inertiaDeg;
+      const snappedDeg = Math.round(projectedAngle / STEP_DEG) * STEP_DEG;
+      animateRotationTo(snappedDeg, 250);
     }
   };
 
@@ -366,11 +420,11 @@ export function StaffPinGate({
 
     const now = Date.now();
     if (now < wheelCooldownUntilRef.current) return;
-    wheelCooldownUntilRef.current = now + 260;
+    wheelCooldownUntilRef.current = now + 240;
 
     const direction = dominant > 0 ? -1 : 1;
     const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
-    animateRotationTo(currentDetent + direction * STEP_DEG, 320);
+    animateRotationTo(currentDetent + direction * STEP_DEG, 250);
   };
 
   const handleCenterOrbPress = () => {
@@ -668,8 +722,12 @@ export function StaffPinGate({
         onPointerUp={handleOrbitPointerEnd}
         onPointerCancel={handleOrbitPointerEnd}
         onWheel={handleOrbitWheel}
-        style={{ touchAction: 'none' }}
-        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-visible pb-12 ${
+        style={{
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+        }}
+        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-visible pb-12 select-none ${
           authStage === 'selecting'
             ? isDraggingOrbit
               ? 'cursor-grabbing'
@@ -677,18 +735,30 @@ export function StaffPinGate({
             : ''
         }`}
       >
-        {/* FREE-FLOATING STAFF PROFILE BUBBLES (Bloom from (0,0) & collapse cleanly back inside) */}
+        {/* STATIC NON-ROTATING AMBIENT GLOW LAYER (GPU-Friendly — Never Re-Rasterized During Drag) */}
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute w-[340px] h-[340px] rounded-full blur-2xl transition-opacity duration-500 ${
+            bubblesBloomed ? 'opacity-100' : 'opacity-0'
+          } bg-[radial-gradient(circle,rgba(168,85,247,0.16)_0%,rgba(251,191,36,0.08)_46%,transparent_72%)]`}
+        />
+
+        {/* GPU-COMPOSITED ROTATING ORBITAL RING (Zero React Re-Renders on Drag) */}
         <div
+          ref={wheelRingRef}
           aria-hidden={!bubblesBloomed}
+          style={{
+            transform: `translate3d(0, 0, 0) rotate(${rotationRef.current.toFixed(3)}deg)`,
+            willChange: 'transform',
+          }}
           className={`pointer-events-none absolute inset-0 flex items-center justify-center pb-12 ${
             bubblesBloomed ? 'z-10' : 'z-0'
           }`}
         >
           {ORB_STAFF_PROFILES.map((profile, idx) => {
-            const angleDeg = idx * STEP_DEG + rotationDeg - 90;
-            const rad = (angleDeg * Math.PI) / 180;
-            const x = Math.cos(rad) * ORBIT_RADIUS_PX;
-            const y = Math.sin(rad) * ORBIT_RADIUS_PX;
+            const staticAngleRad = ((idx * STEP_DEG - 90) * Math.PI) / 180;
+            const x = Math.cos(staticAngleRad) * ORBIT_RADIUS_PX;
+            const y = Math.sin(staticAngleRad) * ORBIT_RADIUS_PX;
             const isActive = idx === activeIndex;
 
             const tx = bubblesBloomed ? x : 0;
@@ -703,87 +773,100 @@ export function StaffPinGate({
                   transform: `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`,
                   opacity,
                   transition: isDraggingOrbit
-                    ? 'opacity 180ms ease'
+                    ? 'none'
                     : bubblesBloomed
-                      ? `transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) ${idx * 24}ms, opacity 320ms ease ${idx * 20}ms`
-                      : 'transform 360ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease',
+                      ? `transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1) ${idx * 20}ms, opacity 260ms ease ${idx * 16}ms`
+                      : 'transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease',
                   willChange: 'transform, opacity',
                 }}
                 className={`absolute flex items-center justify-center ${
                   isActive ? 'z-20' : 'z-10'
                 }`}
               >
+                {/* Counter-Rotated Node Wrapper (Kept Upright via Direct RAF DOM Transform) */}
                 <div
-                  className={bubblesBloomed && !isDraggingOrbit ? 'staff-bubble-float' : ''}
+                  ref={(el) => {
+                    nodeCounterRotRefs.current[idx] = el;
+                  }}
                   style={{
-                    animationDuration: `${profile.floatDurationSec}s`,
-                    animationDelay: `${profile.floatDelaySec}s`,
+                    transform: `translate3d(0, 0, 0) rotate(${(-rotationRef.current).toFixed(3)}deg)`,
+                    willChange: 'transform',
                   }}
                 >
-                  <button
-                    type="button"
-                    tabIndex={authStage === 'selecting' ? 0 : -1}
-                    aria-label={`Select ${profile.shortName}, ${profile.role}`}
-                    aria-pressed={isActive}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (Date.now() < suppressBubbleClickUntilRef.current) return;
-                      if (authStage !== 'selecting') return;
-                      if (isActive) {
-                        setPin('');
-                        setPinError('');
-                        setAuthStage('pin');
-                      } else {
-                        snapToProfileIndex(idx);
-                      }
+                  <div
+                    className={bubblesBloomed && !isDraggingOrbit ? 'staff-bubble-float' : ''}
+                    style={{
+                      animationDuration: `${profile.floatDurationSec}s`,
+                      animationDelay: `${profile.floatDelaySec}s`,
                     }}
-                    className={`pointer-events-auto group flex flex-col items-center gap-1 focus:outline-none cursor-pointer ${
-                      bubblesBloomed ? '' : 'pointer-events-none'
-                    }`}
                   >
-                    <div
-                      className={`relative p-1 rounded-full backdrop-blur-md transition-all duration-300 ${
-                        isActive
-                          ? 'bg-amber-400/20 ring-2 ring-amber-300/90 shadow-[0_0_28px_rgba(251,191,36,0.55),0_0_16px_rgba(168,85,247,0.35)]'
-                          : 'bg-white/[0.06] ring-1 ring-purple-300/25 hover:ring-purple-300/55 shadow-[0_10px_26px_rgba(0,0,0,0.6)]'
+                    <button
+                      type="button"
+                      tabIndex={authStage === 'selecting' ? 0 : -1}
+                      aria-label={`Select ${profile.shortName}, ${profile.role}`}
+                      aria-pressed={isActive}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (Date.now() < suppressBubbleClickUntilRef.current) return;
+                        if (authStage !== 'selecting') return;
+                        if (isActive) {
+                          setPin('');
+                          setPinError('');
+                          setAuthStage('pin');
+                        } else {
+                          snapToProfileIndex(idx);
+                        }
+                      }}
+                      className={`pointer-events-auto group flex flex-col items-center gap-1 focus:outline-none cursor-pointer ${
+                        bubblesBloomed ? '' : 'pointer-events-none'
                       }`}
                     >
-                      {renderProfileAvatar(profile, 'w-12 h-12', 'text-sm')}
-                      {!profile.isOwner && (
-                        <span
-                          aria-hidden="true"
-                          className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#090512] ${
-                            profile.staffProfileId &&
-                            attendanceRecords[profile.staffProfileId] &&
-                            !attendanceRecords[profile.staffProfileId].clockedIn &&
-                            !evaluateClockInEligibility(attendanceRecords[profile.staffProfileId])
-                              .canClockIn
-                              ? 'bg-rose-400'
-                              : 'bg-emerald-400'
-                          }`}
-                        />
-                      )}
-                    </div>
-
-                    <div className="px-2 py-0.5 rounded-full bg-[#090512]/80 backdrop-blur-md text-center leading-tight">
-                      <span
-                        className={`block text-[10.5px] font-display font-extrabold whitespace-nowrap transition-colors ${
+                      <div
+                        className={`relative p-1 rounded-full ${
+                          isDraggingOrbit ? '' : 'transition-colors duration-200'
+                        } ${
                           isActive
-                            ? 'text-amber-100'
-                            : 'text-purple-100/85 group-hover:text-white'
+                            ? 'bg-amber-400/20 ring-2 ring-amber-300/90'
+                            : 'bg-[#120926]/90 ring-1 ring-purple-300/30 hover:ring-purple-300/60'
                         }`}
                       >
-                        {profile.shortName}
-                      </span>
-                      <span
-                        className={`block text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap ${
-                          isActive ? 'text-amber-300/90' : 'text-purple-300/60'
-                        }`}
-                      >
-                        {profile.role}
-                      </span>
-                    </div>
-                  </button>
+                        {renderProfileAvatar(profile, 'w-12 h-12', 'text-sm')}
+                        {!profile.isOwner && (
+                          <span
+                            aria-hidden="true"
+                            className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#090512] ${
+                              profile.staffProfileId &&
+                              attendanceRecords[profile.staffProfileId] &&
+                              !attendanceRecords[profile.staffProfileId].clockedIn &&
+                              !evaluateClockInEligibility(attendanceRecords[profile.staffProfileId])
+                                .canClockIn
+                                ? 'bg-rose-400'
+                                : 'bg-emerald-400'
+                            }`}
+                          />
+                        )}
+                      </div>
+
+                      <div className="px-2 py-0.5 rounded-full bg-[#090512]/90 text-center leading-tight">
+                        <span
+                          className={`block text-[10.5px] font-display font-extrabold whitespace-nowrap ${
+                            isActive
+                              ? 'text-amber-100'
+                              : 'text-purple-100/85 group-hover:text-white'
+                          }`}
+                        >
+                          {profile.shortName}
+                        </span>
+                        <span
+                          className={`block text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap ${
+                            isActive ? 'text-amber-300/90' : 'text-purple-300/60'
+                          }`}
+                        >
+                          {profile.role}
+                        </span>
+                      </div>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
