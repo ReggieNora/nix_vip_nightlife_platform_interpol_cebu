@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 const SPLASH_SESSION_KEY = 'nix_splash_seen';
 const PULSE_DURATION_MS = 800;
@@ -26,11 +26,10 @@ function hasSeenSplashInSession(): boolean {
 
 export function NixSplashIntro({ children }: { children?: ReactNode }) {
   const [phase, setPhase] = useState<SplashPhase>('pulse');
-  const [flyTransform, setFlyTransform] = useState<{
-    deltaX: number;
-    deltaY: number;
-    targetScale: number;
-  } | null>(null);
+  const [flightTarget, setFlightTarget] = useState<{
+    dy: number;
+    scale: number;
+  }>({ dy: -260, scale: 0.45 });
 
   const splashLogoRef = useRef<HTMLImageElement | null>(null);
 
@@ -52,36 +51,21 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
     const flyTimer = window.setTimeout(() => {
       const splashEl = splashLogoRef.current;
       const headerLogoEl = document.querySelector<HTMLElement>('[data-header-logo]');
+      const fallbackDy = Math.round(-(window.innerHeight / 2) + 48);
 
-      if (splashEl) {
+      if (splashEl && headerLogoEl) {
+        const headerRect = headerLogoEl.getBoundingClientRect();
         const splashRect = splashEl.getBoundingClientRect();
-        const splashCenterX = splashRect.left + splashRect.width / 2;
-        const splashCenterY = splashRect.top + splashRect.height / 2;
 
-        if (headerLogoEl) {
-          const targetRect = headerLogoEl.getBoundingClientRect();
-          if (targetRect.width > 0 && splashRect.width > 0) {
-            const targetCenterX = targetRect.left + targetRect.width / 2;
-            const targetCenterY = targetRect.top + targetRect.height / 2;
-            setFlyTransform({
-              deltaX: Math.round(targetCenterX - splashCenterX),
-              deltaY: Math.round(targetCenterY - splashCenterY),
-              targetScale: Math.max(0.28, Math.min(1.15, targetRect.width / splashRect.width)),
-            });
-          } else {
-            setFlyTransform({
-              deltaX: 0,
-              deltaY: Math.round(56 - splashCenterY),
-              targetScale: 0.8,
-            });
-          }
+        if (headerRect.width > 0 && splashRect.width > 0) {
+          const dy = Math.round(headerRect.top + headerRect.height / 2 - window.innerHeight / 2);
+          const scale = Math.max(0.28, Math.min(1.15, headerRect.width / splashRect.width));
+          setFlightTarget({ dy, scale });
         } else {
-          setFlyTransform({
-            deltaX: 0,
-            deltaY: Math.round(56 - splashCenterY),
-            targetScale: 0.8,
-          });
+          setFlightTarget({ dy: fallbackDy, scale: 0.45 });
         }
+      } else {
+        setFlightTarget({ dy: fallbackDy, scale: 0.45 });
       }
 
       setPhase('flying');
@@ -107,7 +91,7 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
 
   return (
     <>
-      {/* Keep [data-header-logo] invisible during Phases 1 & 2, flipping to opacity-100 at 1450ms */}
+      {/* Isolate [data-header-logo] until phase === 'done' (1450ms) */}
       {isActive && <style>{`[data-header-logo] { opacity: 0 !important; }`}</style>}
 
       {/* Live App Content Underneath */}
@@ -118,29 +102,36 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
           {/* LAYER A: Solid Backdrop (opacity-100 during 'pulse', fades out over 500ms during 'flying') */}
           <div
             aria-hidden="true"
+            style={{ backgroundColor: '#07050f' }}
             className={`fixed inset-0 z-40 bg-[#07050f] transition-opacity duration-500 ease-out pointer-events-none ${
               isFlying ? 'opacity-0' : 'opacity-100'
             }`}
           />
 
-          {/* LAYER B: Flying Logo & Subtitle Starting at Center Orb Position (top: 62%) */}
+          {/* LAYER B: Full-Screen Centering Flex Container (Dead-Center x=50%, y=50%) */}
           <div
             aria-hidden="true"
-            className="fixed inset-0 z-50 pointer-events-none overflow-hidden"
+            style={
+              {
+                '--flight-dy': `${flightTarget.dy}px`,
+                '--flight-scale': `${flightTarget.scale.toFixed(4)}`,
+              } as CSSProperties
+            }
+            className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center overflow-hidden"
           >
             <style>{`
-              @keyframes nixCinematicLogoPulse {
+              @keyframes nixSplashPulseScale {
                 0% {
                   opacity: 0;
                   transform: translate3d(0, 0, 0) scale(0.86);
                 }
                 38% {
                   opacity: 1;
-                  transform: translate3d(0, 0, 0) scale(0.7);
+                  transform: translate3d(0, 0, 0) scale(0.75);
                 }
                 72% {
                   opacity: 1;
-                  transform: translate3d(0, 0, 0) scale(1.22);
+                  transform: translate3d(0, 0, 0) scale(1.2);
                 }
                 100% {
                   opacity: 1;
@@ -185,8 +176,8 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                   transform: translate3d(0, 0, 0);
                 }
               }
-              .nix-cinematic-logo {
-                animation: nixCinematicLogoPulse 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+              .nix-pulse-wrapper {
+                animation: nixSplashPulseScale 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
                 will-change: transform, opacity;
               }
               .nix-volumetric-globe {
@@ -207,20 +198,19 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
               }
             `}</style>
 
-            {/* Anchored at Exact Center Orb Vertical Position (top: 62%, left: 50%) */}
-            <div className="absolute left-1/2 top-[62%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center">
-              {/* Logo Wrapper: Glides Upward over 600ms (800ms -> 1400ms) into [data-header-logo] */}
-              <div
-                style={{
-                  transform:
-                    isFlying && flyTransform
-                      ? `translate3d(${flyTransform.deltaX}px, ${flyTransform.deltaY}px, 0) scale(${flyTransform.targetScale.toFixed(4)})`
-                      : 'translate3d(0, 0, 0) scale(1)',
-                  transition: 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  willChange: 'transform',
-                }}
-                className="relative inline-flex items-center justify-center"
-              >
+            {/* OUTER FLIGHT WRAPPER: Controls ONLY the vertical slide & scale into [data-header-logo] */}
+            <div
+              style={{
+                transform: isFlying
+                  ? 'translate3d(0, var(--flight-dy), 0) scale(var(--flight-scale))'
+                  : 'translate3d(0, 0, 0) scale(1)',
+                transition: 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1)',
+                willChange: 'transform',
+              }}
+              className="relative flex flex-col items-center justify-center"
+            >
+              {/* INNER PULSE WRAPPER: Controls ONLY the initial bass-drop pulse (scale 0.75 -> 1.2 -> 1.0) */}
+              <div className="nix-pulse-wrapper relative flex flex-col items-center justify-center">
                 {/* Volumetric Glow + Dual Subwoofer Rings (Fade Out in 150ms on 'flying') */}
                 <div
                   aria-hidden="true"
@@ -239,24 +229,24 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                   ref={splashLogoRef}
                   src="/interpol-logo.png"
                   alt="Interpol"
-                  className="nix-cinematic-logo w-56 sm:w-72 h-auto object-contain relative z-10 select-none pointer-events-none"
+                  className="w-56 sm:w-72 h-auto object-contain relative z-10 select-none pointer-events-none"
                 />
-              </div>
 
-              {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out in 150ms on 'flying') */}
-              <div
-                className={`mt-5 flex flex-col items-center gap-2.5 transition-opacity duration-150 ease-out ${
-                  isFlying ? 'opacity-0' : 'opacity-100'
-                }`}
-              >
-                <div className="nix-gold-subtitle-in flex items-center justify-center gap-2 w-44">
-                  <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-amber-300/65" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300/90 shadow-[0_0_8px_rgba(251,191,36,0.75)]" />
-                  <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-amber-300/65" />
+                {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out in 150ms on 'flying') */}
+                <div
+                  className={`absolute top-full mt-5 flex flex-col items-center gap-2.5 transition-opacity duration-150 ease-out ${
+                    isFlying ? 'opacity-0' : 'opacity-100'
+                  }`}
+                >
+                  <div className="nix-gold-subtitle-in flex items-center justify-center gap-2 w-44">
+                    <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-amber-300/65" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300/90 shadow-[0_0_8px_rgba(251,191,36,0.75)]" />
+                    <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-amber-300/65" />
+                  </div>
+                  <p className="nix-gold-subtitle-in font-sans text-[11px] sm:text-xs font-medium tracking-[0.28em] text-amber-300/90 uppercase whitespace-nowrap select-none">
+                    POWERED BY NIX
+                  </p>
                 </div>
-                <p className="nix-gold-subtitle-in font-sans text-[11px] sm:text-xs font-medium tracking-[0.28em] text-amber-300/90 uppercase select-none">
-                  POWERED BY NIX
-                </p>
               </div>
             </div>
           </div>
