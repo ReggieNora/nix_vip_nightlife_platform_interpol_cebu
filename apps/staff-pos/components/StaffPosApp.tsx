@@ -479,6 +479,7 @@ export function StaffPosApp() {
 
   const {
     shift: venueShift,
+    lastCallRemainingMs,
     lastCallCountdownLabel,
     reopenShift: reopenVenueShift,
   } = useVenueShift({
@@ -2183,6 +2184,9 @@ export function StaffPosApp() {
                 barClosed={isBarClosedForNight}
                 shiftStatus={venueShift.shift_status}
                 lastCallCountdownLabel={lastCallCountdownLabel}
+                lastCallRemainingMs={lastCallRemainingMs}
+                lastCallStartedAt={venueShift.last_call_started_at}
+                lastCallEndsAt={venueShift.last_call_ends_at}
                 floorAssignments={floorAssignments}
                 isClockedIn={Boolean(activeAttendance?.clockedIn)}
                 onUniversalOrbClockOut={

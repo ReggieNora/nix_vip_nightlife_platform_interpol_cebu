@@ -56,6 +56,9 @@ interface StaffFloorStageProps {
   barClosed?: boolean;
   shiftStatus?: VenueShiftStatus;
   lastCallCountdownLabel?: string;
+  lastCallRemainingMs?: number;
+  lastCallStartedAt?: string | null;
+  lastCallEndsAt?: string | null;
   floorAssignments?: Record<string, FloorServerKey>;
   isClockedIn?: boolean;
   onUniversalOrbClockOut?: (timestampIso: string) => void;
@@ -334,6 +337,9 @@ export function StaffFloorStage({
   barClosed = false,
   shiftStatus = 'OPEN',
   lastCallCountdownLabel,
+  lastCallRemainingMs = 0,
+  lastCallStartedAt,
+  lastCallEndsAt,
   floorAssignments,
   isClockedIn = false,
   onUniversalOrbClockOut,
@@ -1169,7 +1175,7 @@ export function StaffFloorStage({
       return `${heroAction.boothCode} • TAP TO REVIEW & BILL OUT`;
     }
     if (shiftStatus === 'LAST_CALL' && lastCallCountdownLabel) {
-      return `${heroAction.boothCode} • LAST CALL ${lastCallCountdownLabel}`;
+      return `LAST CALL • ${lastCallCountdownLabel}`;
     }
     return `TAP TO ORDER FOR ${heroAction.boothCode}`;
   }, [barClosed, heroAction, lastCallCountdownLabel, shiftStatus]);
@@ -1196,6 +1202,19 @@ export function StaffFloorStage({
   );
   const clockOutDashOffset = CLOCK_OUT_RING_CIRCUMFERENCE * (1 - clockOutProgress);
   const isPouringOrb = heroAction.kind === 'pouring' && !isClockOutOverride;
+  const isLastCallOrb =
+    shiftStatus === 'LAST_CALL' && !isClockOutOverride && heroAction.kind === 'idle_add_drink';
+  const lastCallShadedDeg = useMemo(() => {
+    if (!isLastCallOrb) return 0;
+    const startMs = lastCallStartedAt ? new Date(lastCallStartedAt).getTime() : 0;
+    const endMs = lastCallEndsAt ? new Date(lastCallEndsAt).getTime() : 0;
+    const totalMs =
+      Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+        ? endMs - startMs
+        : 30 * 60 * 1000;
+    const elapsedMs = Math.max(0, totalMs - Math.max(0, lastCallRemainingMs));
+    return Math.max(0, Math.min(360, (elapsedMs / totalMs) * 360));
+  }, [isLastCallOrb, lastCallEndsAt, lastCallRemainingMs, lastCallStartedAt]);
   const isFocusedOwners = Boolean(
     focusedBooth && normalizeBoothCode(focusedBooth.code) === "OWNER'S TABLE"
   );
@@ -1596,6 +1615,17 @@ export function StaffFloorStage({
                 </svg>
               </span>
             </span>
+
+            {/* Last Call Radial/Conic Closing Circular Shading Sweep (z-10) */}
+            {isLastCallOrb && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full z-10"
+                style={{
+                  background: `conic-gradient(rgba(9, 5, 18, 0.58) 0deg, rgba(9, 5, 18, 0.58) ${lastCallShadedDeg.toFixed(1)}deg, transparent ${lastCallShadedDeg.toFixed(1)}deg, transparent 360deg)`,
+                }}
+              />
+            )}
 
             {/* Crisp White Foreground Content (z-20) */}
             {isClockOutDone ? (

@@ -89,12 +89,12 @@ export function NixHeader({
   return (
     <header
       className={`relative z-50 shrink-0 bg-transparent overflow-visible ${
-        isConciergeHeader ? 'px-4 pt-5 pb-3 min-h-[138px]' : 'px-3 pt-2.5 pb-1.5'
+        isConciergeHeader ? 'px-4 pt-4 pb-2 min-h-[144px]' : 'px-3 pt-2.5 pb-1.5'
       }`}
     >
       <div
         className={`relative flex items-center justify-center overflow-visible ${
-          isConciergeHeader ? 'min-h-[114px]' : 'min-h-[96px]'
+          isConciergeHeader ? 'min-h-[124px]' : 'min-h-[96px]'
         }`}
       >
         {/* Soft Radial Ambient Purple Backlight + Full Unclipped Interpol Black-Cat Emblem */}

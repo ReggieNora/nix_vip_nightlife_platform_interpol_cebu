@@ -21,9 +21,9 @@ import {
 import { formatPHP } from '@/lib/mock-data';
 import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 
-const DRAWER_PEEK_HEIGHT = 120;
+const DRAWER_PEEK_HEIGHT = 144;
 const RADIAL_HOLD_MS = 300;
-const RADIAL_CHARGE_RING_RADIUS = 96;
+const RADIAL_CHARGE_RING_RADIUS = 102;
 const RADIAL_CHARGE_RING_CIRCUMFERENCE = 2 * Math.PI * RADIAL_CHARGE_RING_RADIUS;
 
 interface RadialSatelliteSpec {
@@ -234,6 +234,8 @@ export function VipPassOverlay({
   const [avatarFailedId, setAvatarFailedId] = useState<string | null>(null);
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [drawerPanelTab, setDrawerPanelTab] = useState<'tab' | 'menu'>('tab');
+  const [flipBarBeat, setFlipBarBeat] = useState<'tab' | 'consumable'>('tab');
+  const [flipBarPaused, setFlipBarPaused] = useState(false);
   const [guestMenuCategory, setGuestMenuCategory] = useState<'all' | DrinkCatalogCategory>('all');
   const [guestMenuSearch, setGuestMenuSearch] = useState<string>('');
   const [guestMenuServeMode, setGuestMenuServeMode] = useState<Record<string, CartServeMode>>({});
@@ -311,7 +313,11 @@ export function VipPassOverlay({
     enabled: open && Boolean(booking),
   });
 
-  const { shift: venueShift, lastCallCountdownLabel } = useVenueShift({
+  const {
+    shift: venueShift,
+    lastCallCountdownLabel,
+    lastCallRemainingMs,
+  } = useVenueShift({
     venueId,
     pollIntervalMs: 3000,
     enabled: open && Boolean(booking) && isCheckedIn,
@@ -320,6 +326,35 @@ export function VipPassOverlay({
   const isGuestLastCall = venueShift.shift_status === 'LAST_CALL';
   const isGuestBarClosed =
     venueShift.shift_status === 'BAR_CLOSED' || venueShift.shift_status === 'RECONCILED';
+
+  // Alternate Live Tab (100% fill) <-> Consumable Meter (consumedPercent% fill) every 3.5s
+  useEffect(() => {
+    if (!open || !isCheckedIn || drawerPanelTab !== 'tab' || flipBarPaused) return;
+    const timer = window.setInterval(() => {
+      setFlipBarBeat((prev) => (prev === 'tab' ? 'consumable' : 'tab'));
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [open, isCheckedIn, drawerPanelTab, flipBarPaused]);
+  const guestLastCallShadedDeg = useMemo(() => {
+    if (!isGuestLastCall) return 0;
+    const startMs = venueShift.last_call_started_at
+      ? new Date(venueShift.last_call_started_at).getTime()
+      : 0;
+    const endMs = venueShift.last_call_ends_at
+      ? new Date(venueShift.last_call_ends_at).getTime()
+      : 0;
+    const totalMs =
+      Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+        ? endMs - startMs
+        : 30 * 60 * 1000;
+    const elapsedMs = Math.max(0, totalMs - Math.max(0, lastCallRemainingMs));
+    return Math.max(0, Math.min(360, (elapsedMs / totalMs) * 360));
+  }, [
+    isGuestLastCall,
+    lastCallRemainingMs,
+    venueShift.last_call_ends_at,
+    venueShift.last_call_started_at,
+  ]);
 
   // Reset modal overlay, bottom sheet snap state & pager wheel cleanly whenever pass closes or stage changes
   useEffect(() => {
@@ -1721,40 +1756,6 @@ export function VipPassOverlay({
                 className="flex-1 min-h-0 w-full flex flex-col items-center justify-center touch-none select-none"
                 style={{ touchAction: 'none', userSelect: 'none' }}
               >
-                {/* LAST CALL / BAR CLOSED Guest Prompt Pill */}
-                {isGuestLastCall && (
-                  <div className="mb-4 px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-300/60 shadow-[0_0_24px_rgba(245,158,11,0.28)] flex items-center gap-2.5 max-w-[348px]">
-                    <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold tracking-wide text-amber-100 tabular-nums whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse shrink-0" />
-                      Last Call • {lastCallCountdownLabel} left for final orders
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawerPanelTab('menu');
-                        setDrawerSnap('expanded');
-                      }}
-                      className="shrink-0 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-[9.5px] uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
-                    >
-                      Order Final Round
-                    </button>
-                  </div>
-                )}
-
-                {isGuestBarClosed && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerPanelTab('tab');
-                      setDrawerSnap('expanded');
-                    }}
-                    className="mb-4 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-purple-300/35 shadow-[0_0_22px_rgba(168,85,247,0.18)] text-[11px] font-extrabold tracking-wide text-purple-100 flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
-                    <span>Bar Closed • Review &amp; Settle Tab</span>
-                  </button>
-                )}
-
                 {/* Unified Circular Hero Orb + Press-and-Hold 4-Satellite Radial Menu */}
                 <div className="relative flex items-center justify-center touch-none select-none">
                   {/* Subtle Ambient Radial Backdrop When Satellites Bloom */}
@@ -1768,8 +1769,8 @@ export function VipPassOverlay({
                   {/* Subtle Radial Hold Charge Ring (0ms -> 300ms) */}
                   {(isRadialCharging || isRadialOpen) && (
                     <svg
-                      className="pointer-events-none absolute w-[206px] h-[206px] -rotate-90 z-20 overflow-visible"
-                      viewBox="0 0 206 206"
+                      className="pointer-events-none absolute w-[220px] h-[220px] -rotate-90 z-20 overflow-visible"
+                      viewBox="0 0 220 220"
                       aria-hidden="true"
                     >
                       <defs>
@@ -1780,16 +1781,16 @@ export function VipPassOverlay({
                         </linearGradient>
                       </defs>
                       <circle
-                        cx="103"
-                        cy="103"
+                        cx="110"
+                        cy="110"
                         r={RADIAL_CHARGE_RING_RADIUS}
                         fill="none"
                         stroke={isOwnersTable ? 'rgba(229,184,105,0.22)' : 'rgba(192,132,252,0.22)'}
                         strokeWidth="3"
                       />
                       <circle
-                        cx="103"
-                        cy="103"
+                        cx="110"
+                        cy="110"
                         r={RADIAL_CHARGE_RING_RADIUS}
                         fill="none"
                         stroke="url(#guest-radial-charge-ring)"
@@ -1835,15 +1836,57 @@ export function VipPassOverlay({
                     );
                   })}
 
+                  {/* Owner's Table Champagne-Gold Consumable Progress Arc Around Hero Orb */}
+                  {!isRadialOpen && !isRadialCharging && isOwnersTable && (
+                    <svg
+                      className="pointer-events-none absolute w-[220px] h-[220px] -rotate-90 z-20 overflow-visible"
+                      viewBox="0 0 220 220"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <linearGradient id="guest-orb-owners-gold-arc" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#C8943E" />
+                          <stop offset="55%" stopColor="#E5B869" />
+                          <stop offset="100%" stopColor="#F7DC9E" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="110"
+                        cy="110"
+                        r={RADIAL_CHARGE_RING_RADIUS}
+                        fill="none"
+                        stroke="rgba(229, 184, 105, 0.24)"
+                        strokeWidth="3.5"
+                      />
+                      <circle
+                        cx="110"
+                        cy="110"
+                        r={RADIAL_CHARGE_RING_RADIUS}
+                        fill="none"
+                        stroke="url(#guest-orb-owners-gold-arc)"
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                        strokeDasharray={RADIAL_CHARGE_RING_CIRCUMFERENCE}
+                        strokeDashoffset={
+                          RADIAL_CHARGE_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, minSpendPct)) / 100)
+                        }
+                        style={{
+                          transition: 'stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          filter: 'drop-shadow(0 0 10px rgba(229, 184, 105, 0.65))',
+                        }}
+                      />
+                    </svg>
+                  )}
+
                   {!isRadialOpen && (ackCelebration || isOrderDeliveredHero) ? (
                     <>
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-emerald-400/70 shadow-[0_0_32px_rgba(52,211,153,0.45)] emerald-shockwave-ring"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/70 shadow-[0_0_32px_rgba(52,211,153,0.45)] emerald-shockwave-ring"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/35 shadow-[0_0_44px_rgba(52,211,153,0.3)]"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full border border-emerald-400/35 shadow-[0_0_44px_rgba(52,211,153,0.3)]"
                       />
                     </>
                   ) : !isRadialOpen && isOrderOnTheWay ? (
@@ -1851,16 +1894,16 @@ export function VipPassOverlay({
                       {/* Stage 3: Energetic Double Emerald Sonar Pulse (~1.2s) */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45)] emerald-sonar-ring"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45)] emerald-sonar-ring"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-44 h-44 rounded-full border border-emerald-300/65 shadow-[0_0_32px_rgba(52,211,153,0.35)] emerald-sonar-ring"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-300/65 shadow-[0_0_32px_rgba(52,211,153,0.35)] emerald-sonar-ring"
                         style={{ animationDelay: '0.6s' }}
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-emerald-400/45 shadow-[0_0_44px_rgba(52,211,153,0.38)]"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full border border-emerald-400/45 shadow-[0_0_44px_rgba(52,211,153,0.38)]"
                       />
                     </>
                   ) : !isRadialOpen && isOrderPouring ? (
@@ -1868,11 +1911,11 @@ export function VipPassOverlay({
                       {/* Stage 2: Warm Champagne-Amber Breathing Outer Halo (2.4s ease-in-out) */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35)] amber-halo-breathe"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full border border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35)] amber-halo-breathe"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-52 h-52 rounded-full bg-amber-400/10 blur-md amber-halo-breathe"
+                        className="pointer-events-none absolute w-56 h-56 rounded-full bg-amber-400/10 blur-md amber-halo-breathe"
                       />
                     </>
                   ) : !isRadialOpen && isOrderSent ? (
@@ -1881,25 +1924,37 @@ export function VipPassOverlay({
                       <span
                         key={`ripple-${heroOrder?.ticketKeys.join(',')}`}
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-violet-400/70 shadow-[0_0_30px_rgba(139,92,246,0.45)] order-sent-ripple"
+                        className="pointer-events-none absolute w-48 h-48 rounded-full border-2 border-violet-400/70 shadow-[0_0_30px_rgba(139,92,246,0.45)] order-sent-ripple"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-violet-400/50 shadow-[0_0_42px_rgba(139,92,246,0.36)]"
+                        className="pointer-events-none absolute w-52 h-52 rounded-full border border-violet-400/50 shadow-[0_0_42px_rgba(139,92,246,0.36)]"
                       />
                     </>
                   ) : !isRadialOpen && (!isPagerLocked || heroReadyPulse) ? (
                     <>
                       <span
                         aria-hidden="true"
-                        className={`pointer-events-none absolute w-52 h-52 rounded-full animate-ping ${
-                          heroReadyPulse ? 'bg-purple-400/35' : 'bg-purple-500/15'
+                        className={`pointer-events-none absolute w-56 h-56 rounded-full animate-ping ${
+                          heroReadyPulse
+                            ? 'bg-purple-400/35'
+                            : isGuestLastCall
+                              ? 'bg-amber-400/20'
+                              : isOwnersTable
+                                ? 'bg-[#E5B869]/15'
+                                : 'bg-purple-500/15'
                         }`}
-                        style={{ animationDuration: heroReadyPulse ? '0.85s' : '2.8s' }}
+                        style={{ animationDuration: heroReadyPulse ? '0.85s' : '2.9s' }}
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute w-48 h-48 rounded-full border border-purple-400/30 shadow-[0_0_48px_rgba(168,85,247,0.35)]"
+                        className={`pointer-events-none absolute w-52 h-52 rounded-full border ${
+                          isGuestLastCall
+                            ? 'border-amber-300/65 shadow-[0_0_50px_rgba(245,158,11,0.4)]'
+                            : isOwnersTable
+                              ? 'border-[#E5B869]/75 shadow-[0_0_52px_rgba(229,184,105,0.42)]'
+                              : 'border-purple-400/30 shadow-[0_0_50px_rgba(168,85,247,0.36)]'
+                        }`}
                       />
                     </>
                   ) : null}
@@ -1931,28 +1986,42 @@ export function VipPassOverlay({
                           ? `Calling ${boothInfo.assignedServer.name}, ready in ${cooldownRemainingSec} seconds`
                           : `Tap to call ${boothInfo.assignedServer.name}, or press and hold to slide toward Bill Out, Ice & Mixers, More Bottles, or Fresh Glasses`
                     }
-                    className={`relative z-10 w-44 h-44 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 touch-none select-none bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white ${
+                    className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 touch-none select-none text-white ${
                       isRadialOpen
-                        ? 'scale-[0.84] border-2 border-purple-200/75 shadow-[0_0_40px_rgba(168,85,247,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-grabbing'
+                        ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 scale-[0.84] border-2 border-purple-200/75 shadow-[0_0_40px_rgba(168,85,247,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-grabbing'
                         : isRadialCharging
-                          ? 'scale-[0.94] border-2 border-purple-200/70 shadow-[0_0_48px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.3)] cursor-pointer'
+                          ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 scale-[0.94] border-2 border-purple-200/70 shadow-[0_0_48px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.3)] cursor-pointer'
                           : ackCelebration
-                            ? 'scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
+                            ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 scale-[1.03] border border-emerald-400/70 shadow-[0_0_46px_rgba(52,211,153,0.38),inset_0_2px_18px_rgba(255,255,255,0.28)] cursor-default'
                             : isPagerLocked
-                              ? 'border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
+                              ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-300/35 shadow-[0_0_32px_rgba(139,92,246,0.32)] cursor-not-allowed'
                               : isOrderDeliveredHero
-                                ? 'border-2 border-emerald-400/75 shadow-[0_0_44px_rgba(52,211,153,0.4),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-emerald-400/75 shadow-[0_0_44px_rgba(52,211,153,0.4),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
                                 : isOrderOnTheWay
-                                  ? 'border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                  ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-emerald-400/80 shadow-[0_0_38px_rgba(52,211,153,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
                                   : isOrderPouring
-                                    ? 'border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                    ? 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border-2 border-amber-300/60 shadow-[0_0_36px_rgba(251,191,36,0.35),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
                                     : isOrderSent
-                                      ? 'border-2 border-violet-400/70 shadow-[0_0_46px_rgba(139,92,246,0.48),inset_0_2px_18px_rgba(255,255,255,0.26)] hover:brightness-110 active:scale-95 cursor-pointer'
-                                      : `border border-purple-200/45 shadow-[0_0_54px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
-                                          heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
-                                        }`
+                                      ? 'bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-2 border-violet-300/65 shadow-[0_0_44px_rgba(139,92,246,0.45),inset_0_2px_18px_rgba(255,255,255,0.25)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                      : isGuestLastCall
+                                        ? 'bg-gradient-to-br from-violet-600 via-purple-600 to-amber-600 border-2 border-amber-300/75 shadow-[0_0_52px_rgba(245,158,11,0.45),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                        : isOwnersTable
+                                          ? 'bg-gradient-to-br from-[#35240C] via-[#6B4A18] to-[#261907] border-2 border-[#E5B869]/85 shadow-[0_0_56px_rgba(229,184,105,0.45),inset_0_2px_20px_rgba(247,220,158,0.34)] hover:brightness-110 active:scale-95 cursor-pointer'
+                                          : `bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 border border-purple-200/45 shadow-[0_0_56px_rgba(168,85,247,0.58),inset_0_2px_18px_rgba(255,255,255,0.28)] hover:brightness-110 active:scale-95 cursor-pointer ${
+                                              heroReadyPulse ? 'scale-105 ring-2 ring-purple-200/75' : ''
+                                            }`
                     }`}
                   >
+                    {/* Last Call Radial/Conic Closing Circular Shading Sweep */}
+                    {isGuestLastCall && !isRadialOpen && !isPagerLocked && !ackCelebration && !heroOrder && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full z-10"
+                        style={{
+                          background: `conic-gradient(rgba(9, 5, 18, 0.58) 0deg, rgba(9, 5, 18, 0.58) ${guestLastCallShadedDeg.toFixed(1)}deg, transparent ${guestLastCallShadedDeg.toFixed(1)}deg, transparent 360deg)`,
+                        }}
+                      />
+                    )}
                     {/* Stage 2 Interior: Seamless Concave Meniscus SVG Liquid Pour Loop + Clipped Champagne Bubbles */}
                     <span
                       aria-hidden="true"
@@ -2271,7 +2340,9 @@ export function VipPassOverlay({
                                     ? 'POURING AT BAR'
                                     : isOrderOnTheWay
                                       ? 'ON THE WAY'
-                                      : `CALL ${serverUpper}`}
+                                      : isGuestBarClosed
+                                        ? 'BAR CLOSED'
+                                        : `CALL ${serverUpper}`}
                       </span>
 
                       {/* Sub-Label */}
@@ -2296,6 +2367,14 @@ export function VipPassOverlay({
                       ) : isOrderSent || isOrderPouring || isOrderOnTheWay ? (
                         <span className="tracking-[0.16em] text-xs font-semibold text-purple-200/80 mt-1 tabular-nums drop-shadow-sm">
                           {orderElapsedLabel}
+                        </span>
+                      ) : isGuestLastCall ? (
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-amber-200 drop-shadow-sm tabular-nums">
+                          LAST CALL • {lastCallCountdownLabel}
+                        </span>
+                      ) : isGuestBarClosed ? (
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-rose-200/90 drop-shadow-sm">
+                          TAB &amp; ENTRY QR BELOW
                         </span>
                       ) : (
                         <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-100/90 drop-shadow-sm">
@@ -2435,562 +2514,775 @@ export function VipPassOverlay({
           )}
         </div>
 
-        {/* LAYER 2: GRAB-STYLE INTERACTIVE BOTTOM SHEET DRAWER (EXPANDED <-> PEEK) */}
-        <div
-          style={{ transform: drawerTransform }}
-          className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-t border-x border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)] overflow-hidden ${
-            isDraggingDrawer
-              ? 'transition-none'
-              : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
-          }`}
-        >
-          {/* ALWAYS-VISIBLE GRAB HANDLE + BOOTH SUMMARY HEADER (DRAGGABLE & TAPPABLE) */}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-expanded={drawerSnap === 'expanded'}
-            aria-label={
-              drawerSnap === 'expanded'
-                ? 'Slide down VIP tab drawer to reveal Call Server button'
-                : 'Slide up VIP tab drawer to view Live Tab and Entry QR'
-            }
-            onPointerDown={handleDrawerPointerDown}
-            onPointerMove={handleDrawerPointerMove}
-            onPointerUp={handleDrawerPointerEnd}
-            onPointerCancel={handleDrawerPointerEnd}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                setDrawerSnap((prev) => (prev === 'expanded' ? 'peek' : 'expanded'));
-              }
-            }}
-            className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-4 pt-2.5 pb-3 border-b border-purple-500/20 bg-gradient-to-b from-velvet/80 to-transparent space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-400/70"
-          >
-            {/* Sleek Centered Pill Grab Handle */}
-            <div className="flex justify-center pt-0.5 pb-1">
+        {/* LAYER 2: GRAB-STYLE INTERACTIVE BOTTOM SHEET DRAWER (1:1 STAFF-POS PARITY) */}
+        {(() => {
+          const zoneLabel =
+            isOwnersTable ||
+            tableZone === 'dj' ||
+            normalizeBoothCode(boothInfo.code) === 'VVIP 1'
+              ? 'Beside DJ'
+              : 'Mezzanine';
+          const flipBarRemainingPhp = isTabSettled ? 0 : Math.max(0, minSpendRemainingPhp);
+          const flipBarConsumedPct = isTabSettled
+            ? 100
+            : booking.minSpend > 0
+              ? Math.max(0, Math.min(100, (netOrderedPhp / booking.minSpend) * 100))
+              : 0;
+          const isFlipBarMinimumMet = isTabSettled || minSpendRemainingPhp <= 0;
+          const frontFaceFillWidthPct =
+            flipBarBeat === 'tab' ? 100 : isFlipBarMinimumMet ? 100 : flipBarConsumedPct;
+
+          return (
+            <div
+              style={{ transform: drawerTransform }}
+              className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden ${
+                isOwnersTable
+                  ? 'bg-gradient-to-b from-[#1F170B] via-[#120D06] to-midnight border-[#E5B869]/45 shadow-[0_-18px_52px_rgba(0,0,0,0.88),0_-2px_28px_rgba(229,184,105,0.18)]'
+                  : 'bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)]'
+              } ${
+                isDraggingDrawer
+                  ? 'transition-none'
+                  : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+              }`}
+            >
+              {/* ALWAYS-VISIBLE GRAB HANDLE + BOOTH SUMMARY HEADER */}
               <div
-                className={`w-10 h-1 rounded-full ${
-                  isOwnersTable ? 'bg-[#E5B869]/55' : 'bg-purple-400/40'
-                }`}
-              />
-            </div>
-
-            {/* Booth Identity, Server Avatar + Star Rating & Status Pill */}
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {isOwnersTable && (
-                    <svg
-                      className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
-                    </svg>
-                  )}
-                  <h2
-                    className={`font-display font-extrabold text-sm tracking-wide whitespace-nowrap leading-tight ${
-                      isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+                role="button"
+                tabIndex={0}
+                aria-expanded={drawerSnap === 'expanded'}
+                aria-label={
+                  drawerSnap === 'expanded'
+                    ? 'Slide down VIP tab drawer to reveal Call Server orb'
+                    : 'Slide up VIP tab drawer to view Live Tab and Entry QR'
+                }
+                onPointerDown={handleDrawerPointerDown}
+                onPointerMove={handleDrawerPointerMove}
+                onPointerUp={handleDrawerPointerEnd}
+                onPointerCancel={handleDrawerPointerEnd}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDrawerSnap((prev) => (prev === 'expanded' ? 'peek' : 'expanded'));
+                  }
+                }}
+                className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-4 pt-2.5 pb-3.5 bg-gradient-to-b from-white/[0.04] to-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-400/70"
+              >
+                {/* Sleek Centered Pill Grab Handle */}
+                <div className="flex justify-center pb-2.5">
+                  <span
+                    className={`w-10 h-1 rounded-full ${
+                      isOwnersTable ? 'bg-[#E5B869]/60' : 'bg-purple-400/40'
                     }`}
-                  >
-                    {boothInfo.code}
-                  </h2>
+                    aria-hidden="true"
+                  />
                 </div>
-                <div className="flex items-center gap-2 min-w-0">
-                  {/* Circular Server Avatar with Bottom-Right Live Status Dot */}
-                  <div className="relative shrink-0 w-7 h-7">
-                    {boothInfo.assignedServer.avatarUrl &&
-                    avatarFailedId !== boothInfo.assignedServer.id ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={boothInfo.assignedServer.avatarUrl}
-                        alt={`${boothInfo.assignedServer.name} (${boothInfo.assignedServer.role})`}
-                        onError={() => setAvatarFailedId(boothInfo.assignedServer.id)}
-                        className="w-7 h-7 rounded-full object-cover ring-1 ring-purple-400/40 bg-velvet"
-                      />
-                    ) : (
-                      <div
-                        aria-hidden="true"
-                        className="w-7 h-7 rounded-full bg-gradient-to-br from-purple-500 to-violet-700 ring-1 ring-purple-400/40 flex items-center justify-center text-[11px] font-display font-extrabold text-white"
-                      >
-                        {boothInfo.assignedServer.name.charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#170e2c] shadow-[0_0_6px_#34d399]"
-                    />
-                  </div>
 
-                  <span className="text-xs font-semibold text-purple-100/90 truncate">
-                    Hosted by {boothInfo.assignedServer.name}
-                  </span>
+                {/* Row 1: Crown + Booth Name (Left, zero truncation) | Status Pill (Right) */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {isOwnersTable && (
+                      <svg
+                        className="w-3.5 h-3.5 text-[#E5B869] shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                      </svg>
+                    )}
+                    <h2
+                      className={`font-display font-extrabold text-[15px] leading-tight whitespace-nowrap ${
+                        isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+                      }`}
+                    >
+                      {boothInfo.code}
+                    </h2>
+                  </div>
 
                   <span
-                    aria-label={`Rated ${boothInfo.assignedServer.rating.toFixed(1)} out of 5 stars`}
-                    className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-amber-300 bg-amber-400/10 border border-amber-400/25 px-1.5 py-0.5 rounded-full leading-none tabular-nums"
-                  >
-                    <span aria-hidden="true">★</span>
-                    <span>{boothInfo.assignedServer.rating.toFixed(1)}</span>
-                  </span>
-                </div>
-              </div>
-              <span
-                className={`shrink-0 px-2.5 py-0.5 rounded-full border text-[9px] font-extrabold uppercase tracking-wider ${
-                  isTabSettled
-                    ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
-                    : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                }`}
-              >
-                {isTabSettled ? 'TAB SETTLED' : 'CHECKED IN'}
-              </span>
-            </div>
-
-            {/* Tight Minimum Spend Progress Bar */}
-            <div className="space-y-1 tabular-nums">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-bold text-white">
-                  {isTabSettled ? (
-                    <>
-                      {formatPHP(0)}{' '}
-                      <span className="text-emerald-300/85 font-medium">Minimum Remaining</span>
-                    </>
-                  ) : (
-                    <>
-                      {formatPHP(minSpendRemainingPhp)}{' '}
-                      <span className="text-purple-300/75 font-medium">
-                        Minimum Remaining ({formatPHP(netOrderedPhp)} / {formatPHP(booking.minSpend)})
-                      </span>
-                    </>
-                  )}
-                </span>
-                <span
-                  className={`text-[10px] font-extrabold shrink-0 ml-1 ${
-                    minSpendMet ? 'text-emerald-300' : 'text-purple-200'
-                  }`}
-                >
-                  {isTabSettled ? '100%' : minSpendMet ? 'Min Met' : `${minSpendPct}%`}
-                </span>
-              </div>
-              <div
-                className={`w-full h-1.5 rounded-full bg-midnight/95 overflow-hidden border ${
-                  isOwnersTable ? 'border-[#E5B869]/35' : 'border-purple-500/15'
-                }`}
-              >
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    minSpendMet
-                      ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                      : isOwnersTable
-                        ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
-                        : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
-                  }`}
-                  style={{
-                    width: `${Math.max(netOrderedPhp > 0 || isTabSettled ? 6 : 0, minSpendPct)}%`,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* EXPANDED DRAWER BODY: LIVE TAB, INTERPOL MENU & ENTRY QR */}
-          <div className="flex-1 min-h-0 flex flex-col gap-2.5 p-3 overflow-hidden">
-
-        {/* COMPACT PANEL WITH VIEW SWITCHER (LIVE TAB | MENU | ENTRY QR) */}
-        <section
-          aria-label="Live tab, Interpol menu, and entry QR controls"
-          className={`flex-1 min-h-0 rounded-2xl bg-plum/90 border flex flex-col overflow-hidden transition-colors ${
-            isTabSettled ? 'border-emerald-400/45 shadow-[0_0_24px_rgba(16,185,129,0.14)]' : 'border-purple-500/25'
-          }`}
-        >
-          {/* Segmented View Switcher Header */}
-          <div className="shrink-0 p-2 border-b border-purple-500/15 grid grid-cols-3 gap-1.5 bg-midnight/50">
-            <button
-              type="button"
-              aria-pressed={drawerPanelTab === 'tab' && !showEntryQrModal}
-              onClick={() => {
-                setShowEntryQrModal(false);
-                setDrawerPanelTab('tab');
-              }}
-              className={`py-1.5 px-2 rounded-xl border font-display font-extrabold text-[11px] shadow-sm inline-flex items-center justify-center gap-1 transition-all ${
-                drawerPanelTab === 'tab' && !showEntryQrModal
-                  ? isTabSettled
-                    ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
-                    : 'bg-purple-600/35 border-purple-400/50 text-white'
-                  : 'bg-midnight/85 hover:bg-velvet border-purple-500/25 text-purple-200 hover:text-white'
-              }`}
-            >
-              <span>Live Tab</span>
-              {isTabSettled && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
-              )}
-            </button>
-            <button
-              type="button"
-              aria-pressed={drawerPanelTab === 'menu' && !showEntryQrModal}
-              onClick={() => {
-                setShowEntryQrModal(false);
-                setDrawerPanelTab('menu');
-              }}
-              className={`py-1.5 px-2 rounded-xl border font-display font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-all ${
-                drawerPanelTab === 'menu' && !showEntryQrModal
-                  ? 'bg-purple-600/35 border-purple-400/50 text-white shadow-sm'
-                  : 'bg-midnight/85 hover:bg-velvet border-purple-500/25 text-purple-200 hover:text-white'
-              }`}
-            >
-              <span>Menu</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowEntryQrModal(true)}
-              className="py-1.5 px-2 rounded-xl bg-midnight/85 hover:bg-velvet border border-purple-500/25 text-purple-200 hover:text-white font-display font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-all"
-            >
-              <svg
-                className="w-3.5 h-3.5 text-purple-300 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h2m2 0h2m-6-3v6m4-3v3"
-                />
-              </svg>
-              <span>Entry QR</span>
-            </button>
-          </div>
-
-          {drawerPanelTab === 'menu' ? (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 gap-2">
-              <input
-                type="search"
-                value={guestMenuSearch}
-                onChange={(e) => setGuestMenuSearch(e.target.value)}
-                placeholder="Search bottles, cocktails, bar chow…"
-                aria-label="Search Interpol Cebu menu"
-                className="shrink-0 w-full rounded-xl bg-[#07040E] border border-purple-900/45 focus:border-purple-400/70 focus:outline-none px-2.5 py-1.5 text-[11px] text-white placeholder:text-purple-300/45"
-              />
-
-              <div className="shrink-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setGuestMenuCategory('all')}
-                  className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                    guestMenuCategory === 'all'
-                      ? 'bg-purple-500 text-white'
-                      : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80'
-                  }`}
-                >
-                  All
-                </button>
-                {MENU_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setGuestMenuCategory(cat.id)}
-                    className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                      guestMenuCategory === cat.id
-                        ? 'bg-purple-500 text-white'
-                        : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80'
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${
+                      isTabSettled
+                        ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                        : isOwnersTable
+                          ? 'bg-[#E5B869]/15 text-[#F5D28E] border-[#E5B869]/45'
+                          : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
                     }`}
                   >
-                    {cat.shortLabel}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-0.5 grid grid-cols-2 gap-2 content-start">
-                {filteredGuestMenu.map((item) => {
-                  const hasShot = typeof item.shot_price === 'number' && item.shot_price > 0;
-                  const serveMode: CartServeMode = hasShot
-                    ? (guestMenuServeMode[item.sku_id] ?? 'bottle')
-                    : 'bottle';
-                  const price =
-                    serveMode === 'shot' && hasShot ? item.shot_price! : item.bottle_price;
-
-                  return (
-                    <div
-                      key={item.sku_id}
-                      className="group relative overflow-hidden rounded-2xl border border-purple-900/40 bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5"
-                    >
-                      {item.imageUrl && (
-                        <>
-                          <img
-                            src={item.imageUrl}
-                            alt=""
-                            aria-hidden="true"
-                            loading="lazy"
-                            decoding="async"
-                            className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten opacity-95"
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0"
-                            style={{
-                              background:
-                                'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.54) 64%, rgba(7, 4, 14, 0.12) 100%)',
-                            }}
-                          />
-                        </>
-                      )}
-
-                      <div className="relative z-10 space-y-1 max-w-[78%]">
-                        <p className="font-display font-bold text-[11.5px] leading-snug text-white drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
-                          {item.shortName}
-                        </p>
-                        {item.variants && item.variants.length > 0 && (
-                          <p className="text-[9px] text-purple-300/75 leading-tight line-clamp-2">
-                            {item.variants.join(' • ')}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="relative z-10 mt-2 flex items-end justify-between gap-1">
-                        <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
-                          {formatPHP(price)}
-                        </span>
-                        {hasShot && (
-                          <div className="inline-flex rounded-md bg-[#05030A]/90 border border-purple-900/50 p-0.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setGuestMenuServeMode((prev) => ({
-                                  ...prev,
-                                  [item.sku_id]: 'bottle',
-                                }))
-                              }
-                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
-                                serveMode === 'bottle'
-                                  ? 'bg-purple-500 text-white'
-                                  : 'text-purple-300/75'
-                              }`}
-                            >
-                              Btl
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setGuestMenuServeMode((prev) => ({
-                                  ...prev,
-                                  [item.sku_id]: 'shot',
-                                }))
-                              }
-                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
-                                serveMode === 'shot'
-                                  ? 'bg-amber-500 text-midnight'
-                                  : 'text-purple-300/75'
-                              }`}
-                            >
-                              Shot
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-          /* Live Tab Content (Internal Scroll Only When 3+ Bottles Ordered) */
-          <div className="flex-1 min-h-0 flex flex-col justify-between p-3 gap-2 overflow-hidden tabular-nums">
-            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll pr-0.5 space-y-1.5">
-              {isTabSettled ? (
-                <div className="space-y-2">
-                  <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/40 px-3 py-2.5 text-center space-y-1">
-                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/50 text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-100">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
-                      TAB SETTLED
-                    </div>
-                    <p className="text-xs font-display font-extrabold text-emerald-100">
-                      Settled in Full • Thank You
-                    </p>
-                    <p className="text-[10px] text-emerald-200/75">
-                      Your booth check is cleared — ₱0 balance remaining.
-                    </p>
-                  </div>
-
-                  {settledTabItems.length > 0 && (
-                    <div className="rounded-xl bg-midnight/75 border border-emerald-500/20 overflow-hidden">
-                      <button
-                        type="button"
-                        aria-expanded={showPaidReceipt}
-                        onClick={() => setShowPaidReceipt((prev) => !prev)}
-                        className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10.5px] font-bold text-emerald-200/90 hover:bg-emerald-500/10 transition-colors"
-                      >
-                        <span>
-                          Paid Receipt ({settledTabItems.reduce((s, i) => s + i.qty, 0)} items •{' '}
-                          {formatPHP(settledGrossPhp)})
-                        </span>
-                        <span className="text-[10px] text-emerald-300">
-                          {showPaidReceipt ? 'Hide ⌃' : 'View ⌄'}
-                        </span>
-                      </button>
-                      {showPaidReceipt && (
-                        <ul className="px-2.5 pb-2 pt-1 space-y-1 border-t border-emerald-500/15">
-                          {settledTabItems.map((item) => (
-                            <li
-                              key={item.key}
-                              className="flex items-center justify-between gap-2 text-[11px] text-purple-200/75"
-                            >
-                              <span className="truncate">
-                                <strong className="text-emerald-300/90">{item.qty}×</strong>{' '}
-                                {item.name}
-                              </span>
-                              <span className="shrink-0 font-semibold line-through decoration-emerald-400/50">
-                                {formatPHP(item.lineTotalPhp)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {unsettledTabItems.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-center px-2">
-                      <p className="text-[11px] text-purple-300/70">
-                        No bottles ordered yet — full {formatPHP(booking.minSpend)} consumable
-                        ready.
-                      </p>
-                    </div>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {unsettledTabItems.map((item) => (
-                        <li
-                          key={item.key}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-midnight/85 border border-purple-500/15 px-2.5 py-1.5 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="block truncate text-white font-medium">
-                              <strong className="text-purple-300">{item.qty}×</strong> {item.name}
-                            </span>
-                            <span className="block text-[9.5px] text-purple-300/65">
-                              {formatPHP(item.unitPricePhp)} ea
-                            </span>
-                          </div>
-                          <span className="shrink-0 font-bold text-purple-100">
-                            {formatPHP(item.lineTotalPhp)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {hasPriorSettlement && settledTabItems.length > 0 && (
-                    <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/20 overflow-hidden">
-                      <button
-                        type="button"
-                        aria-expanded={showPaidReceipt}
-                        onClick={() => setShowPaidReceipt((prev) => !prev)}
-                        className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10px] font-bold text-emerald-200/85 hover:bg-emerald-500/10 transition-colors"
-                      >
-                        <span>
-                          Previous Paid Receipt ({settledTabItems.reduce((s, i) => s + i.qty, 0)}{' '}
-                          items • Paid)
-                        </span>
-                        <span>{showPaidReceipt ? 'Hide ⌃' : 'View ⌄'}</span>
-                      </button>
-                      {showPaidReceipt && (
-                        <ul className="px-2.5 pb-1.5 pt-1 space-y-1 border-t border-emerald-500/15">
-                          {settledTabItems.map((item) => (
-                            <li
-                              key={item.key}
-                              className="flex items-center justify-between gap-2 text-[10.5px] text-purple-200/70"
-                            >
-                              <span className="truncate">
-                                {item.qty}× {item.name}
-                              </span>
-                              <span className="shrink-0 line-through decoration-emerald-400/50">
-                                {formatPHP(item.lineTotalPhp)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {boothApprovedComps.length > 0 && (
-                <div className="rounded-xl bg-amber-950/30 border border-amber-400/30 px-2.5 py-1.5 space-y-0.5">
-                  {boothApprovedComps.map((comp) => (
-                    <div
-                      key={comp.id}
-                      className="flex items-center justify-between gap-2 text-[10.5px]"
-                    >
-                      <span className="text-amber-200 font-semibold truncate">
-                        {comp.offerSummary}
-                      </span>
-                      <span className="shrink-0 font-extrabold text-amber-300">
-                        -{formatPHP(comp.discountAmountPhp)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Pinned Compact Check Breakdown */}
-            <div className="shrink-0 pt-2 border-t border-purple-500/20 space-y-1 text-[11px]">
-              {!hasPriorSettlement && (
-                <div className="flex justify-between text-purple-200/80">
-                  <span>Consumable Minimum</span>
-                  <span>{formatPHP(booking.minSpend)}</span>
-                </div>
-              )}
-              {isTabSettled && (
-                <div className="flex justify-between text-emerald-200/85">
-                  <span>Minimum Spend Remaining</span>
-                  <span className="font-bold">{formatPHP(minSpendRemainingPhp)}</span>
-                </div>
-              )}
-              {approvedCompsPhp > 0 && !isTabSettled && (
-                <div className="flex justify-between text-amber-200 font-semibold">
-                  <span>Approved Comps</span>
-                  <span>-{formatPHP(approvedCompsPhp)}</span>
-                </div>
-              )}
-              {!hasPriorSettlement && (
-                <div className="flex justify-between text-emerald-300 font-semibold">
-                  <span>Deposit Credited</span>
-                  <span>-{formatPHP(booking.deposit)}</span>
-                </div>
-              )}
-              {isTabSettled && (
-                <div className="flex justify-between items-center text-emerald-200 font-bold bg-emerald-500/15 border border-emerald-400/35 rounded-lg px-2 py-1">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
-                    Paid / Settled in Full
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isTabSettled
+                          ? 'bg-emerald-300'
+                          : isOwnersTable
+                            ? 'bg-[#E5B869] shadow-[0_0_6px_rgba(229,184,105,0.85)]'
+                            : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]'
+                      }`}
+                    />
+                    {isTabSettled ? 'TAB SETTLED' : 'CHECKED IN'}
                   </span>
-                  <span>Cleared</span>
                 </div>
-              )}
-              <div className="pt-1 border-t border-purple-500/20 flex justify-between items-baseline">
-                <span className="font-display font-extrabold text-xs text-white">
-                  Remaining Balance Due
-                </span>
-                <span
-                  className={`font-display font-extrabold text-base ${
-                    isTabSettled ? 'text-emerald-300' : 'text-white'
+
+                {/* Row 2: Guest Name • Concise Zone + Inline Server Host & Rating */}
+                <div className="flex items-center justify-between gap-2 mt-1 min-w-0">
+                  <p
+                    className={`text-xs font-medium truncate ${
+                      isOwnersTable ? 'text-[#C8B99E]' : 'text-purple-200/80'
+                    }`}
+                  >
+                    {booking.guestName} • {zoneLabel}
+                  </p>
+
+                  <div className="shrink-0 inline-flex items-center gap-1.5">
+                    <div className="relative w-5 h-5 shrink-0">
+                      {boothInfo.assignedServer.avatarUrl &&
+                      avatarFailedId !== boothInfo.assignedServer.id ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={boothInfo.assignedServer.avatarUrl}
+                          alt={boothInfo.assignedServer.name}
+                          onError={() => setAvatarFailedId(boothInfo.assignedServer.id)}
+                          className={`w-5 h-5 rounded-full object-cover ring-1 bg-velvet ${
+                            isOwnersTable ? 'ring-[#E5B869]/50' : 'ring-purple-400/40'
+                          }`}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className={`w-5 h-5 rounded-full ring-1 flex items-center justify-center text-[9px] font-display font-extrabold text-white ${
+                            isOwnersTable
+                              ? 'bg-[#35240C] ring-[#E5B869]/50'
+                              : 'bg-gradient-to-br from-purple-500 to-violet-700 ring-purple-400/40'
+                          }`}
+                        >
+                          {boothInfo.assignedServer.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400 ring-1 ring-[#170e2c]"
+                      />
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        isOwnersTable ? 'text-[#F7DC9E]/90' : 'text-purple-100/90'
+                      }`}
+                    >
+                      {boothInfo.assignedServer.name}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-300 tabular-nums">
+                      <span aria-hidden="true">★</span>
+                      <span>{boothInfo.assignedServer.rating.toFixed(1)}</span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Minimum Spend Progress Bar (Visible on Collapsed Card; Hidden on Expanded Header where Flip Bar takes over) */}
+                <div
+                  aria-hidden={drawerSnap === 'expanded'}
+                  className={`overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    drawerSnap === 'expanded'
+                      ? 'max-h-0 opacity-0 mt-0 pointer-events-none'
+                      : 'max-h-14 opacity-100 mt-2.5'
                   }`}
                 >
-                  {formatPHP(remainingBalanceDue)}
-                </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] tabular-nums">
+                      <span
+                        className={`font-semibold ${
+                          isOwnersTable ? 'text-[#F7DC9E]/90' : 'text-purple-200/90'
+                        }`}
+                      >
+                        {isTabSettled
+                          ? 'Tab Settled • ₱0 Due'
+                          : minSpendRemainingPhp === 0
+                            ? 'Minimum Spend Met'
+                            : `${formatPHP(minSpendRemainingPhp)} Minimum Remaining`}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300/75'
+                        }`}
+                      >
+                        {formatPHP(netOrderedPhp)} / {formatPHP(booking.minSpend)}
+                      </span>
+                    </div>
+                    <div
+                      className={`w-full h-1.5 rounded-full bg-midnight/90 overflow-hidden border ${
+                        isOwnersTable ? 'border-[#E5B869]/35' : 'border-purple-500/15'
+                      }`}
+                    >
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isTabSettled || minSpendPct >= 100
+                            ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                            : isOwnersTable
+                              ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#F7DC9E]'
+                              : 'bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400'
+                        }`}
+                        style={{
+                          width: `${Math.max(netOrderedPhp > 0 || isTabSettled ? 6 : 0, minSpendPct)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* EXPANDED BODY: 3D REVERSIBLE FLIP BAR + LIVE TAB / MENU + ENTRY QR CODE */}
+              <div
+                className={`relative flex-1 min-h-0 flex flex-col border-t overflow-hidden ${
+                  isOwnersTable
+                    ? 'border-[#E5B869]/25 bg-[#0E0A05]/85'
+                    : 'border-purple-500/15 bg-midnight/45'
+                }`}
+              >
+                {/* Single Full-Width 3D Reversible Flip Bar (Live Tab / Consumable Meter 0deg <-> Menu 180deg) */}
+                <div className="shrink-0 px-4 pt-2.5 pb-2">
+                  <button
+                    type="button"
+                    onMouseEnter={() => setFlipBarPaused(true)}
+                    onMouseLeave={() => setFlipBarPaused(false)}
+                    onPointerDown={() => setFlipBarPaused(true)}
+                    onPointerUp={() => setFlipBarPaused(false)}
+                    onPointerCancel={() => setFlipBarPaused(false)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFlipBarPaused(false);
+                      setDrawerPanelTab((prev) => (prev === 'tab' ? 'menu' : 'tab'));
+                    }}
+                    aria-pressed={drawerPanelTab === 'menu'}
+                    aria-label={
+                      drawerPanelTab === 'tab'
+                        ? `Viewing Live Tab (${formatPHP(remainingBalanceDue)}), Consumable ${formatPHP(netOrderedPhp)} of ${formatPHP(booking.minSpend)}. Tap to flip to Menu.`
+                        : `Viewing Menu. Tap to flip back to Live Tab (${formatPHP(remainingBalanceDue)}).`
+                    }
+                    style={{ perspective: '1000px' }}
+                    className="w-full h-[46px] rounded-full cursor-pointer select-none block active:scale-[0.985] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
+                  >
+                    <div
+                      style={{
+                        transformStyle: 'preserve-3d',
+                        transform: drawerPanelTab === 'menu' ? 'rotateX(180deg)' : 'rotateX(0deg)',
+                      }}
+                      className="relative w-full h-full rounded-full transition-transform duration-500 ease-[cubic-bezier(0.34,1.35,0.64,1)] will-change-transform"
+                    >
+                      {/* FRONT FACE (rotateX(0deg)) */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'rotateX(0deg)',
+                        }}
+                        className={`absolute inset-0 rounded-full overflow-hidden border transition-[border-color,box-shadow] duration-500 ease-out ${
+                          flipBarBeat === 'consumable' && isFlipBarMinimumMet
+                            ? isOwnersTable
+                              ? 'bg-[#1A1309] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
+                              : 'bg-[#170E2B] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
+                            : isOwnersTable
+                              ? 'bg-[#1A1309] border-[#E5B869]/50 shadow-[0_0_18px_rgba(229,184,105,0.26)]'
+                              : 'bg-[#170E2B] border-purple-500/45 shadow-[0_2px_16px_rgba(139,92,246,0.32)]'
+                        }`}
+                      >
+                        <div
+                          aria-hidden="true"
+                          style={{ width: `${frontFaceFillWidthPct}%` }}
+                          className={`absolute inset-y-0 left-0 rounded-full transition-[width,background] duration-700 ease-out ${
+                            flipBarBeat === 'consumable' && isFlipBarMinimumMet
+                              ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
+                              : isOwnersTable
+                                ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E]'
+                                : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6]'
+                          }`}
+                        />
+
+                        {/* BEAT 1 LABEL — Live Tab • ₱{balanceDue} */}
+                        <div
+                          aria-hidden={flipBarBeat !== 'tab'}
+                          className={`absolute inset-0 z-10 px-4 flex items-center justify-center transition-opacity duration-300 ease-out ${
+                            isOwnersTable ? 'text-[#140D04]' : 'text-white'
+                          } ${flipBarBeat === 'tab' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                        >
+                          <span className="font-display text-[13px] font-semibold tracking-wide inline-flex items-center gap-1.5 tabular-nums">
+                            <span>Live Tab</span>
+                            <span className="opacity-70">•</span>
+                            <span className="font-extrabold">
+                              {isTabSettled ? 'Settled' : formatPHP(remainingBalanceDue)}
+                            </span>
+                          </span>
+                        </div>
+
+                        {/* BEAT 2 LABEL — Consumable • ₱{remainingAmount} left */}
+                        <div
+                          aria-hidden={flipBarBeat !== 'consumable'}
+                          className={`absolute inset-0 z-10 px-4 flex items-center justify-center transition-opacity duration-300 ease-out ${
+                            flipBarBeat === 'consumable'
+                              ? 'opacity-100'
+                              : 'opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <span
+                            className={`font-display text-[13px] font-bold tracking-wide drop-shadow-[0_1px_3px_rgba(0,0,0,0.88)] inline-flex items-center gap-1.5 tabular-nums ${
+                              isOwnersTable && !isFlipBarMinimumMet ? 'text-[#F7DC9E]' : 'text-white'
+                            }`}
+                          >
+                            <span>Consumable</span>
+                            <span className="opacity-80">•</span>
+                            <span className="font-extrabold">
+                              {formatPHP(flipBarRemainingPhp)} left
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* BACK FACE (rotateX(180deg) — Menu Catalog View) */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'rotateX(180deg)',
+                        }}
+                        className={`absolute inset-0 rounded-full px-4 flex items-center justify-center ${
+                          isOwnersTable
+                            ? 'bg-[#1A1309] border border-[#E5B869]/50 text-[#F7DC9E] shadow-[0_0_18px_rgba(229,184,105,0.18)]'
+                            : 'bg-[#170E2B] border border-purple-500/45 text-white shadow-[0_0_18px_rgba(139,92,246,0.22)]'
+                        }`}
+                      >
+                        <span className="font-display text-[13px] font-bold tracking-wide">
+                          Menu
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                {/* SUB-VIEW 1: INTERPOL CEBU DARK-STUDIO MENU */}
+                {drawerPanelTab === 'menu' && (
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    {isGuestBarClosed && (
+                      <div className="shrink-0 mx-4 mb-2 px-3.5 py-2 rounded-2xl bg-rose-500/15 border border-rose-400/45 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-100">
+                          Bar Closed for the Night
+                        </span>
+                        <span className="text-[10px] font-bold text-rose-200/80">
+                          View Only
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="shrink-0 px-4 pb-2 space-y-2">
+                      <input
+                        type="search"
+                        value={guestMenuSearch}
+                        onChange={(e) => setGuestMenuSearch(e.target.value)}
+                        placeholder="Search bottles, cocktails, bar chow…"
+                        aria-label="Search Interpol Cebu menu"
+                        className={`w-full rounded-xl bg-[#07040E] border focus:outline-none px-3 py-2 text-xs text-white placeholder:text-purple-300/45 ${
+                          isOwnersTable
+                            ? 'border-[#E5B869]/30 focus:border-[#E5B869]/75'
+                            : 'border-purple-900/45 focus:border-purple-400/70'
+                        }`}
+                      />
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        <button
+                          type="button"
+                          onClick={() => setGuestMenuCategory('all')}
+                          className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-colors ${
+                            guestMenuCategory === 'all'
+                              ? isOwnersTable
+                                ? 'bg-[#E5B869] text-[#140D04]'
+                                : 'bg-purple-500 text-white'
+                              : isOwnersTable
+                                ? 'bg-[#140F08] border border-[#E5B869]/25 text-[#C8B99E]'
+                                : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80'
+                          }`}
+                        >
+                          All
+                        </button>
+                        {MENU_CATEGORIES.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setGuestMenuCategory(cat.id)}
+                            className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-colors ${
+                              guestMenuCategory === cat.id
+                                ? isOwnersTable
+                                  ? 'bg-[#E5B869] text-[#140D04]'
+                                  : 'bg-purple-500 text-white'
+                                : isOwnersTable
+                                  ? 'bg-[#140F08] border border-[#E5B869]/25 text-[#C8B99E]'
+                                  : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80'
+                            }`}
+                          >
+                            {cat.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 grid grid-cols-2 gap-2 content-start">
+                      {filteredGuestMenu.map((item) => {
+                        const hasShot = typeof item.shot_price === 'number' && item.shot_price > 0;
+                        const serveMode: CartServeMode = hasShot
+                          ? (guestMenuServeMode[item.sku_id] ?? 'bottle')
+                          : 'bottle';
+                        const price =
+                          serveMode === 'shot' && hasShot ? item.shot_price! : item.bottle_price;
+
+                        return (
+                          <div
+                            key={item.sku_id}
+                            className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5 ${
+                              isOwnersTable ? 'border-[#E5B869]/25' : 'border-purple-900/40'
+                            }`}
+                          >
+                            {item.imageUrl && (
+                              <>
+                                <img
+                                  src={item.imageUrl}
+                                  alt=""
+                                  aria-hidden="true"
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten opacity-95"
+                                />
+                                <div
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-0"
+                                  style={{
+                                    background:
+                                      'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.54) 64%, rgba(7, 4, 14, 0.12) 100%)',
+                                  }}
+                                />
+                              </>
+                            )}
+
+                            <div className="relative z-10 space-y-1 max-w-[78%]">
+                              <p className="font-display font-bold text-[11.5px] leading-snug text-white drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
+                                {item.shortName}
+                              </p>
+                              {item.variants && item.variants.length > 0 && (
+                                <p className="text-[9px] text-purple-300/75 leading-tight line-clamp-2">
+                                  {item.variants.join(' • ')}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="relative z-10 mt-2 flex items-end justify-between gap-1">
+                              <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
+                                {formatPHP(price)}
+                              </span>
+                              {hasShot && (
+                                <div className="inline-flex rounded-md bg-[#05030A]/90 border border-purple-900/50 p-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGuestMenuServeMode((prev) => ({
+                                        ...prev,
+                                        [item.sku_id]: 'bottle',
+                                      }))
+                                    }
+                                    className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
+                                      serveMode === 'bottle'
+                                        ? isOwnersTable
+                                          ? 'bg-[#E5B869] text-[#140D04]'
+                                          : 'bg-purple-500 text-white'
+                                        : 'text-purple-300/75'
+                                    }`}
+                                  >
+                                    Btl
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGuestMenuServeMode((prev) => ({
+                                        ...prev,
+                                        [item.sku_id]: 'shot',
+                                      }))
+                                    }
+                                    className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
+                                      serveMode === 'shot'
+                                        ? 'bg-amber-500 text-midnight'
+                                        : 'text-purple-300/75'
+                                    }`}
+                                  >
+                                    Shot
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* SUB-VIEW 2: LIVE TAB & ENTRY QR CODE */}
+                {drawerPanelTab === 'tab' && (
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 space-y-2.5">
+                      {/* Itemized Tab List */}
+                      <div
+                        className={`rounded-2xl border p-3 space-y-2 ${
+                          isOwnersTable
+                            ? 'bg-[#140F08]/90 border-[#E5B869]/25'
+                            : 'bg-midnight/85 border-purple-500/20'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                              isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300/80'
+                            }`}
+                          >
+                            ITEMIZED TAB • {boothInfo.code}
+                          </span>
+                          {isTabSettled && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                              Settled
+                            </span>
+                          )}
+                        </div>
+
+                        {isTabSettled ? (
+                          <div className="space-y-2">
+                            <div className="py-2 text-center space-y-1">
+                              <p className="text-xs font-extrabold text-emerald-300">
+                                Paid / Settled in Full
+                              </p>
+                              <p
+                                className={`text-[11px] ${
+                                  isOwnersTable ? 'text-[#C8B99E]' : 'text-purple-300/75'
+                                }`}
+                              >
+                                Your booth check is cleared — ₱0 balance remaining.
+                              </p>
+                            </div>
+
+                            {settledTabItems.length > 0 && (
+                              <div className="rounded-xl bg-midnight/75 border border-emerald-500/20 overflow-hidden">
+                                <button
+                                  type="button"
+                                  aria-expanded={showPaidReceipt}
+                                  onClick={() => setShowPaidReceipt((prev) => !prev)}
+                                  className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10.5px] font-bold text-emerald-200/90 hover:bg-emerald-500/10 transition-colors"
+                                >
+                                  <span>
+                                    Paid Receipt ({settledTabItems.reduce((s, i) => s + i.qty, 0)} items •{' '}
+                                    {formatPHP(settledGrossPhp)})
+                                  </span>
+                                  <span className="text-[10px] text-emerald-300">
+                                    {showPaidReceipt ? 'Hide ⌃' : 'View ⌄'}
+                                  </span>
+                                </button>
+                                {showPaidReceipt && (
+                                  <ul className="px-2.5 pb-2 pt-1 space-y-1 border-t border-emerald-500/15">
+                                    {settledTabItems.map((item) => (
+                                      <li
+                                        key={item.key}
+                                        className="flex items-center justify-between gap-2 text-[11px] text-purple-200/75"
+                                      >
+                                        <span className="truncate">
+                                          <strong className="text-emerald-300/90">{item.qty}×</strong>{' '}
+                                          {item.name}
+                                        </span>
+                                        <span className="shrink-0 font-semibold line-through decoration-emerald-400/50">
+                                          {formatPHP(item.lineTotalPhp)}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : unsettledTabItems.length === 0 ? (
+                          <div className="py-3 text-center">
+                            <p
+                              className={`text-xs ${
+                                isOwnersTable ? 'text-[#C8B99E]' : 'text-purple-200/75'
+                              }`}
+                            >
+                              No drinks ordered on {boothInfo.code} yet.
+                            </p>
+                          </div>
+                        ) : (
+                          <ul className="space-y-1.5 text-xs tabular-nums">
+                            {unsettledTabItems.map((item) => (
+                              <li
+                                key={item.key}
+                                className={`flex items-center justify-between gap-2 ${
+                                  isOwnersTable ? 'text-[#F7DC9E]/95' : 'text-purple-100'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  <span
+                                    className={`font-extrabold mr-1.5 ${
+                                      isOwnersTable ? 'text-[#E5B869]' : 'text-purple-300'
+                                    }`}
+                                  >
+                                    {item.qty}×
+                                  </span>
+                                  {item.name}
+                                </span>
+                                <span className="font-bold text-white shrink-0">
+                                  {formatPHP(item.lineTotalPhp)}
+                                </span>
+                              </li>
+                            ))}
+                            {boothApprovedComps.map((comp) => (
+                              <li
+                                key={comp.id}
+                                className="flex items-center justify-between gap-2 text-emerald-300 text-[11px]"
+                              >
+                                <span className="truncate">Comp • {comp.offerSummary}</span>
+                                <span className="font-extrabold shrink-0">
+                                  -{formatPHP(comp.discountAmountPhp)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {!isTabSettled && hasPriorSettlement && settledTabItems.length > 0 && (
+                          <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/20 overflow-hidden">
+                            <button
+                              type="button"
+                              aria-expanded={showPaidReceipt}
+                              onClick={() => setShowPaidReceipt((prev) => !prev)}
+                              className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10px] font-bold text-emerald-200/85 hover:bg-emerald-500/10 transition-colors"
+                            >
+                              <span>
+                                Previous Paid Receipt ({settledTabItems.reduce((s, i) => s + i.qty, 0)}{' '}
+                                items • Paid)
+                              </span>
+                              <span>{showPaidReceipt ? 'Hide ⌃' : 'View ⌄'}</span>
+                            </button>
+                            {showPaidReceipt && (
+                              <ul className="px-2.5 pb-1.5 pt-1 space-y-1 border-t border-emerald-500/15">
+                                {settledTabItems.map((item) => (
+                                  <li
+                                    key={item.key}
+                                    className="flex items-center justify-between gap-2 text-[10.5px] text-purple-200/70"
+                                  >
+                                    <span className="truncate">
+                                      {item.qty}× {item.name}
+                                    </span>
+                                    <span className="shrink-0 line-through decoration-emerald-400/50">
+                                      {formatPHP(item.lineTotalPhp)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Compact Balance Breakdown Card */}
+                      <div
+                        className={`rounded-2xl border p-3 space-y-1.5 text-xs tabular-nums ${
+                          isOwnersTable
+                            ? 'bg-[#140F08]/90 border-[#E5B869]/25'
+                            : 'bg-midnight/85 border-purple-500/20'
+                        }`}
+                      >
+                        {!hasPriorSettlement && (
+                          <div
+                            className={`flex items-center justify-between ${
+                              isOwnersTable ? 'text-[#C8B99E]' : 'text-purple-300/80'
+                            }`}
+                          >
+                            <span>Consumable Minimum</span>
+                            <span className="font-semibold text-white">
+                              {formatPHP(booking.minSpend)}
+                            </span>
+                          </div>
+                        )}
+                        <div
+                          className={`flex items-center justify-between ${
+                            isOwnersTable ? 'text-[#C8B99E]' : 'text-purple-300/80'
+                          }`}
+                        >
+                          <span>Items Ordered</span>
+                          <span className="font-semibold text-white">
+                            {formatPHP(totalOrderedPhp)}
+                          </span>
+                        </div>
+                        {approvedCompsPhp > 0 && !isTabSettled && (
+                          <div className="flex items-center justify-between text-emerald-300">
+                            <span>Approved Comps / Discounts</span>
+                            <span className="font-bold">-{formatPHP(approvedCompsPhp)}</span>
+                          </div>
+                        )}
+                        {booking.deposit > 0 && !hasPriorSettlement && (
+                          <div className="flex items-center justify-between text-emerald-300">
+                            <span>Deposit Credited (Escrow)</span>
+                            <span className="font-bold">-{formatPHP(booking.deposit)}</span>
+                          </div>
+                        )}
+                        <div
+                          className={`pt-1.5 mt-1 border-t flex items-center justify-between ${
+                            isOwnersTable ? 'border-[#E5B869]/25' : 'border-purple-500/20'
+                          }`}
+                        >
+                          <span
+                            className={`font-display font-extrabold ${
+                              isOwnersTable ? 'text-[#F7DC9E]' : 'text-white'
+                            }`}
+                          >
+                            Remaining Balance Due
+                          </span>
+                          <span
+                            className={`font-display font-extrabold text-base ${
+                              isTabSettled
+                                ? 'text-emerald-300'
+                                : isOwnersTable
+                                  ? 'text-[#F7DC9E]'
+                                  : 'text-white'
+                            }`}
+                          >
+                            {formatPHP(remainingBalanceDue)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Pinned Entry QR Code Action Bar (1:1 Staff-POS Bill Out Swap) */}
+                    <div className="shrink-0 px-4 pt-1 pb-4 bg-transparent">
+                      <button
+                        type="button"
+                        onClick={() => setShowEntryQrModal(true)}
+                        className={`w-full h-[54px] rounded-2xl border font-display font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer ${
+                          isOwnersTable
+                            ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] border-[#F7DC9E]/55 text-[#140D04] shadow-[0_0_24px_rgba(229,184,105,0.3)] hover:brightness-105'
+                            : 'bg-gradient-to-r from-[#28104E] via-[#3D1873] to-[#28104E] border-purple-400/35 text-white shadow-[0_0_24px_rgba(124,58,237,0.28)] hover:brightness-110'
+                        }`}
+                      >
+                        <svg
+                          className="w-4 h-4 shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h2m2 0h2m-6-3v6m4-3v3"
+                          />
+                        </svg>
+                        <span>Entry QR Code</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
-          )}
-        </section>
-          </div>
-        </div>
+          );
+        })()}
       </div>
 
       {/* CENTERED ENTRY QR RE-VERIFICATION MODAL */}
