@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 
 const SPLASH_SESSION_KEY = 'nix_splash_seen';
-const SPLASH_EXIT_START_MS = 1300;
-const SPLASH_TOTAL_MS = 1600;
+const SPLASH_EXIT_START_MS = 1050;
+const SPLASH_TOTAL_MS = 1400;
 
 function shouldForceSplashFromUrl(): boolean {
   try {
@@ -82,91 +82,100 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
       {shouldShowSplash && (
         <div
           aria-hidden={isExiting}
-          className={`fixed inset-0 z-50 bg-[#07050f] flex flex-col items-center justify-center overflow-hidden transition-opacity duration-300 ease-out ${
+          className={`fixed inset-0 z-50 bg-[#07050f] flex items-center justify-center overflow-hidden transition-opacity duration-300 ease-out ${
             isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >
           <style>{`
-            @keyframes nixGlobeBurst {
+            @keyframes nixCinematicLogoPulse {
               0% {
-                transform: translate3d(-50%, -50%, 0) scale(0.15);
-                opacity: 0.85;
-              }
-              100% {
-                transform: translate3d(-50%, -50%, 0) scale(2.6);
                 opacity: 0;
+                transform: translate3d(0, 0, 0) scale(0.85);
               }
-            }
-            @keyframes nixGlobeShockwave {
-              0% {
-                transform: translate3d(-50%, -50%, 0) scale(0.15);
-                opacity: 0.85;
-              }
-              100% {
-                transform: translate3d(-50%, -50%, 0) scale(2.6);
-                opacity: 0;
-              }
-            }
-            @keyframes nixSplashSubtextReveal {
-              0% {
-                transform: translate3d(0, 6px, 0);
-                opacity: 0;
-              }
-              100% {
-                transform: translate3d(0, 0, 0);
+              25% {
                 opacity: 1;
+                transform: translate3d(0, 0, 0) scale(0.65);
+              }
+              58% {
+                opacity: 1;
+                transform: translate3d(0, 0, 0) scale(1.28);
+              }
+              100% {
+                opacity: 1;
+                transform: translate3d(0, 0, 0) scale(1);
               }
             }
-            .nix-globe-burst {
-              animation: nixGlobeBurst 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            @keyframes nixVolumetricGlobeBurst {
+              0% {
+                opacity: 0.2;
+                transform: translate3d(-50%, -50%, 0) scale(0.3);
+              }
+              25% {
+                opacity: 0.65;
+                transform: translate3d(-50%, -50%, 0) scale(0.5);
+              }
+              58% {
+                opacity: 1;
+                transform: translate3d(-50%, -50%, 0) scale(2.4);
+              }
+              100% {
+                opacity: 0;
+                transform: translate3d(-50%, -50%, 0) scale(3.0);
+              }
+            }
+            @keyframes nixSubwooferRing {
+              0% {
+                opacity: 0.9;
+                transform: translate3d(-50%, -50%, 0) scale(0.2);
+              }
+              100% {
+                opacity: 0;
+                transform: translate3d(-50%, -50%, 0) scale(3.2);
+              }
+            }
+            .nix-cinematic-logo {
+              animation: nixCinematicLogoPulse 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
               will-change: transform, opacity;
             }
-            .nix-globe-shockwave-1 {
-              animation: nixGlobeShockwave 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0s forwards;
+            .nix-volumetric-globe {
+              animation: nixVolumetricGlobeBurst 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
               will-change: transform, opacity;
             }
-            .nix-globe-shockwave-2 {
-              animation: nixGlobeShockwave 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+            .nix-subwoofer-ring-1 {
+              animation: nixSubwooferRing 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
               will-change: transform, opacity;
             }
-            .nix-splash-subtext {
-              animation: nixSplashSubtextReveal 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+            .nix-subwoofer-ring-2 {
+              animation: nixSubwooferRing 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.48s both;
               will-change: transform, opacity;
             }
           `}</style>
 
-          <div className="relative flex flex-col items-center justify-center">
-            {/* Logo Container with Upper-Center Globe-Originated Radial Burst & Ripples */}
-            <div className="relative inline-flex items-center justify-center">
-              {/* Soft Core Radial Light Burst Aligned Over Upper-Center Globe (~22%) */}
-              <span
-                aria-hidden="true"
-                className="nix-globe-burst pointer-events-none absolute left-1/2 top-[22%] w-40 h-40 rounded-full bg-[radial-gradient(circle,rgba(147,51,234,0.78)_0%,rgba(124,58,237,0.42)_42%,rgba(76,29,149,0.16)_68%,transparent_76%)]"
-              />
+          {/* Centered Interpol Emblem + Globe-Originated Subwoofer Shockwaves */}
+          <div className="relative inline-flex items-center justify-center">
+            {/* Gold-and-Violet Volumetric Backlighting Radiating From Central Globe */}
+            <span
+              aria-hidden="true"
+              className="nix-volumetric-globe pointer-events-none absolute left-1/2 top-[22%] w-44 h-44 rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.72)_0%,rgba(168,85,247,0.58)_38%,rgba(124,58,237,0.28)_64%,transparent_76%)] blur-md"
+            />
 
-              {/* Two Staggered Electric-Violet Concentric Shockwave Rings */}
-              <span
-                aria-hidden="true"
-                className="nix-globe-shockwave-1 pointer-events-none absolute left-1/2 top-[22%] w-36 h-36 rounded-full border border-[#9333EA]/80 shadow-[0_0_24px_rgba(124,58,237,0.55)]"
-              />
-              <span
-                aria-hidden="true"
-                className="nix-globe-shockwave-2 pointer-events-none absolute left-1/2 top-[22%] w-36 h-36 rounded-full border border-[#7C3AED]/70"
-              />
+            {/* Dual Staggered Subwoofer Shockwave Rings (0.2 -> 3.2) */}
+            <span
+              aria-hidden="true"
+              className="nix-subwoofer-ring-1 pointer-events-none absolute left-1/2 top-[22%] w-40 h-40 rounded-full border-2 border-amber-400/50 shadow-[0_0_28px_rgba(251,191,36,0.55)]"
+            />
+            <span
+              aria-hidden="true"
+              className="nix-subwoofer-ring-2 pointer-events-none absolute left-1/2 top-[22%] w-40 h-40 rounded-full border-2 border-purple-500/40 shadow-[0_0_32px_rgba(168,85,247,0.5)]"
+            />
 
-              {/* Centered Official Transparent Interpol Logo */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/interpol-logo.png"
-                alt="Interpol"
-                className="w-56 sm:w-72 h-auto object-contain relative z-10 select-none pointer-events-none"
-              />
-            </div>
-
-            {/* Widely-Tracked Subtext Reveal (0.35s - 1.1s) */}
-            <p className="nix-splash-subtext relative z-10 text-[11px] sm:text-xs font-medium tracking-[0.32em] text-purple-200/75 mt-5 uppercase select-none">
-              POWERED BY NIX
-            </p>
+            {/* Exact White Interpol Emblem (Globe + Laurels + Radar Arcs + INTERPOL Text) */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/interpol-logo.png"
+              alt="Interpol"
+              className="nix-cinematic-logo w-56 sm:w-72 h-auto object-contain relative z-10 select-none pointer-events-none"
+            />
           </div>
         </div>
       )}
