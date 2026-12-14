@@ -40,8 +40,7 @@ export default function RootLayout({
         />
       </head>
       <body className="h-[100dvh] w-full overflow-hidden overscroll-none touch-manipulation select-none bg-[#090512] font-sans antialiased">
-        <NixSplashIntro />
-        {children}
+        <NixSplashIntro>{children}</NixSplashIntro>
       </body>
     </html>
   );
