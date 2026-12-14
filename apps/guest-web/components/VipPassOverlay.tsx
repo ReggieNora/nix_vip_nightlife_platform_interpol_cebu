@@ -2762,36 +2762,11 @@ export function VipPassOverlay({
                     {booking.guestName} • {zoneLabel}
                   </p>
 
-                  <div className="shrink-0 inline-flex items-center gap-1.5">
-                    <div className="relative w-5 h-5 shrink-0">
-                      {boothInfo.assignedServer.avatarUrl &&
-                      avatarFailedId !== boothInfo.assignedServer.id ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={boothInfo.assignedServer.avatarUrl}
-                          alt={boothInfo.assignedServer.name}
-                          onError={() => setAvatarFailedId(boothInfo.assignedServer.id)}
-                          className={`w-5 h-5 rounded-full object-cover ring-1 bg-velvet ${
-                            isOwnersTable ? 'ring-[#E5B869]/50' : 'ring-purple-400/40'
-                          }`}
-                        />
-                      ) : (
-                        <div
-                          aria-hidden="true"
-                          className={`w-5 h-5 rounded-full ring-1 flex items-center justify-center text-[9px] font-display font-extrabold text-white ${
-                            isOwnersTable
-                              ? 'bg-[#35240C] ring-[#E5B869]/50'
-                              : 'bg-gradient-to-br from-purple-500 to-violet-700 ring-purple-400/40'
-                          }`}
-                        >
-                          {boothInfo.assignedServer.name.charAt(0).toUpperCase()}
-                        </div>
-                      )}
-                      <span
-                        aria-hidden="true"
-                        className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400 ring-1 ring-[#170e2c]"
-                      />
-                    </div>
+                  <div className="shrink-0 flex items-center justify-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)] shrink-0"
+                    />
                     <span
                       className={`text-[11px] font-semibold ${
                         isOwnersTable ? 'text-[#F7DC9E]/90' : 'text-purple-100/90'
