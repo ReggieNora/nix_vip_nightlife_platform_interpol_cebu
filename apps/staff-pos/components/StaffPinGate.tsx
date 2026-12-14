@@ -104,7 +104,7 @@ const ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
 
 const PROFILE_COUNT = ORB_STAFF_PROFILES.length;
 const STEP_DEG = 360 / PROFILE_COUNT;
-const ORBIT_RADIUS_PX = 146;
+const ORBIT_RADIUS_PX = 184;
 const STAFF_PIN = '1234';
 
 function wrapAngleDelta(deltaDeg: number): number {
@@ -319,9 +319,9 @@ export function StaffPinGate({
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if ((e.target as HTMLElement)?.closest('[data-center-hero-orb="true"]')) return;
 
-    const stageEl = orbitStageRef.current;
-    if (!stageEl) return;
-    const rect = stageEl.getBoundingClientRect();
+    const centerEl = wheelRingRef.current ?? orbitStageRef.current;
+    if (!centerEl) return;
+    const rect = centerEl.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const angleDeg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
@@ -735,147 +735,163 @@ export function StaffPinGate({
             : ''
         }`}
       >
-        {/* STATIC NON-ROTATING AMBIENT GLOW LAYER (GPU-Friendly — Never Re-Rasterized During Drag) */}
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute w-[340px] h-[340px] rounded-full blur-2xl transition-opacity duration-500 ${
-            bubblesBloomed ? 'opacity-100' : 'opacity-0'
-          } bg-[radial-gradient(circle,rgba(168,85,247,0.16)_0%,rgba(251,191,36,0.08)_46%,transparent_72%)]`}
-        />
+        {/* STRICT 1:1 SQUARE STAGE ANCHOR (Center (0,0) Shared Identically by Orbit Ring & Center Orb) */}
+        <div className="relative w-[368px] aspect-square flex items-center justify-center">
+          {/* STATIC NON-ROTATING AMBIENT GLOW LAYER (GPU-Friendly — Never Re-Rasterized During Drag) */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute w-[368px] aspect-square rounded-full blur-2xl transition-opacity duration-500 ${
+              bubblesBloomed ? 'opacity-100' : 'opacity-0'
+            } bg-[radial-gradient(circle,rgba(168,85,247,0.16)_0%,rgba(251,191,36,0.08)_46%,transparent_72%)]`}
+          />
 
-        {/* GPU-COMPOSITED ROTATING ORBITAL RING (Zero React Re-Renders on Drag) */}
-        <div
-          ref={wheelRingRef}
-          aria-hidden={!bubblesBloomed}
-          style={{
-            transform: `translate3d(0, 0, 0) rotate(${rotationRef.current.toFixed(3)}deg)`,
-            willChange: 'transform',
-          }}
-          className={`pointer-events-none absolute inset-0 flex items-center justify-center pb-12 ${
-            bubblesBloomed ? 'z-10' : 'z-0'
-          }`}
-        >
-          {ORB_STAFF_PROFILES.map((profile, idx) => {
-            const staticAngleRad = ((idx * STEP_DEG - 90) * Math.PI) / 180;
-            const x = Math.cos(staticAngleRad) * ORBIT_RADIUS_PX;
-            const y = Math.sin(staticAngleRad) * ORBIT_RADIUS_PX;
-            const isActive = idx === activeIndex;
+          {/* GPU-COMPOSITED STRICT 1:1 SQUARE ROTATING ORBITAL RING (Zero React Re-Renders on Drag) */}
+          <div
+            ref={wheelRingRef}
+            aria-hidden={!bubblesBloomed}
+            style={{
+              transform: `translate3d(0, 0, 0) rotate(${rotationRef.current.toFixed(3)}deg)`,
+              willChange: 'transform',
+            }}
+            className={`pointer-events-none absolute inset-0 w-full aspect-square ${
+              bubblesBloomed ? 'z-10' : 'z-0'
+            }`}
+          >
+            {ORB_STAFF_PROFILES.map((profile, idx) => {
+              const staticAngleRad = ((idx * STEP_DEG - 90) * Math.PI) / 180;
+              const x = Math.cos(staticAngleRad) * ORBIT_RADIUS_PX;
+              const y = Math.sin(staticAngleRad) * ORBIT_RADIUS_PX;
+              const isActive = idx === activeIndex;
 
-            const tx = bubblesBloomed ? x : 0;
-            const ty = bubblesBloomed ? y : 0;
-            const scale = bubblesBloomed ? (isActive ? 1.12 : 0.92) : 0;
-            const opacity = bubblesBloomed ? (isActive ? 1 : 0.84) : 0;
+              const tx = bubblesBloomed ? x : 0;
+              const ty = bubblesBloomed ? y : 0;
+              const scale = bubblesBloomed ? (isActive ? 1.12 : 0.92) : 0;
+              const opacity = bubblesBloomed ? (isActive ? 1 : 0.84) : 0;
 
-            return (
-              <div
-                key={profile.id}
-                style={{
-                  transform: `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`,
-                  opacity,
-                  transition: isDraggingOrbit
-                    ? 'none'
-                    : bubblesBloomed
-                      ? `transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1) ${idx * 20}ms, opacity 260ms ease ${idx * 16}ms`
-                      : 'transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease',
-                  willChange: 'transform, opacity',
-                }}
-                className={`absolute flex items-center justify-center ${
-                  isActive ? 'z-20' : 'z-10'
-                }`}
-              >
-                {/* Counter-Rotated Node Wrapper (Kept Upright via Direct RAF DOM Transform) */}
+              return (
                 <div
-                  ref={(el) => {
-                    nodeCounterRotRefs.current[idx] = el;
-                  }}
+                  key={profile.id}
                   style={{
-                    transform: `translate3d(0, 0, 0) rotate(${(-rotationRef.current).toFixed(3)}deg)`,
-                    willChange: 'transform',
+                    left: '50%',
+                    top: '50%',
+                    transform: `translate3d(calc(-50% + ${tx.toFixed(1)}px), calc(-50% + ${ty.toFixed(1)}px), 0) scale(${scale.toFixed(3)})`,
+                    opacity,
+                    transition: isDraggingOrbit
+                      ? 'none'
+                      : bubblesBloomed
+                        ? `transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1) ${idx * 20}ms, opacity 260ms ease ${idx * 16}ms`
+                        : 'transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease',
+                    willChange: 'transform, opacity',
                   }}
+                  className={`absolute w-16 h-16 flex items-center justify-center ${
+                    isActive ? 'z-20' : 'z-10'
+                  }`}
                 >
+                  {/* Counter-Rotated Node Wrapper Anchored Strictly to Avatar Center (64x64) */}
                   <div
-                    className={bubblesBloomed && !isDraggingOrbit ? 'staff-bubble-float' : ''}
-                    style={{
-                      animationDuration: `${profile.floatDurationSec}s`,
-                      animationDelay: `${profile.floatDelaySec}s`,
+                    ref={(el) => {
+                      nodeCounterRotRefs.current[idx] = el;
                     }}
+                    style={{
+                      transform: `translate3d(0, 0, 0) rotate(${(-rotationRef.current).toFixed(3)}deg)`,
+                      willChange: 'transform',
+                    }}
+                    className="w-16 h-16 flex items-center justify-center"
                   >
-                    <button
-                      type="button"
-                      tabIndex={authStage === 'selecting' ? 0 : -1}
-                      aria-label={`Select ${profile.shortName}, ${profile.role}`}
-                      aria-pressed={isActive}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (Date.now() < suppressBubbleClickUntilRef.current) return;
-                        if (authStage !== 'selecting') return;
-                        if (isActive) {
-                          setPin('');
-                          setPinError('');
-                          setAuthStage('pin');
-                        } else {
-                          snapToProfileIndex(idx);
-                        }
-                      }}
-                      className={`pointer-events-auto group flex flex-col items-center gap-1 focus:outline-none cursor-pointer ${
-                        bubblesBloomed ? '' : 'pointer-events-none'
+                    <div
+                      className={`w-16 h-16 flex items-center justify-center ${
+                        bubblesBloomed && !isDraggingOrbit ? 'staff-bubble-float' : ''
                       }`}
+                      style={{
+                        animationDuration: `${profile.floatDurationSec}s`,
+                        animationDelay: `${profile.floatDelaySec}s`,
+                      }}
                     >
-                      <div
-                        className={`relative p-1 rounded-full ${
-                          isDraggingOrbit ? '' : 'transition-colors duration-200'
-                        } ${
-                          isActive
-                            ? 'bg-amber-400/20 ring-2 ring-amber-300/90'
-                            : 'bg-[#120926]/90 ring-1 ring-purple-300/30 hover:ring-purple-300/60'
+                      <button
+                        type="button"
+                        tabIndex={authStage === 'selecting' ? 0 : -1}
+                        aria-label={`Select ${profile.shortName}, ${profile.role}`}
+                        aria-pressed={isActive}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (Date.now() < suppressBubbleClickUntilRef.current) return;
+                          if (authStage !== 'selecting') return;
+                          if (isActive) {
+                            setPin('');
+                            setPinError('');
+                            setAuthStage('pin');
+                          } else {
+                            snapToProfileIndex(idx);
+                          }
+                        }}
+                        className={`pointer-events-auto group relative w-16 h-16 rounded-full flex items-center justify-center focus:outline-none cursor-pointer ${
+                          bubblesBloomed ? '' : 'pointer-events-none'
                         }`}
                       >
-                        {renderProfileAvatar(profile, 'w-12 h-12', 'text-sm')}
-                        {!profile.isOwner && (
-                          <span
-                            aria-hidden="true"
-                            className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#090512] ${
-                              profile.staffProfileId &&
-                              attendanceRecords[profile.staffProfileId] &&
-                              !attendanceRecords[profile.staffProfileId].clockedIn &&
-                              !evaluateClockInEligibility(attendanceRecords[profile.staffProfileId])
-                                .canClockIn
-                                ? 'bg-rose-400'
-                                : 'bg-emerald-400'
-                            }`}
-                          />
-                        )}
-                      </div>
-
-                      <div className="px-2 py-0.5 rounded-full bg-[#090512]/90 text-center leading-tight">
-                        <span
-                          className={`block text-[10.5px] font-display font-extrabold whitespace-nowrap ${
+                        <div
+                          className={`relative p-1 rounded-full ${
+                            isDraggingOrbit ? '' : 'transition-colors duration-200'
+                          } ${
                             isActive
-                              ? 'text-amber-100'
-                              : 'text-purple-100/85 group-hover:text-white'
+                              ? 'bg-amber-400/20 ring-2 ring-amber-300/90'
+                              : 'bg-[#120926]/90 ring-1 ring-purple-300/30 hover:ring-purple-300/60'
                           }`}
                         >
-                          {profile.shortName}
-                        </span>
-                        <span
-                          className={`block text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap ${
-                            isActive ? 'text-amber-300/90' : 'text-purple-300/60'
-                          }`}
+                          {renderProfileAvatar(profile, 'w-12 h-12', 'text-sm')}
+                          {!profile.isOwner && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#090512] ${
+                                profile.staffProfileId &&
+                                attendanceRecords[profile.staffProfileId] &&
+                                !attendanceRecords[profile.staffProfileId].clockedIn &&
+                                !evaluateClockInEligibility(attendanceRecords[profile.staffProfileId])
+                                  .canClockIn
+                                  ? 'bg-rose-400'
+                                  : 'bg-emerald-400'
+                              }`}
+                            />
+                          )}
+                        </div>
+
+                        {/* Label Hung Absolutely Below Avatar Circle So Pivot Stays Centered */}
+                        <div
+                          style={{
+                            top: '100%',
+                            marginTop: '6px',
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                          }}
+                          className="pointer-events-none absolute px-2 py-0.5 rounded-full bg-[#090512]/90 text-center leading-tight"
                         >
-                          {profile.role}
-                        </span>
-                      </div>
-                    </button>
+                          <span
+                            className={`block text-[10.5px] font-display font-extrabold whitespace-nowrap ${
+                              isActive
+                                ? 'text-amber-100'
+                                : 'text-purple-100/85 group-hover:text-white'
+                            }`}
+                          >
+                            {profile.shortName}
+                          </span>
+                          <span
+                            className={`block text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap ${
+                              isActive ? 'text-amber-300/90' : 'text-purple-300/60'
+                            }`}
+                          >
+                            {profile.role}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
 
-        {/* ================================================================= */}
-        {/* CENTER NIX HERO ORB (z-20) — RESTING -> PROFILE -> CLOCK IN/MORPH */}
-        {/* ================================================================= */}
+          {/* ================================================================= */}
+          {/* CENTER NIX HERO ORB (z-20) — RESTING -> PROFILE -> CLOCK IN/MORPH */}
+          {/* ================================================================= */}
         <div className="relative z-20 flex flex-col items-center justify-center">
           <div className="relative flex items-center justify-center">
             {/* Dynamic Outer Ambient Halos */}
@@ -1152,14 +1168,14 @@ export function StaffPinGate({
 
           {/* Secondary Subtle Escape Links Below Orb During Post-PIN Clock-In Step */}
           {isClockInReady && (
-            <div className="mt-7 flex flex-col items-center gap-2 gm-kpi-fade">
+            <div className="absolute left-1/2 -translate-x-1/2 top-[calc(50%+120px)] z-30 flex flex-col items-center gap-2 gm-kpi-fade">
               <button
                 type="button"
                 onClick={() => {
                   cancelClockInHold();
                   onUnlock(activeProfile.fullName, { isOwner: false });
                 }}
-                className="text-xs font-semibold text-purple-200/75 hover:text-white underline decoration-purple-400/40 underline-offset-4 transition-colors"
+                className="text-xs font-semibold text-purple-200/75 hover:text-white underline decoration-purple-400/40 underline-offset-4 transition-colors whitespace-nowrap"
               >
                 Skip Clock-In
               </button>
@@ -1171,12 +1187,13 @@ export function StaffPinGate({
                   setPinError('');
                   setAuthStage('selecting');
                 }}
-                className="text-[11px] font-semibold text-purple-300/60 hover:text-purple-100 transition-colors"
+                className="text-[11px] font-semibold text-purple-300/60 hover:text-purple-100 transition-colors whitespace-nowrap"
               >
                 ← Switch Staff
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
 
