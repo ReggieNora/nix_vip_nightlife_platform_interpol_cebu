@@ -699,6 +699,7 @@ export function StaffPinGate({
           <div className="relative z-10 flex flex-col items-center justify-center text-center">
             <h1 className="leading-none flex items-center justify-center">
               <img
+                data-header-logo
                 src="/interpol-logo.png"
                 alt="Interpol"
                 className="w-48 sm:w-56 h-auto object-contain opacity-90 drop-shadow-[0_2px_14px_rgba(7,4,15,0.95)]"

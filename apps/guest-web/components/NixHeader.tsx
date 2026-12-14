@@ -146,6 +146,7 @@ export function NixHeader({
         >
           <h1 className="leading-none flex items-center justify-center">
             <img
+              data-header-logo
               src="/interpol-logo.png"
               alt="Interpol"
               className={`h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${

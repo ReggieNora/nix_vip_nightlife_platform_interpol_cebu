@@ -1144,6 +1144,7 @@ export function BarDispatchKiosk() {
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <h1 className="leading-none flex items-center justify-center">
                 <img
+                  data-header-logo
                   src="/interpol-logo.png"
                   alt="Interpol"
                   className="w-48 sm:w-56 h-auto object-contain opacity-95 drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)]"
