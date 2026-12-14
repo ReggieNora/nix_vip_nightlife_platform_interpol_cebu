@@ -2629,23 +2629,27 @@ export function StaffFloorStage({
                     WebkitBackfaceVisibility: 'hidden',
                     transform: 'rotateX(0deg)',
                   }}
-                  className={`absolute inset-0 rounded-full overflow-hidden border transition-[border-color,box-shadow] duration-500 ease-out ${
+                  className={`absolute inset-0 rounded-full overflow-hidden border transition-colors duration-300 ease-out ${
                     flipBarBeat === 'consumable' && isFlipBarMinimumMet
                       ? isFocusedOwners
-                        ? 'bg-[#1A1309] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
-                        : 'bg-[#170E2B] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
+                        ? 'bg-[#1A1309] border-emerald-400/60'
+                        : 'bg-[#170E2B] border-emerald-400/60'
                       : isFocusedOwners
-                        ? 'bg-[#1A1309] border-[#E5B869]/50 shadow-[0_0_18px_rgba(229,184,105,0.26)]'
-                        : 'bg-[#170E2B] border-purple-500/45 shadow-[0_2px_16px_rgba(139,92,246,0.32)]'
+                        ? 'bg-[#1A1309] border-[#E5B869]/50'
+                        : 'bg-[#170E2B] border-purple-500/45'
                   }`}
                 >
-                  {/* Single Continuous Left-Anchored Fill Layer (100% on Beat 1 -> consumedPercent% on Beat 2, draining right-to-left ← toward left edge) */}
+                  {/* Single Continuous Left-Anchored GPU scaleX Fill Layer */}
                   <div
                     aria-hidden="true"
-                    style={{ width: `${frontFaceFillWidthPct}%` }}
-                    className={`absolute inset-y-0 left-0 rounded-full transition-[width,background] duration-700 ease-out ${
+                    style={{
+                      transform: `scaleX(${(frontFaceFillWidthPct / 100).toFixed(4)})`,
+                      transformOrigin: 'left center',
+                      willChange: 'transform',
+                    }}
+                    className={`absolute inset-0 rounded-full transition-transform duration-700 ease-out ${
                       flipBarBeat === 'consumable' && isFlipBarMinimumMet
-                        ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
+                        ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300'
                         : isFocusedOwners
                           ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E]'
                           : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6]'
@@ -2714,11 +2718,19 @@ export function StaffFloorStage({
             </button>
           </div>
 
+          {/* KEEP-MOUNTED DUAL VIEWPORT (GPU transform/opacity swap eliminates image re-decode lag) */}
+          <div className="relative flex-1 min-h-0 overflow-hidden">
           {/* --------------------------------------------------------------- */}
           {/* SUB-VIEW 1: INTERPOL CEBU DARK-STUDIO MENU                      */}
           {/* --------------------------------------------------------------- */}
-          {drawerSubView === 'menu' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div
+            aria-hidden={drawerSubView !== 'menu'}
+            className={`absolute inset-0 flex flex-col overflow-hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+              drawerSubView === 'menu'
+                ? 'opacity-100 translate-y-0 pointer-events-auto z-10'
+                : 'opacity-0 translate-y-2 pointer-events-none z-0'
+            }`}
+          >
               {barClosed && (
                 <div className="shrink-0 mx-4 mb-2 px-3.5 py-2.5 rounded-2xl bg-rose-500/15 border border-rose-400/45 flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -2835,15 +2847,19 @@ export function StaffFloorStage({
                     return (
                       <div
                         key={item.sku_id}
-                        className={`group relative overflow-hidden rounded-2xl border transition-all flex flex-col justify-between bg-[#07040E] ${
+                        style={{
+                          contentVisibility: 'auto',
+                          containIntrinsicSize: '120px',
+                        }}
+                        className={`group relative overflow-hidden rounded-2xl border transition-colors flex flex-col justify-between bg-[#07040E] ${
                           hasVariants || hasShot ? 'min-h-[126px]' : 'min-h-[108px]'
                         } ${
                           isOutOfStock
                             ? 'border-rose-500/40 opacity-65'
                             : totalItemQty > 0
                               ? isFocusedOwners
-                                ? 'border-[#E5B869] bg-[#1A1308] shadow-[0_0_20px_rgba(229,184,105,0.3)]'
-                                : 'border-purple-400 bg-[#120B24] shadow-[0_0_20px_rgba(168,85,247,0.34)]'
+                                ? 'border-[#E5B869] bg-[#1A1308]'
+                                : 'border-purple-400 bg-[#120B24]'
                               : isFocusedOwners
                                 ? 'border-[#E5B869]/25 hover:border-[#E5B869]/55'
                                 : 'border-purple-900/40 hover:border-purple-500/50'
@@ -2856,6 +2872,8 @@ export function StaffFloorStage({
                               src={item.imageUrl}
                               alt=""
                               aria-hidden="true"
+                              width={120}
+                              height={120}
                               loading="lazy"
                               decoding="async"
                               onError={() =>
@@ -3098,13 +3116,18 @@ export function StaffFloorStage({
                 </div>
               )}
             </div>
-          )}
 
           {/* --------------------------------------------------------------- */}
           {/* SUB-VIEW 2: LIVE TAB & SETTLE / BILL OUT                        */}
           {/* --------------------------------------------------------------- */}
-          {drawerSubView === 'tab' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div
+            aria-hidden={drawerSubView !== 'tab'}
+            className={`absolute inset-0 flex flex-col overflow-hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+              drawerSubView === 'tab'
+                ? 'opacity-100 translate-y-0 pointer-events-auto z-10'
+                : 'opacity-0 -translate-y-2 pointer-events-none z-0'
+            }`}
+          >
               <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 space-y-2.5">
                 {/* Active In-Flight Booth Tickets (Quick Tap to Inspect or Advance) */}
                 {focusedState.unsettledTickets.some(
@@ -3482,7 +3505,7 @@ export function StaffFloorStage({
                 )}
               </div>
             </div>
-          )}
+          </div>
           </div>
         </div>
       </div>

@@ -2878,22 +2878,26 @@ export function VipPassOverlay({
                           WebkitBackfaceVisibility: 'hidden',
                           transform: 'rotateX(0deg)',
                         }}
-                        className={`absolute inset-0 rounded-full overflow-hidden border transition-[border-color,box-shadow] duration-500 ease-out ${
+                        className={`absolute inset-0 rounded-full overflow-hidden border transition-colors duration-300 ease-out ${
                           flipBarBeat === 'consumable' && isFlipBarMinimumMet
                             ? isOwnersTable
-                              ? 'bg-[#1A1309] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
-                              : 'bg-[#170E2B] border-emerald-400/60 shadow-[0_0_20px_rgba(52,211,153,0.32)]'
+                              ? 'bg-[#1A1309] border-emerald-400/60'
+                              : 'bg-[#170E2B] border-emerald-400/60'
                             : isOwnersTable
-                              ? 'bg-[#1A1309] border-[#E5B869]/50 shadow-[0_0_18px_rgba(229,184,105,0.26)]'
-                              : 'bg-[#170E2B] border-purple-500/45 shadow-[0_2px_16px_rgba(139,92,246,0.32)]'
+                              ? 'bg-[#1A1309] border-[#E5B869]/50'
+                              : 'bg-[#170E2B] border-purple-500/45'
                         }`}
                       >
                         <div
                           aria-hidden="true"
-                          style={{ width: `${frontFaceFillWidthPct}%` }}
-                          className={`absolute inset-y-0 left-0 rounded-full transition-[width,background] duration-700 ease-out ${
+                          style={{
+                            transform: `scaleX(${(frontFaceFillWidthPct / 100).toFixed(4)})`,
+                            transformOrigin: 'left center',
+                            willChange: 'transform',
+                          }}
+                          className={`absolute inset-0 rounded-full transition-transform duration-700 ease-out ${
                             flipBarBeat === 'consumable' && isFlipBarMinimumMet
-                              ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_22px_rgba(52,211,153,0.45)]'
+                              ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300'
                               : isOwnersTable
                                 ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E]'
                                 : 'bg-gradient-to-r from-[#6D28D9] to-[#8B5CF6]'
@@ -2960,9 +2964,17 @@ export function VipPassOverlay({
                   </button>
                 </div>
 
-                {/* SUB-VIEW 1: INTERPOL CEBU DARK-STUDIO MENU */}
-                {drawerPanelTab === 'menu' && (
-                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* KEEP-MOUNTED DUAL VIEWPORT (GPU transform/opacity swap eliminates image re-decode lag) */}
+                <div className="relative flex-1 min-h-0 overflow-hidden">
+                  {/* SUB-VIEW 1: INTERPOL CEBU DARK-STUDIO MENU */}
+                  <div
+                    aria-hidden={drawerPanelTab !== 'menu'}
+                    className={`absolute inset-0 flex flex-col overflow-hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                      drawerPanelTab === 'menu'
+                        ? 'opacity-100 translate-y-0 pointer-events-auto z-10'
+                        : 'opacity-0 translate-y-2 pointer-events-none z-0'
+                    }`}
+                  >
                     {isGuestBarClosed && (
                       <div className="shrink-0 mx-4 mb-2 px-3.5 py-2 rounded-2xl bg-rose-500/15 border border-rose-400/45 flex items-center justify-between gap-2">
                         <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-100">
@@ -3037,6 +3049,10 @@ export function VipPassOverlay({
                         return (
                           <div
                             key={item.sku_id}
+                            style={{
+                              contentVisibility: 'auto',
+                              containIntrinsicSize: '120px',
+                            }}
                             className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5 ${
                               isOwnersTable ? 'border-[#E5B869]/25' : 'border-purple-900/40'
                             }`}
@@ -3047,6 +3063,8 @@ export function VipPassOverlay({
                                   src={item.imageUrl}
                                   alt=""
                                   aria-hidden="true"
+                                  width={120}
+                                  height={120}
                                   loading="lazy"
                                   decoding="async"
                                   className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten opacity-95"
@@ -3121,11 +3139,16 @@ export function VipPassOverlay({
                       })}
                     </div>
                   </div>
-                )}
 
-                {/* SUB-VIEW 2: LIVE TAB & ENTRY QR CODE */}
-                {drawerPanelTab === 'tab' && (
-                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  {/* SUB-VIEW 2: LIVE TAB & ENTRY QR CODE */}
+                  <div
+                    aria-hidden={drawerPanelTab === 'menu'}
+                    className={`absolute inset-0 flex flex-col overflow-hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                      drawerPanelTab !== 'menu'
+                        ? 'opacity-100 translate-y-0 pointer-events-auto z-10'
+                        : 'opacity-0 -translate-y-2 pointer-events-none z-0'
+                    }`}
+                  >
                     <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 space-y-2.5">
                       {/* Itemized Tab List */}
                       <div
@@ -3384,7 +3407,7 @@ export function VipPassOverlay({
                       </button>
                     </div>
                   </div>
-                )}
+                </div>
               </div>
             </div>
           );
