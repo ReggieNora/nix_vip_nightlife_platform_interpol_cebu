@@ -1,0 +1,304 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { createNixSupabaseClient } from './client';
+import { normalizeBoothCode } from './tablePager';
+
+export interface TableWelcomeSnapshot {
+  tableCode: string;
+  passCode?: string | null;
+  serverName?: string | null;
+  checkedInAt?: string | null;
+  serverScannedAt?: string | null;
+  firstOrderAt?: string | null;
+  welcomeAcknowledged: boolean;
+  updatedAt: string;
+}
+
+const WELCOME_STORAGE_KEY = 'nix_interpol_table_welcome_v1';
+const WELCOME_CHANNEL_NAME = 'nix_interpol_table_welcome_sync_v1';
+const WELCOME_LOCAL_EVENT = 'nix:table_welcome:updated';
+
+function readLocalWelcomeMap(): Record<string, TableWelcomeSnapshot> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(WELCOME_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, TableWelcomeSnapshot>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeLocalWelcomeSnapshot(snapshot: TableWelcomeSnapshot): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const map = readLocalWelcomeMap();
+    const normTable = normalizeBoothCode(snapshot.tableCode);
+    map[normTable] = snapshot;
+    if (snapshot.passCode) {
+      map[snapshot.passCode.toUpperCase()] = snapshot;
+    }
+    window.localStorage.setItem(WELCOME_STORAGE_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(WELCOME_LOCAL_EVENT, { detail: snapshot }));
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(WELCOME_CHANNEL_NAME);
+      bc.postMessage(snapshot);
+      bc.close();
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function recordTableGreetingScan(params: {
+  venueId?: string;
+  tableCode: string;
+  passCode?: string | null;
+  serverName: string;
+}): Promise<{ ok: boolean; snapshot: TableWelcomeSnapshot }> {
+  const venueId = (params.venueId || 'interpol-cebu').trim();
+  const normTable = normalizeBoothCode(params.tableCode);
+  const cleanPass = params.passCode ? params.passCode.trim().toUpperCase() : null;
+  const cleanServer = params.serverName.trim() || 'Marco';
+  const nowIso = new Date().toISOString();
+
+  const snapshot: TableWelcomeSnapshot = {
+    tableCode: normTable,
+    passCode: cleanPass,
+    serverName: cleanServer,
+    serverScannedAt: nowIso,
+    welcomeAcknowledged: true,
+    updatedAt: nowIso,
+  };
+
+  writeLocalWelcomeSnapshot(snapshot);
+
+  const supabase = createNixSupabaseClient();
+  if (supabase) {
+    try {
+      const updatePayload: Record<string, unknown> = {
+        server_name: cleanServer,
+        server_scanned_at: nowIso,
+        welcome_acknowledged: true,
+      };
+
+      if (cleanPass) {
+        await supabase
+          .from('bookings')
+          .update(updatePayload)
+          .eq('venue_id', venueId)
+          .eq('pass_code', cleanPass);
+      } else {
+        await supabase
+          .from('bookings')
+          .update(updatePayload)
+          .eq('venue_id', venueId)
+          .ilike('table_code', normTable);
+      }
+    } catch {
+      // Fallback already persisted locally & API route below handles server-side write
+    }
+  }
+
+  try {
+    await fetch('/api/table-session/greet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        venueId,
+        tableCode: normTable,
+        passCode: cleanPass,
+        serverName: cleanServer,
+      }),
+    });
+  } catch {
+    // Ignore network failures when offline
+  }
+
+  return { ok: true, snapshot };
+}
+
+export async function recordTableFirstOrderAck(params: {
+  venueId?: string;
+  tableCode: string;
+  passCode?: string | null;
+}): Promise<void> {
+  const venueId = (params.venueId || 'interpol-cebu').trim();
+  const normTable = normalizeBoothCode(params.tableCode);
+  const cleanPass = params.passCode ? params.passCode.trim().toUpperCase() : null;
+  const nowIso = new Date().toISOString();
+
+  const existing = readLocalWelcomeMap()[normTable];
+  writeLocalWelcomeSnapshot({
+    tableCode: normTable,
+    passCode: cleanPass ?? existing?.passCode ?? null,
+    serverName: existing?.serverName ?? null,
+    serverScannedAt: existing?.serverScannedAt ?? null,
+    firstOrderAt: existing?.firstOrderAt || nowIso,
+    welcomeAcknowledged: true,
+    updatedAt: nowIso,
+  });
+
+  const supabase = createNixSupabaseClient();
+  if (supabase) {
+    try {
+      const payload = {
+        first_order_at: nowIso,
+        welcome_acknowledged: true,
+      };
+      if (cleanPass) {
+        await supabase
+          .from('bookings')
+          .update(payload)
+          .eq('venue_id', venueId)
+          .eq('pass_code', cleanPass);
+      } else {
+        await supabase
+          .from('bookings')
+          .update(payload)
+          .eq('venue_id', venueId)
+          .ilike('table_code', normTable);
+      }
+    } catch {
+      // Optional columns not yet migrated — local + ticket count check still transitions orb cleanly
+    }
+  }
+}
+
+export function useTableWelcomeSync(params: {
+  venueId?: string;
+  tableCode?: string | null;
+  passCode?: string | null;
+  enabled?: boolean;
+}) {
+  const venueId = (params.venueId || 'interpol-cebu').trim();
+  const normTable = params.tableCode ? normalizeBoothCode(params.tableCode) : '';
+  const cleanPass = params.passCode ? params.passCode.trim().toUpperCase() : '';
+  const enabled = params.enabled !== false && Boolean(normTable || cleanPass);
+
+  const [snapshot, setSnapshot] = useState<TableWelcomeSnapshot | null>(null);
+
+  const refreshLocal = useCallback(() => {
+    if (!normTable && !cleanPass) return;
+    const map = readLocalWelcomeMap();
+    const match = (cleanPass && map[cleanPass]) || (normTable && map[normTable]) || null;
+    if (match) {
+      setSnapshot(match);
+    }
+  }, [cleanPass, normTable]);
+
+  useEffect(() => {
+    if (!enabled) {
+      setSnapshot(null);
+      return;
+    }
+
+    refreshLocal();
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === WELCOME_STORAGE_KEY) refreshLocal();
+    };
+    const handleCustom = () => refreshLocal();
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener(WELCOME_LOCAL_EVENT, handleCustom);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(WELCOME_CHANNEL_NAME);
+      bc.onmessage = () => refreshLocal();
+    }
+
+    const supabase = createNixSupabaseClient();
+    let cancelled = false;
+
+    const fetchRemote = async () => {
+      if (!supabase || cancelled) return;
+      try {
+        let query = supabase
+          .from('bookings')
+          .select(
+            'pass_code, table_code, server_name, checked_in_at, server_scanned_at, first_order_at, welcome_acknowledged'
+          )
+          .eq('venue_id', venueId);
+
+        if (cleanPass) {
+          query = query.eq('pass_code', cleanPass);
+        } else if (normTable) {
+          query = query.ilike('table_code', normTable).order('created_at', { ascending: false });
+        }
+
+        const { data, error } = await query.limit(1).maybeSingle();
+        if (!error && data && !cancelled) {
+          const ack =
+            Boolean(data.welcome_acknowledged) ||
+            Boolean(data.server_scanned_at) ||
+            Boolean(data.first_order_at);
+          setSnapshot((prev) => ({
+            tableCode: normTable || String(data.table_code || ''),
+            passCode: String(data.pass_code || cleanPass || ''),
+            serverName: data.server_name ? String(data.server_name) : prev?.serverName ?? null,
+            checkedInAt: data.checked_in_at ? String(data.checked_in_at) : prev?.checkedInAt ?? null,
+            serverScannedAt: data.server_scanned_at
+              ? String(data.server_scanned_at)
+              : prev?.serverScannedAt ?? null,
+            firstOrderAt: data.first_order_at
+              ? String(data.first_order_at)
+              : prev?.firstOrderAt ?? null,
+            welcomeAcknowledged: Boolean(ack || prev?.welcomeAcknowledged),
+            updatedAt: new Date().toISOString(),
+          }));
+        }
+      } catch {
+        // Optional columns not yet present — ignore
+      }
+    };
+
+    void fetchRemote();
+    const pollTimer = window.setInterval(() => {
+      void fetchRemote();
+    }, 3000);
+
+    const channelName = `nix_table_welcome_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const channel = supabase
+      ? supabase
+          .channel(channelName)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'bookings',
+            },
+            (payload) => {
+              const row = payload.new as Record<string, unknown> | undefined;
+              if (!row) return;
+              const rowPass = String(row.pass_code || '').toUpperCase();
+              const rowTable = row.table_code ? normalizeBoothCode(String(row.table_code)) : '';
+              if (
+                (cleanPass && rowPass === cleanPass) ||
+                (!cleanPass && normTable && rowTable === normTable)
+              ) {
+                void fetchRemote();
+              }
+            }
+          )
+          .subscribe()
+      : null;
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollTimer);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(WELCOME_LOCAL_EVENT, handleCustom);
+      if (bc) bc.close();
+      if (supabase && channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [cleanPass, enabled, normTable, refreshLocal, venueId]);
+
+  return snapshot;
+}

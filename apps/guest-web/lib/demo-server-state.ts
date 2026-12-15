@@ -167,8 +167,16 @@ export function demoConfirmBooking(params: {
   return booking;
 }
 
+function defaultServerForTable(tableCode: string | undefined): string {
+  const upper = String(tableCode || '').toUpperCase();
+  if (upper.includes('OWNER') || upper.includes('VVIP')) return 'Marco';
+  if (upper.startsWith('CT')) return 'Ken';
+  return 'Elena';
+}
+
 export function demoScanPass(params: {
   passCode: string;
+  serverName?: string | null;
   fallbackBooking?: {
     passCode: string;
     tableName: string;
@@ -229,6 +237,8 @@ export function demoScanPass(params: {
 
   if (!booking) {
     if (params.forceMode === 'valid') {
+      const assignedServer =
+        (params.serverName || '').trim() || defaultServerForTable(params.fallbackBooking?.tableId);
       return {
         status: 'valid' as const,
         passCode: normalized,
@@ -236,6 +246,8 @@ export function demoScanPass(params: {
         guestName: params.fallbackBooking?.guestName || 'Miguel Santos',
         guestCount: params.fallbackBooking?.guestCount || 6,
         checkedInAt: new Date().toISOString(),
+        serverName: assignedServer,
+        welcomeAcknowledged: false,
         scanCount: 1,
       };
     }
@@ -260,8 +272,14 @@ export function demoScanPass(params: {
     };
   }
 
+  const assignedServer =
+    (params.serverName || '').trim() ||
+    booking.serverName ||
+    defaultServerForTable(booking.tableId);
   booking.status = 'checked_in';
   booking.checkedInAt = new Date().toISOString();
+  booking.serverName = assignedServer;
+  booking.welcomeAcknowledged = false;
   booking.scanCount = Math.max(1, booking.scanCount + 1);
 
   // Mark booth seated
@@ -278,7 +296,60 @@ export function demoScanPass(params: {
     guestName: booking.guestName,
     guestCount: booking.guestCount,
     checkedInAt: booking.checkedInAt,
+    serverName: assignedServer,
+    welcomeAcknowledged: false,
     scanCount: booking.scanCount,
+  };
+}
+
+export function demoGreetTable(params: {
+  passCode?: string | null;
+  tableCode?: string | null;
+  serverName?: string | null;
+}): {
+  ok: boolean;
+  passCode?: string;
+  tableCode?: string;
+  serverName: string;
+  serverScannedAt: string;
+  welcomeAcknowledged: true;
+} {
+  const store = getStore();
+  const nowIso = new Date().toISOString();
+  const normalizedPass = (params.passCode || '').trim().toUpperCase();
+  const normalizedTable = (params.tableCode || '').trim().toUpperCase();
+
+  let matched: ConfirmedBooking | undefined;
+  if (normalizedPass) {
+    matched = store.bookings.get(normalizedPass);
+  }
+  if (!matched && normalizedTable) {
+    for (const b of store.bookings.values()) {
+      if (b.tableId.toUpperCase() === normalizedTable) {
+        matched = b;
+        break;
+      }
+    }
+  }
+
+  const resolvedServer =
+    (params.serverName || '').trim() ||
+    matched?.serverName ||
+    defaultServerForTable(matched?.tableId || normalizedTable);
+
+  if (matched) {
+    matched.serverName = resolvedServer;
+    matched.serverScannedAt = nowIso;
+    matched.welcomeAcknowledged = true;
+  }
+
+  return {
+    ok: true,
+    passCode: matched?.passCode || (normalizedPass || undefined),
+    tableCode: matched?.tableId || (normalizedTable || undefined),
+    serverName: resolvedServer,
+    serverScannedAt: nowIso,
+    welcomeAcknowledged: true,
   };
 }
 

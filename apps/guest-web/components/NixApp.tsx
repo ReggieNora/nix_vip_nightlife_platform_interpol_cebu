@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EVENT_NIGHTS, formatPHP, generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
 import { isBookingCheckedIn, useNixStore } from '@/lib/store';
-import type { AppMode, ConfirmedBooking, FloorplanTable, ToastItem, ZoneFilter } from '@/lib/types';
-import { BoothBottomSheet, EmptyPassSheet } from './BoothBottomSheet';
-import { CheckoutOverlay, type CheckoutFormPayload } from './CheckoutOverlay';
-import { GuestFloorplan } from './GuestFloorplan';
+import type { AppMode, ConfirmedBooking, FloorplanTable, ToastItem } from '@/lib/types';
+import type { CheckoutFormPayload } from './CheckoutOverlay';
+import { EventOrbitLanding } from './EventOrbitLanding';
 import {
   ComplianceDialog,
   GcashSandboxDialog,
@@ -15,18 +14,21 @@ import {
 } from './Modals';
 import { NixHeader } from './NixHeader';
 import { StaffTerminal } from './StaffTerminal';
+import {
+  UnifiedReservationModal,
+  type ReservationModalView,
+} from './UnifiedReservationModal';
 import { VipPassOverlay } from './VipPassOverlay';
 
 export function NixApp() {
   const [appMode, setAppMode] = useState<AppMode>('guest');
   const [selectedDate, setSelectedDate] = useState<string>('sat-5');
-  const [selectedZone, setSelectedZone] = useState<ZoneFilter>('all');
-  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [promoterRef, setPromoterRef] = useState<string>('marco');
 
-  // Overlays & Modals
-  const [showEmptyPassSheet, setShowEmptyPassSheet] = useState(false);
-  const [showCheckout, setShowCheckout] = useState(false);
+  // Unified Reservation Modal & Checked-In Concierge states
+  const [reservationModalOpen, setReservationModalOpen] = useState(false);
+  const [reservationModalView, setReservationModalView] =
+    useState<ReservationModalView>('floorplan');
   const [showVipPass, setShowVipPass] = useState(false);
   const [browsingFloorplan, setBrowsingFloorplan] = useState(false);
   const [showStaffPin, setShowStaffPin] = useState(false);
@@ -41,7 +43,10 @@ export function NixApp() {
     holdToken: string;
     heldUntil: string;
   } | null>(null);
-  const [pendingCheckoutForm, setPendingCheckoutForm] = useState<CheckoutFormPayload | null>(null);
+  const [pendingCheckoutTable, setPendingCheckoutTable] = useState<FloorplanTable | null>(null);
+  const [pendingCheckoutForm, setPendingCheckoutForm] = useState<
+    (CheckoutFormPayload & { arrivalWindow: string }) | null
+  >(null);
   const [sandboxSession, setSandboxSession] = useState<GcashSandboxSession | null>(null);
 
   // Toasts
@@ -50,11 +55,12 @@ export function NixApp() {
 
   const store = useNixStore(selectedDate);
   const isCheckedInPass = isBookingCheckedIn(store.activeBooking);
+  // Checked-In Stage 3 uses VipPassOverlay; pre-check-in reservations live inside UnifiedReservationModal (View D)
   const effectiveShowVipPass =
-    showVipPass || (store.localHydrated && isCheckedInPass && !browsingFloorplan);
+    store.localHydrated && isCheckedInPass && (showVipPass || !browsingFloorplan);
   const prevCheckedInPassRef = useRef(false);
 
-  // Auto-route checked-in patrons straight into Checked-In VIP Concierge (Peek Mode) on mount & live check-in
+  // Auto-route checked-in patrons straight into Checked-In VIP Concierge (Welcome Orb -> Active Ordering)
   useEffect(() => {
     if (!store.localHydrated) return;
 
@@ -62,6 +68,7 @@ export function NixApp() {
     prevCheckedInPassRef.current = isCheckedInPass;
 
     if (justCheckedIn) {
+      setReservationModalOpen(false);
       setBrowsingFloorplan(false);
       setShowVipPass(true);
       if (store.activeBooking?.eventNightSlug) {
@@ -110,79 +117,73 @@ export function NixApp() {
 
   const currentNight = EVENT_NIGHTS.find((n) => n.id === selectedDate) || EVENT_NIGHTS[1];
 
-  const selectedTable: FloorplanTable | null = selectedTableId
-    ? store.tables.find((t) => t.id === selectedTableId) || null
-    : null;
-
-  const checkoutTable: FloorplanTable | null = activeHold
-    ? store.tables.find((t) => t.id === activeHold.tableId) || null
-    : null;
-
   const handleSelectDate = (dateId: string) => {
     setSelectedDate(dateId);
-    setSelectedTableId(null);
   };
 
-  const handleGuestTableClick = (table: FloorplanTable) => {
-    if (table.status === 'booked' || table.status === 'seated') {
-      showToast(`${table.name} is already booked tonight.`, 'warn');
-      return;
-    }
-    if (table.status === 'held') {
-      showToast(`${table.name} is held in another guest's checkout.`, 'warn');
-      return;
-    }
-    setSelectedTableId(table.id);
+  const handleOpenOrbitReservationModal = (dateId: string) => {
+    setSelectedDate(dateId);
+    setReservationModalView('floorplan');
+    setReservationModalOpen(true);
   };
 
-  const handleLockTable = async () => {
-    if (!selectedTable || lockingTable) return;
+  const handleOpenActivePassInModal = () => {
+    if (store.activeBooking) {
+      if (isCheckedInPass) {
+        setBrowsingFloorplan(false);
+        setShowVipPass(true);
+        return;
+      }
+      setSelectedDate(store.activeBooking.eventNightSlug);
+      setReservationModalView('pass');
+      setReservationModalOpen(true);
+    }
+  };
+
+  const handleLockTableForDetails = async (table: FloorplanTable): Promise<boolean> => {
+    if (lockingTable) return false;
     setLockingTable(true);
     const holdToken =
       typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
         : `hold-${Date.now()}`;
 
-    const result = await store.holdTable(selectedDate, selectedTable.id, holdToken);
+    const result = await store.holdTable(selectedDate, table.id, holdToken);
     setLockingTable(false);
 
     if (!result.ok) {
       showToast(result.error, 'warn');
-      setSelectedTableId(null);
-      return;
+      return false;
     }
 
     setActiveHold({
-      tableId: selectedTable.id,
+      tableId: table.id,
       holdToken,
       heldUntil: result.heldUntil,
     });
-    setSelectedTableId(null);
-    setShowCheckout(true);
+    return true;
   };
 
-  const handleCloseCheckout = useCallback(
-    async (expired = false) => {
-      if (activeHold) {
-        await store.releaseHold(selectedDate, activeHold.tableId, activeHold.holdToken);
-      }
-      setShowCheckout(false);
-      setActiveHold(null);
-      setPendingCheckoutForm(null);
-      setSandboxSession(null);
-      if (expired) {
-        showToast('10-minute table hold expired.', 'warn');
-      }
-    },
-    [activeHold, selectedDate, showToast, store]
-  );
+  const handleReleaseActiveHold = useCallback(async () => {
+    if (activeHold) {
+      await store.releaseHold(selectedDate, activeHold.tableId, activeHold.holdToken);
+    }
+    setActiveHold(null);
+    setPendingCheckoutTable(null);
+    setPendingCheckoutForm(null);
+    setSandboxSession(null);
+  }, [activeHold, selectedDate, store]);
 
-  const handleCheckoutSubmit = async (form: CheckoutFormPayload) => {
-    if (!checkoutTable || !activeHold) return;
+  const handleSubmitUnifiedReservation = async (
+    table: FloorplanTable,
+    form: CheckoutFormPayload & { arrivalWindow: string }
+  ): Promise<ConfirmedBooking | null> => {
+    if (!activeHold) return null;
     setSubmittingCheckout(true);
+    setPendingCheckoutTable(table);
     setPendingCheckoutForm(form);
 
-    // Streamlined Manual GoTyme InstaPay QR / Pay at Door booking flow (default until PayMongo is live)
+    // Manual GoTyme InstaPay QR or Reservation Hold (Pay at Door)
     if (form.paymentChoice === 'instapay_qr' || form.paymentChoice === 'pay_at_door') {
       try {
         const passCode = generatePassCode();
@@ -197,15 +198,16 @@ export function NixApp() {
           venueId: store.venueId,
           eventNightSlug: selectedDate,
           dateLabel: currentNight.label,
-          tableId: checkoutTable.id,
-          tableName: checkoutTable.name,
-          minSpend: checkoutTable.minSpend,
+          tableId: table.id,
+          tableName: table.name,
+          minSpend: table.minSpend,
           deposit: depositCredited,
           convenienceFee: 0,
           totalPaid: depositCredited,
           guestName: form.guestName,
           guestPhone: form.guestPhone,
           guestCount: form.guestCount,
+          arrivalWindow: form.arrivalWindow,
           promoterRef: promoter.refCode,
           promoterHandle: promoter.handle,
           preorderedBottles: form.preorderedBottles,
@@ -214,29 +216,29 @@ export function NixApp() {
           paymentBadge: isInstaPay ? 'PENDING VERIFICATION' : 'PAY AT DOOR',
           status: 'pending_checkin',
           checkedInAt: null,
+          welcomeAcknowledged: false,
           scanCount: 0,
           createdAt: nowIso,
           splitShares: [],
         };
 
         store.recordConfirmedBooking(manualBooking);
-        setShowCheckout(false);
         setActiveHold(null);
+        setPendingCheckoutTable(null);
         setPendingCheckoutForm(null);
-        setBrowsingFloorplan(false);
-        setShowVipPass(true);
         showToast(
           isInstaPay
-            ? `InstaPay ref ${form.paymentReference} submitted — Pending Verification`
-            : `${checkoutTable.name} locked — Pay at Door pass ready!`,
+            ? `InstaPay ref ${form.paymentReference} submitted — QR Pass issued!`
+            : `${table.name} reserved — QR Pass ready!`,
           'success'
         );
+        return manualBooking;
       } finally {
         setSubmittingCheckout(false);
       }
-      return;
     }
 
+    // GCash / PayMongo checkout path
     try {
       const res = await fetch('/api/checkout/gcash', {
         method: 'POST',
@@ -245,10 +247,10 @@ export function NixApp() {
           venueId: store.venueId,
           eventNightSlug: selectedDate,
           dateLabel: currentNight.label,
-          tableCode: checkoutTable.id,
-          tableName: checkoutTable.name,
-          minSpendPhp: checkoutTable.minSpend,
-          depositPhp: checkoutTable.deposit,
+          tableCode: table.id,
+          tableName: table.name,
+          minSpendPhp: table.minSpend,
+          depositPhp: table.deposit,
           includeConvenienceFee: form.includeConvenienceFee,
           guestName: form.guestName,
           guestPhone: form.guestPhone,
@@ -262,12 +264,12 @@ export function NixApp() {
       const data = await res.json();
       if (!res.ok || !data.ok) {
         showToast(data.error || 'Could not initialize GCash checkout.', 'warn');
-        return;
+        return null;
       }
 
       if (data.mode === 'live' && data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
-        return;
+        return null;
       }
 
       const digits = form.guestPhone.replace(/\D/g, '');
@@ -279,15 +281,17 @@ export function NixApp() {
         totalPhp: data.totalPhp,
         walletTail,
       });
+      return null;
     } catch {
       showToast('Network error starting GCash session.', 'warn');
+      return null;
     } finally {
       setSubmittingCheckout(false);
     }
   };
 
   const handleAuthorizeSandboxGcash = async () => {
-    if (!sandboxSession || !checkoutTable || !pendingCheckoutForm) return;
+    if (!sandboxSession || !pendingCheckoutTable || !pendingCheckoutForm) return;
     setAuthorizingGcash(true);
 
     try {
@@ -304,9 +308,9 @@ export function NixApp() {
             venue_id: store.venueId,
             event_night_slug: selectedDate,
             date_label: currentNight.label,
-            table_code: checkoutTable.id,
-            table_name: checkoutTable.name,
-            min_spend_php: checkoutTable.minSpend,
+            table_code: pendingCheckoutTable.id,
+            table_name: pendingCheckoutTable.name,
+            min_spend_php: pendingCheckoutTable.minSpend,
             deposit_php: pendingCheckoutForm.deposit,
             convenience_fee_php: pendingCheckoutForm.convenienceFee,
             total_paid_php: pendingCheckoutForm.totalPhp,
@@ -325,14 +329,18 @@ export function NixApp() {
         return;
       }
 
-      store.recordConfirmedBooking(data.booking as ConfirmedBooking);
+      const confirmed: ConfirmedBooking = {
+        ...(data.booking as ConfirmedBooking),
+        arrivalWindow: pendingCheckoutForm.arrivalWindow,
+        welcomeAcknowledged: false,
+      };
+      store.recordConfirmedBooking(confirmed);
       setSandboxSession(null);
-      setShowCheckout(false);
       setActiveHold(null);
+      setPendingCheckoutTable(null);
       setPendingCheckoutForm(null);
-      setBrowsingFloorplan(false);
-      setShowVipPass(true);
-      showToast('Webhook confirmed: Booth booked & VIP Pass ready!', 'success');
+      setReservationModalView('pass');
+      showToast('GCash deposit confirmed — Digital QR Pass ready!', 'success');
     } catch {
       showToast('Failed to reach PayMongo webhook route.', 'warn');
     } finally {
@@ -345,13 +353,20 @@ export function NixApp() {
     showToast('GCash payment cancelled — table still held.', 'warn');
   };
 
-  const handleOpenMyPass = () => {
-    if (store.activeBooking) {
-      setBrowsingFloorplan(false);
-      setShowVipPass(true);
-    } else {
-      setShowEmptyPassSheet(true);
-    }
+  const handleSimulateDoorCheckIn = (passCode: string) => {
+    const nowIso = new Date().toISOString();
+    const target =
+      store.bookings.find((b) => b.passCode.toUpperCase() === passCode.toUpperCase()) ||
+      store.activeBooking;
+    const nextCount = (target?.scanCount ?? 0) + 1;
+    setBrowsingFloorplan(false);
+    setReservationModalOpen(false);
+    store.markBookingCheckedIn(passCode, nowIso, nextCount, { syncRemote: true });
+    setShowVipPass(true);
+    showToast(
+      `Checked in at Interpol Door — Welcome to ${target?.tableName || 'your VIP table'}!`,
+      'success'
+    );
   };
 
   const handleToggleSplitPaid = async (passCode: string, shareIndex: number) => {
@@ -379,7 +394,7 @@ export function NixApp() {
 
   return (
     <>
-      {/* TOAST NOTIFICATION LAYER */}
+      {/* TOAST NOTIFICATION LAYER (ARCHITECTURAL LOW-RADIUS, ZERO PILLS) */}
       <div
         role="status"
         aria-live="polite"
@@ -395,7 +410,7 @@ export function NixApp() {
           return (
             <div
               key={toast.id}
-              className={`pointer-events-auto border ${style} backdrop-blur-md px-3.5 py-2 rounded-full text-xs font-semibold shadow-xl transition-all duration-300`}
+              className={`pointer-events-auto border ${style} backdrop-blur-md px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xl transition-all duration-300`}
             >
               {toast.message}
             </div>
@@ -408,11 +423,11 @@ export function NixApp() {
         {/* Subtle Bottom Floor Anchor Glow */}
         <div className="absolute bottom-0 inset-x-0 h-28 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
-        {/* 1. SEAMLESS BORDERLESS HEADER (INTERPOL / VIP + NIX WATERMARK + 3-COL DATES) */}
+        {/* 1. SEAMLESS BORDERLESS HEADER (INTERPOL CREST — NO TOP DATE PILLS) */}
         <NixHeader
           appMode={appMode}
           selectedDate={selectedDate}
-          hideDateTabs={!store.localHydrated || (effectiveShowVipPass && Boolean(store.activeBooking))}
+          hideDateTabs={true}
           showGuestMenu={appMode === 'guest' && effectiveShowVipPass && isCheckedInPass}
           onSelectDate={handleSelectDate}
           onTriggerStaffPin={() => setShowStaffPin(true)}
@@ -426,62 +441,57 @@ export function NixApp() {
           onViewFloorplan={() => {
             setBrowsingFloorplan(true);
             setShowVipPass(false);
+            setReservationModalView('floorplan');
+            setReservationModalOpen(true);
           }}
           onResetDemo={() => {
             void store.resetDemoState().then(() => {
-              setSelectedTableId(null);
               setBrowsingFloorplan(false);
               setShowVipPass(false);
-              setShowCheckout(false);
+              setReservationModalOpen(false);
               showToast('Demo VIP Patrons Reset', 'success');
             });
           }}
         />
 
-        {/* 2. GUEST VIEW: ZERO-SCROLL FLOORPLAN + SLIDE-UP DRAWERS */}
+        {/* 2. GUEST VIEW: ORBITAL EVENT PICKER -> UNIFIED RESERVATION MODAL -> CHECKED-IN ORB */}
         {appMode === 'guest' ? (
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-            {store.localHydrated && !(effectiveShowVipPass && Boolean(store.activeBooking)) && (
-              <GuestFloorplan
+            {store.localHydrated && !effectiveShowVipPass && (
+              <EventOrbitLanding
+                events={EVENT_NIGHTS}
                 selectedDate={selectedDate}
-                tables={store.tables}
-                selectedZone={selectedZone}
-                selectedTableId={selectedTableId}
-                hasActivePass={Boolean(store.activeBooking)}
-                checkedInBoothLabel={isCheckedInPass ? store.activeBooking?.tableId ?? null : null}
-                onSelectZone={setSelectedZone}
-                onSelectTable={handleGuestTableClick}
+                tablesByNight={store.tablesByNight}
+                activeBooking={store.activeBooking}
+                modalOpen={reservationModalOpen}
+                onSelectDate={handleSelectDate}
+                onOpenReservationModal={handleOpenOrbitReservationModal}
+                onOpenActivePass={handleOpenActivePassInModal}
                 onOpenPolicies={() => setShowPolicies(true)}
-                onOpenMyPass={handleOpenMyPass}
-                onReturnToVipBooth={() => {
-                  setBrowsingFloorplan(false);
-                  setShowVipPass(true);
-                }}
               />
             )}
 
-            <BoothBottomSheet
-              table={selectedTable}
-              locking={lockingTable}
-              onClose={() => setSelectedTableId(null)}
-              onLockTable={handleLockTable}
-            />
-
-            <EmptyPassSheet
-              open={showEmptyPassSheet}
-              onClose={() => setShowEmptyPassSheet(false)}
-            />
-
-            <CheckoutOverlay
-              open={showCheckout}
-              table={checkoutTable}
-              dateLabel={currentNight.label}
-              doorsOpen={currentNight.doorsOpen}
+            <UnifiedReservationModal
+              open={reservationModalOpen}
+              initialView={reservationModalView}
+              eventNight={currentNight}
+              tables={store.tables}
+              activeBooking={store.activeBooking}
               heldUntil={activeHold?.heldUntil ?? null}
-              submitting={submittingCheckout}
-              onBack={() => void handleCloseCheckout(false)}
-              onExpired={() => void handleCloseCheckout(true)}
-              onSubmitCheckout={handleCheckoutSubmit}
+              lockingTable={lockingTable}
+              submittingCheckout={submittingCheckout}
+              onClose={() => {
+                setReservationModalOpen(false);
+                if (isCheckedInPass) {
+                  setBrowsingFloorplan(false);
+                  setShowVipPass(true);
+                }
+              }}
+              onLockTableForDetails={handleLockTableForDetails}
+              onReleaseActiveHold={handleReleaseActiveHold}
+              onSubmitReservation={handleSubmitUnifiedReservation}
+              onSimulateDoorCheckIn={handleSimulateDoorCheckIn}
+              onToast={showToast}
             />
 
             <VipPassOverlay
@@ -493,26 +503,15 @@ export function NixApp() {
                   : undefined
               }
               onCloseToMap={() => {
-                if (isCheckedInPass) {
-                  setBrowsingFloorplan(true);
-                }
+                setBrowsingFloorplan(true);
                 setShowVipPass(false);
               }}
-              onSimulateDoorCheckIn={(passCode) => {
-                const nowIso = new Date().toISOString();
-                const nextCount = (store.activeBooking?.scanCount ?? 0) + 1;
-                setBrowsingFloorplan(false);
-                store.markBookingCheckedIn(passCode, nowIso, nextCount, { syncRemote: true });
-                showToast(
-                  `Checked in at Interpol Door — Welcome to ${store.activeBooking?.tableName || 'your VIP booth'}!`,
-                  'success'
-                );
-              }}
+              onSimulateDoorCheckIn={handleSimulateDoorCheckIn}
               onCompleteCheckoutSession={(passCode) => {
                 store.completeCheckedInSession(passCode);
                 setBrowsingFloorplan(false);
                 setShowVipPass(false);
-                setSelectedTableId(null);
+                setReservationModalOpen(false);
               }}
               onToggleSplitPaid={handleToggleSplitPaid}
               onToast={showToast}
@@ -527,8 +526,11 @@ export function NixApp() {
             venueId={store.venueId}
             onCycleTableStatus={handleStaffCycleTable}
             onTriggerFomo={handleStaffFomo}
-            onBookingCheckedIn={(passCode, checkedInAt, scanCount) =>
-              store.markBookingCheckedIn(passCode, checkedInAt, scanCount, { syncRemote: false })
+            onBookingCheckedIn={(passCode, checkedInAt, scanCount, serverName) =>
+              store.markBookingCheckedIn(passCode, checkedInAt, scanCount, {
+                syncRemote: false,
+                serverName,
+              })
             }
             onToast={showToast}
           />

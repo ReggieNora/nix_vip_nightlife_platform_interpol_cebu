@@ -17,11 +17,19 @@ function isMissingSchemaError(error: { code?: string; message?: string } | null 
   );
 }
 
+function resolveDefaultServerForTable(tableCode: string | null | undefined): string {
+  const upper = String(tableCode || '').toUpperCase();
+  if (upper.includes('OWNER') || upper.includes('VVIP')) return 'Marco';
+  if (upper.startsWith('CT')) return 'Ken';
+  return 'Elena';
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const venueId = String(body.venueId || getVenueId());
     const rawCode = String(body.passCode || '').trim();
+    const requestedServer = typeof body.serverName === 'string' ? body.serverName.trim() : '';
     const forceMode =
       body.forceMode === 'valid' || body.forceMode === 'duplicate' ? body.forceMode : undefined;
 
@@ -71,10 +79,28 @@ export async function POST(request: Request) {
           }
 
           const nowIso = new Date().toISOString();
-          await supabase
+          const resolvedServer =
+            requestedServer ||
+            (typeof booking.server_name === 'string' && booking.server_name.trim()
+              ? booking.server_name.trim()
+              : resolveDefaultServerForTable(booking.table_code || booking.table_name));
+
+          const extendedUpdate = await supabase
             .from('bookings')
-            .update({ checked_in_at: nowIso, scan_count: nextScanCount })
+            .update({
+              checked_in_at: nowIso,
+              scan_count: nextScanCount,
+              server_name: resolvedServer,
+              welcome_acknowledged: false,
+            })
             .eq('id', booking.id);
+
+          if (extendedUpdate.error) {
+            await supabase
+              .from('bookings')
+              .update({ checked_in_at: nowIso, scan_count: nextScanCount })
+              .eq('id', booking.id);
+          }
 
           if (booking.table_id) {
             await supabase
@@ -97,6 +123,8 @@ export async function POST(request: Request) {
             guestName: booking.guest_name,
             guestCount: booking.guest_count,
             checkedInAt: nowIso,
+            serverName: resolvedServer,
+            welcomeAcknowledged: false,
             scanCount: nextScanCount,
           });
         }
@@ -124,6 +152,7 @@ export async function POST(request: Request) {
     // Demo / pilot check-in with duplicate scan detection
     const result = demoScanPass({
       passCode,
+      serverName: requestedServer || null,
       fallbackBooking: body.fallbackBooking ?? null,
       forceMode,
     });

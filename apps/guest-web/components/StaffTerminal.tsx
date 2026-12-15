@@ -17,7 +17,12 @@ interface StaffTerminalProps {
   venueId: string;
   onCycleTableStatus: (tableCode: string) => void;
   onTriggerFomo: () => void;
-  onBookingCheckedIn: (passCode: string, checkedInAt: string, scanCount: number) => void;
+  onBookingCheckedIn: (
+    passCode: string,
+    checkedInAt: string,
+    scanCount: number,
+    serverName?: string | null
+  ) => void;
   onToast: (message: string, type?: 'info' | 'success' | 'warn') => void;
 }
 
@@ -159,7 +164,7 @@ export function StaffTerminal({
       setScanResult(data);
 
       if (data.status === 'valid' && data.checkedInAt) {
-        onBookingCheckedIn(data.passCode, data.checkedInAt, data.scanCount ?? 1);
+        onBookingCheckedIn(data.passCode, data.checkedInAt, data.scanCount ?? 1, data.serverName);
       }
     } catch {
       onToast('Door scanner request failed.', 'warn');

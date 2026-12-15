@@ -37,6 +37,7 @@ export interface FloorplanTable {
   eventNightSlug: string;
   name: string;
   zone: BoothZone;
+  floorLevel?: 'upstairs' | 'downstairs';
   capacity: number;
   minSpend: number;
   deposit: number;
@@ -79,11 +80,16 @@ export interface ConfirmedBooking {
   promoterRef: string;
   promoterHandle: string;
   preorderedBottles: PreorderedBottle[];
+  arrivalWindow?: string | null;
   paymentMethod?: 'instapay_qr' | 'pay_at_door' | 'gcash';
   paymentReference?: string | null;
-  paymentBadge?: 'PENDING VERIFICATION' | 'PAY AT DOOR' | 'ESCROW PAID';
+  paymentBadge?: 'PENDING VERIFICATION' | 'PAY AT DOOR' | 'ESCROW PAID' | 'PAID';
   status?: 'paid' | 'pending_checkin' | 'checked_in';
   checkedInAt?: string | null;
+  serverName?: string | null;
+  serverScannedAt?: string | null;
+  firstOrderAt?: string | null;
+  welcomeAcknowledged?: boolean;
   scanCount: number;
   createdAt: string;
   splitShares: SplitShare[];
@@ -112,6 +118,8 @@ export interface DoorScanResult {
   guestName?: string;
   guestCount?: number;
   checkedInAt?: string;
+  serverName?: string | null;
+  welcomeAcknowledged?: boolean;
   scanCount?: number;
   message?: string;
 }

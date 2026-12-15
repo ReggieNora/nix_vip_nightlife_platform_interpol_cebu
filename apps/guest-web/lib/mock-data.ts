@@ -52,6 +52,32 @@ export const EVENT_NIGHTS: EventNight[] = [
     promoFallbackGradient:
       'radial-gradient(ellipse at 50% 65%, rgba(109, 40, 217, 0.45) 0%, rgba(30, 64, 175, 0.3) 50%, #100c1c 100%)',
   },
+  {
+    id: 'sat-12',
+    label: 'Sat, Dec 12',
+    tag: 'Velvet Noir',
+    doorsOpen: '10:30 PM',
+    promoTitle: 'VELVET NOIR',
+    promoSubtitle: 'CHAMPAGNE PARADE & INTERNATIONAL GUEST DJ • VIP DRESS CODE',
+    promoImage: '/promos/dj-kiko-live.jpg',
+    promoGlowCss:
+      '0 0 18px rgba(229, 184, 105, 0.85), 0 0 36px rgba(168, 85, 247, 0.65), 0 2px 8px rgba(7, 4, 15, 0.95)',
+    promoFallbackGradient:
+      'radial-gradient(ellipse at 50% 65%, rgba(229, 184, 105, 0.28) 0%, rgba(126, 34, 206, 0.32) 48%, #100c1c 100%)',
+  },
+  {
+    id: 'fri-18',
+    label: 'Fri, Dec 18',
+    tag: 'Sinulog Warmup',
+    doorsOpen: '10:00 PM',
+    promoTitle: 'NEON HORIZON',
+    promoSubtitle: 'HOUSE & OPEN-FORMAT ANTHEMS • FULL MEZZANINE & MAIN FLOOR',
+    promoImage: '/promos/ladies-night.jpg',
+    promoGlowCss:
+      '0 0 18px rgba(168, 85, 247, 0.95), 0 0 36px rgba(236, 72, 153, 0.65), 0 2px 8px rgba(7, 4, 15, 0.95)',
+    promoFallbackGradient:
+      'radial-gradient(ellipse at 50% 65%, rgba(147, 51, 234, 0.4) 0%, rgba(219, 39, 119, 0.24) 48%, #100c1c 100%)',
+  },
 ];
 
 export const ZONES = [{ id: 'all' as const, label: 'Mezzanine VIP' }];
@@ -97,6 +123,7 @@ interface BaseTableTemplate {
   id: string;
   name: string;
   zone: 'dj' | 'vip' | 'hightop';
+  floorLevel: 'upstairs' | 'downstairs';
   capacity: number;
   minSpend: number;
   deposit: number;
@@ -116,36 +143,164 @@ const SAT_STATUS_BY_CODE: Record<
 > = {
   "OWNER'S TABLE": { status: 'booked', guest: 'Carlo Reyes', promoter: 'marco' },
   'VVIP 1': { status: 'available', guest: null, promoter: null },
+  'VVIP 2': { status: 'available', guest: null, promoter: null },
   'VIP 1': { status: 'booked', guest: 'Bianca Lim', promoter: 'camille' },
   'VIP 2': { status: 'held', guest: 'Pending GCash...', promoter: 'marco' },
   'VIP 3': { status: 'available', guest: null, promoter: null },
   'VIP 4': { status: 'available', guest: null, promoter: null },
   'VIP 5': { status: 'booked', guest: 'Enzo Tan', promoter: 'javi' },
+  'VIP 7': { status: 'booked', guest: 'Rico Lim', promoter: 'marco' },
+  'COUCH 2': { status: 'booked', guest: 'Camille Sy', promoter: 'camille' },
+  'CT 3': { status: 'booked', guest: 'Paolo Go', promoter: 'javi' },
+  'CT 8': { status: 'booked', guest: 'Bea Alonzo', promoter: 'marco' },
+  'CT 14': { status: 'booked', guest: 'Katrina Uy', promoter: 'camille' },
 };
 
-const BASE_TABLES: BaseTableTemplate[] = INTERPOL_MEZZANINE_VIP_BOOTHS.map((booth) => {
-  const sat = SAT_STATUS_BY_CODE[booth.code] ?? {
-    status: 'available' as const,
-    guest: null,
-    promoter: null,
-  };
+const EXTRA_UPSTAIRS_BOOTHS: BaseTableTemplate[] = [
+  {
+    id: 'VVIP 2',
+    name: 'VVIP 2',
+    zone: 'dj',
+    floorLevel: 'upstairs',
+    capacity: 10,
+    minSpend: 12000,
+    deposit: 5000,
+    vibe: 'Upper-Right DJ Deck • Elevated Bottle Service',
+    satStatus: SAT_STATUS_BY_CODE['VVIP 2']?.status ?? 'available',
+    satGuest: SAT_STATUS_BY_CODE['VVIP 2']?.guest ?? null,
+    satPromoter: SAT_STATUS_BY_CODE['VVIP 2']?.promoter ?? null,
+    x: 277,
+    y: 26,
+    w: 65,
+    h: 55,
+  },
+  {
+    id: 'VIP 6',
+    name: 'VIP 6',
+    zone: 'vip',
+    floorLevel: 'upstairs',
+    capacity: 8,
+    minSpend: 6500,
+    deposit: 2500,
+    vibe: 'Left Mezzanine Wing • Dancefloor Overlook',
+    satStatus: 'available',
+    satGuest: null,
+    satPromoter: null,
+    x: 16,
+    y: 112,
+    w: 62,
+    h: 48,
+  },
+  {
+    id: 'VIP 7',
+    name: 'VIP 7',
+    zone: 'vip',
+    floorLevel: 'upstairs',
+    capacity: 8,
+    minSpend: 6500,
+    deposit: 2500,
+    vibe: 'Mid-Left Mezzanine Wing • Prime Sightline',
+    satStatus: SAT_STATUS_BY_CODE['VIP 7']?.status ?? 'available',
+    satGuest: SAT_STATUS_BY_CODE['VIP 7']?.guest ?? null,
+    satPromoter: SAT_STATUS_BY_CODE['VIP 7']?.promoter ?? null,
+    x: 16,
+    y: 174,
+    w: 62,
+    h: 48,
+  },
+  {
+    id: 'VIP 8',
+    name: 'VIP 8',
+    zone: 'vip',
+    floorLevel: 'upstairs',
+    capacity: 8,
+    minSpend: 6500,
+    deposit: 2500,
+    vibe: 'Lower-Left Mezzanine Wing • Near Stairs',
+    satStatus: 'available',
+    satGuest: null,
+    satPromoter: null,
+    x: 16,
+    y: 236,
+    w: 62,
+    h: 48,
+  },
+  ...[1, 2, 3, 4, 5].map((num) => {
+    const code = `COUCH ${num}`;
+    const sat = SAT_STATUS_BY_CODE[code] ?? { status: 'available' as const, guest: null, promoter: null };
+    return {
+      id: code,
+      name: `Couch ${num}`,
+      zone: 'vip' as const,
+      floorLevel: 'upstairs' as const,
+      capacity: 6,
+      minSpend: 5000,
+      deposit: 2000,
+      vibe: 'Center Mezzanine Lounge Couch',
+      satStatus: sat.status,
+      satGuest: sat.guest,
+      satPromoter: sat.promoter,
+      x: 90 + ((num - 1) % 3) * 56,
+      y: num <= 3 ? 130 : 250,
+      w: 50,
+      h: 44,
+    };
+  }),
+];
+
+const DOWNSTAIRS_COCKTAIL_TABLES: BaseTableTemplate[] = Array.from({ length: 18 }, (_, i) => {
+  const num = i + 1;
+  const code = `CT ${num}`;
+  const sat = SAT_STATUS_BY_CODE[code] ?? { status: 'available' as const, guest: null, promoter: null };
+  const sectionLabel =
+    num <= 6 ? 'Main Dancefloor Edge' : num <= 12 ? 'Main Bar High-Top' : 'Ground Lounge';
   return {
-    id: booth.code,
-    name: booth.name,
-    zone: booth.zone,
-    capacity: booth.maxPax,
-    minSpend: booth.consumableMinimumPhp,
-    deposit: booth.depositPhp,
-    vibe: booth.vibe,
+    id: code,
+    name: `Cocktail ${code}`,
+    zone: 'hightop' as const,
+    floorLevel: 'downstairs' as const,
+    capacity: 4,
+    minSpend: 3000,
+    deposit: 1500,
+    vibe: `Downstairs • ${sectionLabel}`,
     satStatus: sat.status,
     satGuest: sat.guest,
     satPromoter: sat.promoter,
-    x: booth.svgX,
-    y: booth.svgY,
-    w: booth.svgW,
-    h: booth.svgH,
+    x: 24 + ((num - 1) % 6) * 52,
+    y: 80 + Math.floor((num - 1) / 6) * 90,
+    w: 44,
+    h: 44,
   };
 });
+
+const BASE_TABLES: BaseTableTemplate[] = [
+  ...INTERPOL_MEZZANINE_VIP_BOOTHS.map((booth) => {
+    const sat = SAT_STATUS_BY_CODE[booth.code] ?? {
+      status: 'available' as const,
+      guest: null,
+      promoter: null,
+    };
+    return {
+      id: booth.code,
+      name: booth.name,
+      zone: booth.zone,
+      floorLevel: 'upstairs' as const,
+      capacity: booth.maxPax,
+      minSpend: booth.consumableMinimumPhp,
+      deposit: booth.depositPhp,
+      vibe: booth.vibe,
+      satStatus: sat.status,
+      satGuest: sat.guest,
+      satPromoter: sat.promoter,
+      x: booth.svgX,
+      y: booth.svgY,
+      w: booth.svgW,
+      h: booth.svgH,
+    };
+  }),
+  ...EXTRA_UPSTAIRS_BOOTHS,
+  ...DOWNSTAIRS_COCKTAIL_TABLES,
+];
 
 export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Record<string, FloorplanTable[]> {
   const result: Record<string, FloorplanTable[]> = {};
@@ -161,6 +316,7 @@ export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Reco
           eventNightSlug: night.id,
           name: t.name,
           zone: t.zone,
+          floorLevel: t.floorLevel,
           capacity: t.capacity,
           minSpend: t.minSpend,
           deposit: t.deposit,
@@ -190,6 +346,7 @@ export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Reco
         eventNightSlug: night.id,
         name: t.name,
         zone: t.zone,
+        floorLevel: t.floorLevel,
         capacity: t.capacity,
         minSpend: t.minSpend,
         deposit: t.deposit,

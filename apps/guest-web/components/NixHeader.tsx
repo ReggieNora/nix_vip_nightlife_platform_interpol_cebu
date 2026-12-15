@@ -182,7 +182,7 @@ export function NixHeader({
               aria-expanded={guestMenuOpen}
               aria-haspopup="menu"
               onClick={() => setGuestMenuOpen((open) => !open)}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-purple-200/75 hover:text-white hover:bg-white/5 active:scale-95 transition-all"
+              className="w-8 h-8 rounded-lg border border-purple-500/20 flex items-center justify-center text-purple-200/75 hover:text-white hover:bg-white/5 active:scale-95 transition-all"
             >
               <svg
                 className="w-4 h-4"
@@ -199,7 +199,7 @@ export function NixHeader({
             {guestMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-10 w-44 rounded-2xl border border-purple-500/25 bg-[#120A24]/95 backdrop-blur-xl shadow-[0_14px_36px_rgba(4,2,10,0.85)] p-1.5 flex flex-col gap-1 z-50"
+                className="absolute right-0 top-10 w-44 rounded-xl border border-purple-500/25 bg-[#120A24]/95 backdrop-blur-xl shadow-[0_14px_36px_rgba(4,2,10,0.85)] p-1.5 flex flex-col gap-1 z-50"
               >
                 {onViewFloorplan && (
                   <button

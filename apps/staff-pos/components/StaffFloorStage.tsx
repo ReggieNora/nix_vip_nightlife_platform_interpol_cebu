@@ -8,9 +8,12 @@ import {
   INTERPOL_MEZZANINE_VIP_BOOTHS,
   MENU_CATEGORIES,
   parseCartSkuKey,
+  recordTableFirstOrderAck,
+  recordTableGreetingScan,
   resolveCartLineItem,
   resolveFloorServer,
   useLiveMenuCatalog,
+  useTableWelcomeSync,
   type CartServeMode,
   type DrinkCatalogCategory,
   type DrinkTicket,
@@ -371,6 +374,9 @@ export function StaffFloorStage({
   const [isSplitOpen, setIsSplitOpen] = useState<boolean>(false);
   const [flipBarBeat, setFlipBarBeat] = useState<'tab' | 'consumable'>('tab');
   const [flipBarPaused, setFlipBarPaused] = useState<boolean>(false);
+  const [greetModalOpen, setGreetModalOpen] = useState<boolean>(false);
+  const [greetPassInput, setGreetPassInput] = useState<string>('');
+  const [greetingInFlight, setGreetingInFlight] = useState<boolean>(false);
 
   // Reset the 3D Flip Bar cleanly back to Live Tab (rotateX(0deg)) when switching booths
   useEffect(() => {
@@ -448,6 +454,10 @@ export function StaffFloorStage({
   }, [booths, focusedBoothCode]);
 
   const focusedBooth = booths[focusedIndex] || booths[0];
+  const focusedWelcomeSync = useTableWelcomeSync({
+    tableCode: focusedBooth?.code ?? null,
+    enabled: Boolean(focusedBooth?.code),
+  });
 
   const cycleBooth = useCallback(
     (delta: number) => {
@@ -1132,6 +1142,9 @@ export function StaffFloorStage({
   const handleSendToBarAndCollapse = async () => {
     const ok = await onSendToBar();
     if (ok) {
+      if (focusedBooth?.code) {
+        void recordTableFirstOrderAck({ tableCode: focusedBooth.code });
+      }
       setDrawerSnap('peek');
     }
   };
@@ -3316,19 +3329,41 @@ export function StaffFloorStage({
                       Itemized Tab • {focusedBooth.code}
                     </span>
                     {!focusedState.isSettled && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenCompModal(focusedBooth.code)}
-                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
-                          isFocusedOwners
-                            ? 'bg-[#1F170B] hover:bg-[#2A1F0F] border-[#E5B869]/35 text-[#F5D28E]'
-                            : ownerUnlocked
-                              ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
-                              : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
-                        }`}
-                      >
-                        {ownerUnlocked ? 'Comp / Discount' : 'Request Comp'}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {focusedWelcomeSync?.welcomeAcknowledged ? (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-bold text-emerald-200">
+                            Greeted ✓
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGreetPassInput('');
+                              setGreetModalOpen(true);
+                            }}
+                            className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer ${
+                              isFocusedOwners
+                                ? 'bg-[#1F170B] hover:bg-[#2A1F0F] border-[#E5B869]/45 text-[#F7DC9E]'
+                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+                            }`}
+                          >
+                            Scan Table QR
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenCompModal(focusedBooth.code)}
+                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                            isFocusedOwners
+                              ? 'bg-[#1F170B] hover:bg-[#2A1F0F] border-[#E5B869]/35 text-[#F5D28E]'
+                              : ownerUnlocked
+                                ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200'
+                                : 'bg-midnight/85 hover:bg-velvet border-purple-500/30 text-purple-200'
+                          }`}
+                        >
+                          {ownerUnlocked ? 'Comp / Discount' : 'Request Comp'}
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -3582,6 +3617,83 @@ export function StaffFloorStage({
           </div>
         </div>
       </div>
+      {greetModalOpen && focusedBooth && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Scan Table QR & Greet ${focusedBooth.code}`}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          onClick={() => setGreetModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[360px] rounded-xl bg-[#120A24] border border-purple-400/35 shadow-2xl p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                  Table Arrival Greeting
+                </p>
+                <h3 className="font-display font-extrabold text-base text-white">
+                  {focusedBooth.code} • {focusedBooth.guestName || 'VIP Guest'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGreetModalOpen(false)}
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/15 border border-purple-400/30 text-xs font-bold text-white flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="text-xs text-purple-200/80 leading-relaxed">
+              Scan or enter the patron&apos;s QR Pass Code (optional) to confirm your greeting and unlock active ordering on their phone.
+            </p>
+
+            <input
+              type="text"
+              value={greetPassInput}
+              onChange={(e) => setGreetPassInput(e.target.value)}
+              placeholder="INT-CEB-XXXX (optional)"
+              className="w-full px-3 py-2 rounded-lg bg-[#080412] border border-purple-400/35 focus:border-emerald-400 focus:outline-none text-xs font-mono font-bold text-white uppercase tracking-wider"
+            />
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setGreetModalOpen(false)}
+                className="py-2.5 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-purple-400/25 text-xs font-bold text-purple-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={greetingInFlight}
+                onClick={async () => {
+                  if (greetingInFlight) return;
+                  setGreetingInFlight(true);
+                  try {
+                    const resolvedServer =
+                      activeServerProfile?.name || staffName.split(' ')[0] || 'Marco';
+                    await recordTableGreetingScan({
+                      tableCode: focusedBooth.code,
+                      passCode: greetPassInput.trim() || null,
+                      serverName: resolvedServer,
+                    });
+                    setGreetModalOpen(false);
+                  } finally {
+                    setGreetingInFlight(false);
+                  }
+                }}
+                className="py-2.5 px-3 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/55 text-xs font-extrabold text-emerald-100 cursor-pointer disabled:opacity-60"
+              >
+                {greetingInFlight ? 'Confirming…' : 'Confirm Greet ✓'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

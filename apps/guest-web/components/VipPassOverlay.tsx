@@ -7,6 +7,7 @@ import {
   INTERPOL_FLOOR_SERVERS,
   MENU_CATEGORIES,
   normalizeBoothCode,
+  recordTableFirstOrderAck,
   sendPushNotification,
   TABLE_PAGE_COOLDOWN_SECONDS,
   useFloorAssignments,
@@ -15,6 +16,7 @@ import {
   usePushNotifications,
   useServerRatings,
   useTablePages,
+  useTableWelcomeSync,
   useVenueShift,
   type CartServeMode,
   type DrinkCatalogCategory,
@@ -253,6 +255,8 @@ export function VipPassOverlay({
   const [guestMenuCategory, setGuestMenuCategory] = useState<'all' | DrinkCatalogCategory>('all');
   const [guestMenuSearch, setGuestMenuSearch] = useState<string>('');
   const [guestMenuServeMode, setGuestMenuServeMode] = useState<Record<string, CartServeMode>>({});
+  const [guestCart, setGuestCart] = useState<Record<string, number>>({});
+  const [submittingGuestOrder, setSubmittingGuestOrder] = useState(false);
   const { items: guestMenuCatalog } = useLiveMenuCatalog();
 
   const filteredGuestMenu = useMemo(() => {
@@ -306,9 +310,16 @@ export function VipPassOverlay({
   const venueId = booking?.venueId || 'interpol-cebu';
   const isCheckedIn = Boolean(booking?.checkedInAt || booking?.status === 'checked_in');
 
-  const { tickets } = useLiveTickets({
+  const { tickets, submit: submitLiveTicket } = useLiveTickets({
     venueId,
     pollIntervalMs: 2000,
+  });
+
+  const welcomeSync = useTableWelcomeSync({
+    venueId,
+    tableCode: booking?.tableId ?? null,
+    passCode: booking?.passCode ?? null,
+    enabled: open && Boolean(booking) && isCheckedIn,
   });
 
   const { pages, approvedComps, sendPage } = useTablePages({
@@ -566,6 +577,53 @@ export function VipPassOverlay({
 
   const hasPriorSettlement = settledTickets.length > 0;
   const isTabSettled = hasPriorSettlement && unsettledTickets.length === 0;
+
+  // Post-Scan Welcome Orb lifecycle:
+  // Active after door check-in until EITHER the assigned server scans/greets at the table
+  // OR the first drink/bottle order for this session is submitted.
+  const sessionOrderCount = useMemo(() => {
+    const checkedInAtMs = booking?.checkedInAt ? new Date(booking.checkedInAt).getTime() : 0;
+    return [...unsettledTickets, ...settledTickets].filter((t) => {
+      if (!t.items || t.items.length === 0) return false;
+      if (!checkedInAtMs || !Number.isFinite(checkedInAtMs)) return true;
+      const createdMs = new Date(t.created_at).getTime();
+      return !Number.isFinite(createdMs) || createdMs >= checkedInAtMs - 5_000;
+    }).length;
+  }, [booking?.checkedInAt, settledTickets, unsettledTickets]);
+
+  const firstOrderSyncedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open || !booking || !isCheckedIn) return;
+    if (sessionOrderCount <= 0) return;
+    const key = `${booking.passCode}:${booking.checkedInAt || 'active'}`;
+    if (firstOrderSyncedRef.current === key) return;
+    firstOrderSyncedRef.current = key;
+    void recordTableFirstOrderAck({
+      venueId,
+      tableCode: booking.tableId,
+      passCode: booking.passCode,
+    });
+  }, [booking, isCheckedIn, open, sessionOrderCount, venueId]);
+
+  const isWelcomeAcknowledged = Boolean(
+    booking?.welcomeAcknowledged ||
+      booking?.serverScannedAt ||
+      booking?.firstOrderAt ||
+      welcomeSync?.welcomeAcknowledged ||
+      welcomeSync?.serverScannedAt ||
+      welcomeSync?.firstOrderAt ||
+      sessionOrderCount > 0
+  );
+  const isWelcomeOrbActive = isCheckedIn && !isWelcomeAcknowledged && !isTabSettled;
+  const welcomeServerName = (
+    welcomeSync?.serverName ||
+    booking?.serverName ||
+    boothInfo?.assignedServer?.name ||
+    ''
+  ).trim();
+  const welcomeOrbMessage = welcomeServerName
+    ? `Welcome! Your server ${welcomeServerName} will meet you shortly`
+    : 'Welcome! Your server will meet you shortly';
 
   const settlementSessionKey = useMemo(() => {
     if (!booking || !isTabSettled) return null;
@@ -1374,8 +1432,19 @@ export function VipPassOverlay({
       return;
     }
 
-    // Quick Tap (< 300ms release without dragging) -> default Call Server page
+    // Quick Tap (< 300ms release without dragging)
     if (elapsed < RADIAL_HOLD_MS && !wasDragged) {
+      if (isWelcomeOrbActive) {
+        // Surface the patron's Entry QR pass so the arriving server can scan & greet immediately
+        setShowEntryQrModal(true);
+        return;
+      }
+      if (!activeOrderTracker && !isGuestBarClosed) {
+        // Active table ordering state: open the Menu view to add drinks/bottles
+        setDrawerPanelTab('menu');
+        setDrawerSnap('expanded');
+        return;
+      }
       void handleSendTablePage('call_server');
     }
   };
@@ -2544,6 +2613,39 @@ export function VipPassOverlay({
                               <path d="m9 6 6 6-6 6" />
                             </svg>
                           </div>
+                        ) : isWelcomeOrbActive && !isRadialOpen && !isPagerLocked ? (
+                          /* Post-Check-In Welcome Icon: Warm Sparkle / Greeting Crest */
+                          <svg
+                            className="w-8 h-8 text-amber-200 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
+                            <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z" />
+                          </svg>
+                        ) : !isGuestBarClosed && !isRadialOpen && !isPagerLocked ? (
+                          /* Active Table Ordering State: Plus-Cocktail Icon */
+                          <svg
+                            className="w-8 h-8 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M7 22h7" />
+                            <path d="M10.5 11v11" />
+                            <path d="m17 3-6.5 8L4 3Z" />
+                            <path d="M18.5 11v5" />
+                            <path d="M16 13.5h5" />
+                          </svg>
                         ) : (
                           <svg
                             className={`w-9 h-9 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
@@ -2570,22 +2672,24 @@ export function VipPassOverlay({
 
                       {/* Main Bold Orb Headline */}
                       <span
-                        className={`font-display font-extrabold tracking-wider uppercase leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
+                        className={`font-display font-extrabold tracking-wider leading-tight text-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
                           isRadialOpen
                             ? activeSatelliteSpec
-                              ? 'text-[13px] max-w-[136px]'
-                              : 'text-[13.5px]'
+                              ? 'uppercase text-[13px] max-w-[136px]'
+                              : 'uppercase text-[13.5px]'
                             : ackCelebration || isOrderDeliveredHero
-                              ? 'text-[16px]'
+                              ? 'uppercase text-[16px]'
                               : isPagerLocked
                                 ? lastDispatchedConfirm
-                                  ? 'text-[13.5px] max-w-[140px]'
-                                  : 'text-[15.5px]'
+                                  ? 'uppercase text-[13.5px] max-w-[140px]'
+                                  : 'uppercase text-[15.5px]'
                                 : isOrderPouring
-                                  ? 'text-[14px]'
+                                  ? 'uppercase text-[14px]'
                                   : heroOrder
-                                    ? 'text-[16px]'
-                                    : 'text-[17px]'
+                                    ? 'uppercase text-[16px]'
+                                    : isWelcomeOrbActive && !isGuestBarClosed
+                                      ? 'text-[12px] font-bold tracking-normal leading-snug max-w-[156px] px-1'
+                                      : 'uppercase text-[16px]'
                         }`}
                       >
                         {isRadialOpen
@@ -2608,7 +2712,9 @@ export function VipPassOverlay({
                                       ? 'ON THE WAY'
                                       : isGuestBarClosed
                                         ? 'BAR CLOSED'
-                                        : `CALL ${serverUpper}`}
+                                        : isWelcomeOrbActive
+                                          ? welcomeOrbMessage
+                                          : 'ADD DRINK'}
                       </span>
 
                       {/* Sub-Label */}
@@ -2642,9 +2748,13 @@ export function VipPassOverlay({
                         <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-rose-200/90 drop-shadow-sm">
                           TAB &amp; ENTRY QR BELOW
                         </span>
+                      ) : isWelcomeOrbActive ? (
+                        <span className="text-[8.5px] font-extrabold uppercase tracking-[0.14em] text-amber-200/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                          TAP QR • HOLD FOR SERVER
+                        </span>
                       ) : (
-                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-purple-100/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-                          TAP • HOLD FOR MENU
+                        <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-purple-100/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                          TAP MENU • HOLD TO CALL
                         </span>
                       )}
                     </div>
@@ -2669,7 +2779,7 @@ export function VipPassOverlay({
                           return next;
                         });
                       }}
-                      className={`px-2.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                         slaDemoMode
                           ? 'bg-amber-500/20 border-amber-300/55 text-amber-200'
                           : 'bg-white/[0.04] border-purple-400/25 text-purple-200/60 hover:text-purple-100'
@@ -2680,7 +2790,7 @@ export function VipPassOverlay({
                     <button
                       type="button"
                       onClick={() => setSlaForceOverflow((prev) => !prev)}
-                      className={`px-2.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                         slaForceOverflow
                           ? 'bg-amber-400/25 border-amber-300/65 text-amber-100'
                           : 'bg-white/[0.04] border-purple-400/25 text-purple-200/60 hover:text-purple-100'
@@ -2906,7 +3016,7 @@ export function VipPassOverlay({
                   </div>
 
                   <span
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[10px] font-extrabold uppercase tracking-wider ${
                       isTabSettled
                         ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
                         : isOwnersTable
@@ -3037,14 +3147,14 @@ export function VipPassOverlay({
                         : `Viewing Menu. Tap to flip back to Live Tab (${formatPHP(remainingBalanceDue)}).`
                     }
                     style={{ perspective: '1000px' }}
-                    className="w-full h-[46px] rounded-full cursor-pointer select-none block active:scale-[0.985] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
+                    className="w-full h-[46px] rounded-xl cursor-pointer select-none block active:scale-[0.985] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
                   >
                     <div
                       style={{
                         transformStyle: 'preserve-3d',
                         transform: drawerPanelTab === 'menu' ? 'rotateX(180deg)' : 'rotateX(0deg)',
                       }}
-                      className="relative w-full h-full rounded-full transition-transform duration-500 ease-[cubic-bezier(0.34,1.35,0.64,1)] will-change-transform"
+                      className="relative w-full h-full rounded-xl transition-transform duration-500 ease-[cubic-bezier(0.34,1.35,0.64,1)] will-change-transform"
                     >
                       {/* FRONT FACE (rotateX(0deg)) */}
                       <div
@@ -3053,7 +3163,7 @@ export function VipPassOverlay({
                           WebkitBackfaceVisibility: 'hidden',
                           transform: 'rotateX(0deg)',
                         }}
-                        className={`absolute inset-0 rounded-full overflow-hidden border transition-colors duration-300 ease-out ${
+                        className={`absolute inset-0 rounded-xl overflow-hidden border transition-colors duration-300 ease-out ${
                           flipBarBeat === 'consumable' && isFlipBarMinimumMet
                             ? isOwnersTable
                               ? 'bg-[#1A1309] border-emerald-400/60'
@@ -3070,7 +3180,7 @@ export function VipPassOverlay({
                             transformOrigin: 'left center',
                             willChange: 'transform',
                           }}
-                          className={`absolute inset-0 rounded-full transition-transform duration-700 ease-out ${
+                          className={`absolute inset-0 rounded-xl transition-transform duration-700 ease-out ${
                             flipBarBeat === 'consumable' && isFlipBarMinimumMet
                               ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300'
                               : isOwnersTable
@@ -3125,7 +3235,7 @@ export function VipPassOverlay({
                           WebkitBackfaceVisibility: 'hidden',
                           transform: 'rotateX(180deg)',
                         }}
-                        className={`absolute inset-0 rounded-full px-4 flex items-center justify-center ${
+                        className={`absolute inset-0 rounded-xl px-4 flex items-center justify-center ${
                           isOwnersTable
                             ? 'bg-[#1A1309] border border-[#E5B869]/50 text-[#F7DC9E] shadow-[0_0_18px_rgba(229,184,105,0.18)]'
                             : 'bg-[#170E2B] border border-purple-500/45 text-white shadow-[0_0_18px_rgba(139,92,246,0.22)]'
@@ -3344,11 +3454,136 @@ export function VipPassOverlay({
                                   </button>
                                 </div>
                               )}
+                              {!isGuestBarClosed && !isSoldOut && (() => {
+                                const cartKey = `${item.sku_id}::${serveMode}`;
+                                const qtyInCart = guestCart[cartKey] ?? 0;
+                                return qtyInCart > 0 ? (
+                                  <div className="inline-flex items-center gap-1 bg-[#05030A]/90 border border-purple-500/40 rounded-md p-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setGuestCart((prev) => ({
+                                          ...prev,
+                                          [cartKey]: Math.max(0, (prev[cartKey] ?? 0) - 1),
+                                        }))
+                                      }
+                                      className="w-5 h-5 rounded-xs bg-white/10 text-[10px] font-bold text-white flex items-center justify-center cursor-pointer"
+                                    >
+                                      −
+                                    </button>
+                                    <span className="text-[10px] font-extrabold text-white tabular-nums px-0.5">
+                                      {qtyInCart}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setGuestCart((prev) => ({
+                                          ...prev,
+                                          [cartKey]: (prev[cartKey] ?? 0) + 1,
+                                        }))
+                                      }
+                                      className="w-5 h-5 rounded-xs bg-purple-600/60 text-[10px] font-bold text-white flex items-center justify-center cursor-pointer"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGuestCart((prev) => ({
+                                        ...prev,
+                                        [cartKey]: (prev[cartKey] ?? 0) + 1,
+                                      }))
+                                    }
+                                    className={`px-2 py-0.5 rounded-md border text-[9.5px] font-extrabold transition-colors cursor-pointer ${
+                                      isOwnersTable
+                                        ? 'bg-[#1F170B] border-[#E5B869]/45 text-[#F7DC9E] hover:bg-[#2A1F0F]'
+                                        : 'bg-purple-600/35 border-purple-400/45 text-white hover:bg-purple-600/55'
+                                    }`}
+                                  >
+                                    + Add
+                                  </button>
+                                );
+                              })()}
                             </div>
                           </div>
                         );
                       })}
                     </div>
+
+                    {/* Pinned Guest Self-Order Bar (Submits First/Subsequent Drink Order & Transitions Orb) */}
+                    {(() => {
+                      const activeEntries = Object.entries(guestCart).filter(([, q]) => q > 0);
+                      if (activeEntries.length === 0 || isGuestBarClosed) return null;
+                      const cartItems = activeEntries
+                        .map(([key, qty]) => {
+                          const [skuId, mode] = key.split('::');
+                          const catalogItem = guestMenuCatalog.find((c) => c.sku_id === skuId);
+                          if (
+                            !catalogItem ||
+                            catalogItem.is_available === false ||
+                            catalogItem.eighty_sixed === true
+                          ) {
+                            return null;
+                          }
+                          const isShot = mode === 'shot' && typeof catalogItem.shot_price === 'number';
+                          const unitPrice = isShot ? catalogItem.shot_price! : catalogItem.bottle_price;
+                          return {
+                            sku_id: skuId,
+                            name: isShot ? `${catalogItem.name} (Shot)` : catalogItem.name,
+                            qty,
+                            unit_price_php: unitPrice,
+                          };
+                        })
+                        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+                      if (cartItems.length === 0) return null;
+                      const cartTotalPhp = cartItems.reduce(
+                        (s, i) => s + i.unit_price_php * i.qty,
+                        0
+                      );
+
+                      return (
+                        <div className="shrink-0 px-4 pt-2 pb-3.5 border-t border-purple-500/20 bg-[#100920]/95">
+                          <button
+                            type="button"
+                            disabled={submittingGuestOrder}
+                            onClick={async () => {
+                              if (submittingGuestOrder) return;
+                              setSubmittingGuestOrder(true);
+                              try {
+                                await submitLiveTicket({
+                                  table_id: booking.tableId,
+                                  venue_id: venueId,
+                                  staff_name: welcomeServerName || boothInfo.assignedServer.name,
+                                  items: cartItems,
+                                  notes: `VIP Table Order • ${booking.guestName}`,
+                                });
+                                await recordTableFirstOrderAck({
+                                  venueId,
+                                  tableCode: booking.tableId,
+                                  passCode: booking.passCode,
+                                });
+                                setGuestCart({});
+                                setDrawerSnap('peek');
+                                onToast('Order sent to Bar & your VIP Server!', 'success');
+                              } finally {
+                                setSubmittingGuestOrder(false);
+                              }
+                            }}
+                            className={`w-full py-3 px-5 rounded-xl font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all cursor-pointer disabled:opacity-60 ${
+                              isOwnersTable
+                                ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_8px_24px_rgba(229,184,105,0.35)]'
+                                : 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-[0_8px_24px_rgba(139,92,246,0.4)]'
+                            }`}
+                          >
+                            <span>{submittingGuestOrder ? 'Sending Order…' : 'Send Order'}</span>
+                            <span className="tabular-nums">{formatPHP(cartTotalPhp)}</span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* SUB-VIEW 2: LIVE TAB & ENTRY QR CODE */}
@@ -3594,7 +3829,7 @@ export function VipPassOverlay({
                       <button
                         type="button"
                         onClick={() => setShowEntryQrModal(true)}
-                        className={`w-full h-[54px] rounded-2xl border font-display font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer ${
+                        className={`w-full h-[54px] rounded-xl border font-display font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer ${
                           isOwnersTable
                             ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] border-[#F7DC9E]/55 text-[#140D04] shadow-[0_0_24px_rgba(229,184,105,0.3)] hover:brightness-105'
                             : 'bg-gradient-to-r from-[#28104E] via-[#3D1873] to-[#28104E] border-purple-400/35 text-white shadow-[0_0_24px_rgba(124,58,237,0.28)] hover:brightness-110'
@@ -3642,7 +3877,7 @@ export function VipPassOverlay({
             <button
               type="button"
               onClick={() => setShowEntryQrModal(false)}
-              className="w-full py-2.5 rounded-2xl bg-plum hover:bg-velvet border border-purple-400/35 text-xs font-display font-bold text-white transition-colors"
+              className="w-full py-2.5 rounded-xl bg-plum hover:bg-velvet border border-purple-400/35 text-xs font-display font-bold text-white transition-colors"
             >
               Close Entry QR
             </button>
