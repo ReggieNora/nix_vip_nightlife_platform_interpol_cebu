@@ -21,6 +21,7 @@ import { NixNotificationToast } from '@nix/ui/pwa';
 import { BarFloorEntryDrawer } from './BarFloorEntryDrawer';
 import { BarLastCallModal } from './BarLastCallModal';
 import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
+import { BarStock86Drawer } from './BarStock86Drawer';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
 
 const ARCHIVED_TICKETS_STORAGE_KEY = 'nix_bar_archived_tickets_v1';
@@ -371,6 +372,8 @@ export function BarDispatchKiosk() {
   const barPush = usePushNotifications({ appType: 'bar' });
   const { items: liveMenuCatalog, toggleItemAvailability } = useLiveMenuCatalog();
   const [floorDrawerOpen, setFloorDrawerOpen] = useState(false);
+  const [stock86DrawerOpen, setStock86DrawerOpen] = useState(false);
+  const stock86DragStartYRef = useRef<number | null>(null);
   const {
     tickets,
     supabaseSyncStatus,
@@ -1145,53 +1148,15 @@ export function BarDispatchKiosk() {
   const showHistoryPanel = isHistoryOpen && !isDispatchActive;
   const isLiquidActive = isFocusedPreparing && !isShowingOrbFlash;
 
-  const quick86Items = useMemo(() => {
-    const priorityMatchers = [
-      /johnnie walker black/i,
-      /hennessy vsop/i,
-      /don julio 1942/i,
-      /grey goose/i,
-      /mo[eë]t/i,
-      /heineken.*bucket|beer.*bucket/i,
-      /red bull/i,
-      /ice/i,
-    ];
-    const picked: typeof liveMenuCatalog = [];
-    const seen = new Set<string>();
-
-    for (const matcher of priorityMatchers) {
-      const match = liveMenuCatalog.find(
-        (item) => !seen.has(item.slug) && (matcher.test(item.name) || matcher.test(item.shortName))
-      );
-      if (match) {
-        seen.add(match.slug);
-        picked.push(match);
-      }
-    }
-
-    // Always include any currently 86'd items so bartenders can restock them with one tap
-    for (const item of liveMenuCatalog) {
-      if (!item.is_available && !seen.has(item.slug)) {
-        seen.add(item.slug);
-        picked.unshift(item);
-      }
-    }
-
-    for (const item of liveMenuCatalog) {
-      if (picked.length >= 10) break;
-      if (!seen.has(item.slug)) {
-        seen.add(item.slug);
-        picked.push(item);
-      }
-    }
-
-    return picked;
-  }, [liveMenuCatalog]);
+  const eightySixedCount = useMemo(
+    () => liveMenuCatalog.filter((item) => !item.is_available).length,
+    [liveMenuCatalog]
+  );
 
   const activeTableCount = useMemo(() => {
-    const activeSet = new Set<string>(['OWNERS', 'VIP1', 'VIP4']);
+    const activeSet = new Set<string>(["OWNER'S TABLE", 'VIP 1', 'VIP 4', 'COUCH 2']);
     for (const t of activeTickets) {
-      if (t.table_id) activeSet.add(t.table_id);
+      if (t.table_id) activeSet.add(t.table_id.toUpperCase());
     }
     return activeSet.size;
   }, [activeTickets]);
@@ -2444,64 +2409,76 @@ export function BarDispatchKiosk() {
       </section>
 
       {/* =================================================================== */}
-      {/* BOTTOM iPad DOCK: QUICK 86 STRIP + FLOOR & ENTRY + ARCHIVE NIGHT    */}
+      {/* BOTTOM iPad DOCK: MINIMAL PULL-UP 86 MENU + FLOOR & ENTRY + ARCHIVE */}
       {/* =================================================================== */}
       <footer className="relative z-20 shrink-0 px-5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md pl-12 pr-3.5 py-2 flex items-center gap-3">
-          <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-300/75">
-            Quick 86
-          </span>
-          <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
-
-          <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar">
-            {quick86Items.map((item) => {
-              const is86 = !item.is_available;
-              return (
-                <button
-                  key={item.slug}
-                  type="button"
-                  onClick={() => void handleToggleQuick86(item.slug, item.shortName || item.name)}
-                  aria-pressed={is86}
-                  className={`shrink-0 min-h-[34px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all active:scale-95 ${
-                    is86
-                      ? 'bg-rose-500/18 border-rose-400/60 text-rose-200 line-through decoration-rose-300/90 shadow-[0_0_12px_rgba(244,63,94,0.18)]'
-                      : 'bg-white/[0.045] hover:bg-white/[0.09] border-white/[0.1] text-purple-100/90 hover:text-white'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      is86 ? 'bg-rose-400' : 'bg-emerald-400/80'
-                    }`}
-                  />
-                  <span>{item.shortName || item.name}</span>
-                </button>
-              );
-            })}
+        <div
+          onPointerDown={(e) => {
+            stock86DragStartYRef.current = e.clientY;
+          }}
+          onPointerMove={(e) => {
+            if (stock86DragStartYRef.current !== null && stock86DragStartYRef.current - e.clientY > 28) {
+              stock86DragStartYRef.current = null;
+              setStock86DrawerOpen(true);
+            }
+          }}
+          onPointerUp={() => {
+            stock86DragStartYRef.current = null;
+          }}
+          onPointerCancel={() => {
+            stock86DragStartYRef.current = null;
+          }}
+          className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md px-3.5 py-2 flex items-center justify-between gap-3"
+        >
+          {/* Left / Center Pull-Up Handle & Trigger */}
+          <div className="flex-1 flex items-center justify-start sm:justify-center">
+            <button
+              type="button"
+              onClick={() => setStock86DrawerOpen(true)}
+              className="min-h-[36px] px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] active:scale-95 border border-white/[0.1] text-xs font-extrabold tracking-wide text-purple-100 hover:text-white transition-all inline-flex items-center gap-2"
+            >
+              <span className="text-[10px] text-purple-300" aria-hidden="true">
+                ▲
+              </span>
+              <span>86 / Stock Menu</span>
+              {eightySixedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-400/60 text-[10px] font-extrabold text-rose-100 tabular-nums leading-none">
+                  {eightySixedCount} 86&apos;d
+                </span>
+              )}
+            </button>
           </div>
 
-          <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
+          <div className="shrink-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFloorDrawerOpen(true)}
+              className="shrink-0 min-h-[36px] px-3.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 active:scale-95 border border-purple-400/35 text-[11px] font-extrabold tracking-wide text-purple-100 hover:text-white transition-all whitespace-nowrap inline-flex items-center gap-2"
+            >
+              <span>Floor &amp; Entry</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/45 text-[10px] font-extrabold text-amber-200 tabular-nums leading-none">
+                {activeTableCount}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setFloorDrawerOpen(true)}
-            className="shrink-0 min-h-[34px] px-3 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 active:scale-95 border border-purple-400/35 text-[11px] font-extrabold tracking-wide text-purple-100 hover:text-white transition-all whitespace-nowrap inline-flex items-center gap-2"
-          >
-            <span>Floor &amp; Entry</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/45 text-[10px] font-extrabold text-amber-200 tabular-nums leading-none">
-              {activeTableCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleArchiveNight()}
-            className="shrink-0 min-h-[34px] px-3 rounded-xl bg-white/[0.05] hover:bg-purple-500/20 active:scale-95 border border-white/[0.1] text-[11px] font-bold tracking-wide text-purple-200/85 hover:text-white transition-all whitespace-nowrap"
-          >
-            Archive Night
-          </button>
+            <button
+              type="button"
+              onClick={() => void handleArchiveNight()}
+              className="shrink-0 min-h-[36px] px-3 rounded-xl bg-white/[0.05] hover:bg-purple-500/20 active:scale-95 border border-white/[0.1] text-[11px] font-bold tracking-wide text-purple-200/85 hover:text-white transition-all whitespace-nowrap"
+            >
+              Archive Night
+            </button>
+          </div>
         </div>
       </footer>
+
+      {/* Pull-Up Bar 86 / Stock Menu Drawer */}
+      <BarStock86Drawer
+        open={stock86DrawerOpen}
+        items={liveMenuCatalog}
+        onToggleItem={(slug, name) => void handleToggleQuick86(slug, name)}
+        onClose={() => setStock86DrawerOpen(false)}
+      />
 
       {/* Slide-Up Floor Map & Entry Backup Drawer */}
       <BarFloorEntryDrawer

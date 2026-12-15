@@ -208,8 +208,11 @@ export function useLiveMenuCatalog(): {
       void fetchRemoteMenu();
     }
 
+    const uniqueChannelName = `nix_menu_items_86_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 9)}`;
     const channel = supabase
-      .channel('nix_menu_items_86_realtime')
+      .channel(uniqueChannelName)
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'menu_items' },
