@@ -2839,7 +2839,11 @@ export function StaffFloorStage({
                     const totalItemQty = totalQtyByBaseSlug[item.sku_id] ?? 0;
                     const displayPrice =
                       serveMode === 'shot' && hasShot ? item.shot_price! : item.bottle_price;
-                    const isOutOfStock = Boolean(outOfStockSkus[item.sku_id]);
+                    const isOutOfStock = Boolean(
+                      outOfStockSkus[item.sku_id] ||
+                        item.is_available === false ||
+                        item.eighty_sixed === true
+                    );
                     const showProductPhoto = Boolean(
                       item.imageUrl && !failedImageSkus[item.sku_id]
                     );
@@ -2900,10 +2904,13 @@ export function StaffFloorStage({
                         <button
                           type="button"
                           disabled={isOutOfStock}
-                          onClick={() => onAdjustCart(activeCartKey, 1)}
+                          onClick={() => {
+                            if (isOutOfStock) return;
+                            onAdjustCart(activeCartKey, 1);
+                          }}
                           className="relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 active:scale-[0.98] disabled:cursor-not-allowed transition-transform"
                         >
-                          {/* Top-Left Bold White Title + Cart Qty Pill */}
+                          {/* Top-Left Bold White Title + Out-of-Stock / Cart Qty Badge */}
                           <div className="flex items-start justify-between gap-1">
                             <span
                               className={`font-display font-bold text-[12px] leading-snug drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)] max-w-[78%] ${
@@ -2912,16 +2919,22 @@ export function StaffFloorStage({
                             >
                               {item.shortName}
                             </span>
-                            {!isOutOfStock && totalItemQty > 0 && (
-                              <span
-                                className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow ${
-                                  isFocusedOwners
-                                    ? 'bg-[#E5B869] text-[#140D04]'
-                                    : 'bg-purple-400 text-midnight'
-                                }`}
-                              >
-                                {totalItemQty}
+                            {isOutOfStock ? (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/30 border border-rose-400/70 text-[8.5px] font-extrabold uppercase tracking-wider text-rose-100">
+                                86&apos;D / OUT OF STOCK
                               </span>
+                            ) : (
+                              totalItemQty > 0 && (
+                                <span
+                                  className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow ${
+                                    isFocusedOwners
+                                      ? 'bg-[#E5B869] text-[#140D04]'
+                                      : 'bg-purple-400 text-midnight'
+                                  }`}
+                                >
+                                  {totalItemQty}
+                                </span>
+                              )
                             )}
                           </div>
 
@@ -3042,7 +3055,22 @@ export function StaffFloorStage({
               </div>
 
               {/* Pinned Order Notes + Send to Bar Action Footer */}
-              {cartCount > 0 && (
+              {cartCount > 0 && (() => {
+                const cartOutOfStockEntries = Object.entries(cart).filter(([cartKey, qty]) => {
+                  if (!qty || qty <= 0) return false;
+                  const { baseSlug } = parseCartSkuKey(cartKey);
+                  const match = menuCatalog.find(
+                    (c) => c.sku_id === baseSlug || c.slug === baseSlug
+                  );
+                  return Boolean(
+                    outOfStockSkus[baseSlug] ||
+                      match?.is_available === false ||
+                      match?.eighty_sixed === true
+                  );
+                });
+                const hasBlocked86InCart = cartOutOfStockEntries.length > 0;
+
+                return (
                 <div
                   className={`shrink-0 px-4 pt-2.5 pb-4 border-t space-y-2 ${
                     isFocusedOwners
@@ -3050,6 +3078,36 @@ export function StaffFloorStage({
                       : 'border-purple-500/20 bg-plum/95'
                   }`}
                 >
+                  {/* Cart 86'd / Out of Stock Blocker Banner */}
+                  {hasBlocked86InCart && (
+                    <div className="rounded-xl border border-rose-400/55 bg-rose-500/15 px-3 py-2 space-y-1.5">
+                      <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-rose-200">
+                        Out of Stock in Cart — Remove to Send
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {cartOutOfStockEntries.map(([cartKey, qty]) => {
+                          const { baseSlug } = parseCartSkuKey(cartKey);
+                          const match = menuCatalog.find(
+                            (c) => c.sku_id === baseSlug || c.slug === baseSlug
+                          );
+                          return (
+                            <button
+                              key={cartKey}
+                              type="button"
+                              onClick={() => onAdjustCart(cartKey, -qty)}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/50 text-[10.5px] font-bold text-rose-100"
+                            >
+                              <span className="line-through">
+                                {qty}× {match?.shortName || baseSlug}
+                              </span>
+                              <span className="text-rose-200">Remove ✕</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Compact Quick Note Chips */}
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     {QUICK_NOTES.map((chip) => {
@@ -3090,10 +3148,13 @@ export function StaffFloorStage({
 
                   <button
                     type="button"
-                    disabled={submitting || barClosed}
-                    onClick={() => void handleSendToBarAndCollapse()}
+                    disabled={submitting || barClosed || hasBlocked86InCart}
+                    onClick={() => {
+                      if (hasBlocked86InCart) return;
+                      void handleSendToBarAndCollapse();
+                    }}
                     className={`w-full py-3.5 px-6 rounded-2xl active:scale-[0.99] disabled:opacity-60 font-display font-extrabold text-sm tracking-wide flex items-center justify-between transition-all ${
-                      barClosed
+                      barClosed || hasBlocked86InCart
                         ? 'bg-white/[0.08] border border-rose-400/40 text-rose-200 cursor-not-allowed'
                         : isFocusedOwners
                           ? 'hover:brightness-110 bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_8px_28px_rgba(229,184,105,0.35)]'
@@ -3103,18 +3164,21 @@ export function StaffFloorStage({
                     <span>
                       {barClosed
                         ? 'Bar Closed for the Night'
-                        : submitting
-                          ? 'Dispatching...'
-                          : isOnline
-                            ? 'Send Order'
-                            : 'Cache Offline'}
+                        : hasBlocked86InCart
+                          ? "Remove 86'd Items to Send"
+                          : submitting
+                            ? 'Dispatching...'
+                            : isOnline
+                              ? 'Send Order'
+                              : 'Cache Offline'}
                     </span>
                     <span className="tabular-nums">
                       {formatPhpCurrency(cartTotalPhp)}
                     </span>
                   </button>
                 </div>
-              )}
+                );
+              })()}
             </div>
 
           {/* --------------------------------------------------------------- */}

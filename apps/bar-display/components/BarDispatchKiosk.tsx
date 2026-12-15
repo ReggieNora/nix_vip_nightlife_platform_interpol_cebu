@@ -1163,11 +1163,17 @@ export function BarDispatchKiosk() {
 
   const handleToggleQuick86 = useCallback(
     async (slug: string, displayName: string) => {
-      const nextAvailable = await toggleItemAvailability(slug);
+      const result = await toggleItemAvailability(slug);
+      if (!result.ok || result.updatedCount === 0) {
+        showToast(
+          `86 sync error for ${displayName}: ${result.error || '0 rows updated in Supabase'}`
+        );
+        return;
+      }
       showToast(
-        nextAvailable
+        result.isAvailable
           ? `Back in stock: ${displayName}`
-          : `86'd: ${displayName} — grayed out on Staff & Guest menus`
+          : `86'd: ${displayName} — blocked on Staff & Guest menus`
       );
     },
     [showToast, toggleItemAvailability]

@@ -1040,7 +1040,7 @@ export function StaffPosApp() {
   };
 
   const handleToggleOutOfStock = (skuId: string) => {
-    const catalogItem = VIP_DRINK_CATALOG.find((item) => item.sku_id === skuId);
+    const catalogItem = liveMenuCatalog.find((item) => item.sku_id === skuId);
     const willBeOut = !outOfStockSkus[skuId];
 
     setOutOfStockSkus((prev) => {
@@ -1058,19 +1058,13 @@ export function StaffPosApp() {
       return next;
     });
 
+    void toggleMenuAvailability(skuId, !willBeOut).then((res) => {
+      if (!res.ok) {
+        showToast(`Supabase 86 sync warning: ${res.error || '0 rows updated'}`, 'warn');
+      }
+    });
+
     if (willBeOut) {
-      // Remove any bottle/shot/variant cart entries matching this base slug
-      setCart((prev) => {
-        let changed = false;
-        const clone = { ...prev };
-        for (const key of Object.keys(clone)) {
-          if (parseCartSkuKey(key).baseSlug === skuId) {
-            delete clone[key];
-            changed = true;
-          }
-        }
-        return changed ? clone : prev;
-      });
       showToast(`86'd: ${catalogItem?.shortName || skuId} — disabled on Order menu`, 'warn');
     } else {
       showToast(`Back in stock: ${catalogItem?.shortName || skuId}`, 'success');
@@ -1400,6 +1394,7 @@ export function StaffPosApp() {
   const {
     items: liveMenuCatalog,
     outOfStockSlugs: liveMenuOutOfStockSlugs,
+    toggleItemAvailability: toggleMenuAvailability,
   } = useLiveMenuCatalog();
 
   // Keep Staff POS 86'd SKUs synced in real time with Bar Display Quick 86 & Supabase menu_items
@@ -1433,9 +1428,14 @@ export function StaffPosApp() {
       return;
     }
     const { baseSlug } = parseCartSkuKey(skuId);
-    if (delta > 0 && outOfStockSkus[baseSlug]) {
-      const item = liveMenuCatalog.find((c) => c.sku_id === baseSlug);
-      showToast(`${item?.shortName || 'Item'} is 86'd / Sold Out`, 'warn');
+    const catalogMatch = liveMenuCatalog.find((c) => c.sku_id === baseSlug || c.slug === baseSlug);
+    const isItem86 = Boolean(
+      outOfStockSkus[baseSlug] ||
+        catalogMatch?.is_available === false ||
+        catalogMatch?.eighty_sixed === true
+    );
+    if (delta > 0 && isItem86) {
+      showToast(`${catalogMatch?.shortName || 'Item'} is 86'd / Out of Stock`, 'warn');
       return;
     }
     setCart((prev) => {
@@ -1455,6 +1455,22 @@ export function StaffPosApp() {
       return false;
     }
     if (cartItems.length === 0 || submitting) return false;
+
+    // Cart & Order Submission Guard: block dispatch if any item in cart was marked 86'd
+    const blockedCartItems = cartItems.filter((ci) => {
+      const { baseSlug } = parseCartSkuKey(ci.sku_id);
+      const match = liveMenuCatalog.find((c) => c.sku_id === baseSlug || c.slug === baseSlug);
+      return Boolean(
+        outOfStockSkus[baseSlug] ||
+          match?.is_available === false ||
+          match?.eighty_sixed === true
+      );
+    });
+    if (blockedCartItems.length > 0) {
+      const names = blockedCartItems.map((ci) => ci.name).join(', ');
+      showToast(`Remove 86'd / Out of Stock item(s) before sending: ${names}`, 'warn');
+      return false;
+    }
     unlockStaffAudio(audioCtxRef);
     setSubmitting(true);
     try {

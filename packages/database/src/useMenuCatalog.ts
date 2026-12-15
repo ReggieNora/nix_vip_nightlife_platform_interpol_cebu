@@ -31,6 +31,17 @@ const FALLBACK_BY_SLUG = new Map<string, DrinkCatalogItem>(
   INTERPOL_MENU_CATALOG.map((item) => [item.slug, item])
 );
 
+export interface ToggleAvailabilityResult {
+  ok: boolean;
+  isAvailable: boolean;
+  updatedCount: number;
+  error: string | null;
+}
+
+export function isItemOutOfStock(item: Pick<DrinkCatalogItem, 'is_available' | 'eighty_sixed'>): boolean {
+  return item.is_available === false || item.eighty_sixed === true;
+}
+
 function mapRowToCatalogItem(row: MenuItemRow, idx: number): DrinkCatalogItem {
   const fallback = FALLBACK_BY_SLUG.get(row.slug);
   const rawCat = String(row.category || '').toLowerCase() as DrinkCatalogCategory;
@@ -46,8 +57,10 @@ function mapRowToCatalogItem(row: MenuItemRow, idx: number): DrinkCatalogItem {
     Array.isArray(row.variants) && row.variants.length > 0
       ? row.variants.map((v) => String(v))
       : fallback?.variants;
+  const isAvailable = row.eighty_sixed === true ? false : row.is_available !== false;
 
   return {
+    id: row.id,
     sku_id: row.slug,
     slug: row.slug,
     name: row.name || fallback?.name || row.slug,
@@ -59,7 +72,8 @@ function mapRowToCatalogItem(row: MenuItemRow, idx: number): DrinkCatalogItem {
     variants,
     badge: fallback?.badge,
     imageUrl: row.image_url || fallback?.imageUrl || '/menu/grey-goose.png',
-    is_available: row.is_available !== false,
+    is_available: isAvailable,
+    eighty_sixed: !isAvailable,
     sort_order: Number(row.sort_order) || fallback?.sort_order || idx + 1,
   };
 }
@@ -95,12 +109,17 @@ function applyAvailabilityOverrides(
   baseItems: DrinkCatalogItem[],
   overrides: Record<string, boolean>
 ): DrinkCatalogItem[] {
-  if (Object.keys(overrides).length === 0) return baseItems;
-  return baseItems.map((item) =>
-    Object.prototype.hasOwnProperty.call(overrides, item.slug)
-      ? { ...item, is_available: overrides[item.slug] }
-      : item
-  );
+  return baseItems.map((item) => {
+    const hasOverride = Object.prototype.hasOwnProperty.call(overrides, item.slug);
+    const isAvailable = hasOverride
+      ? overrides[item.slug]
+      : !isItemOutOfStock(item);
+    return {
+      ...item,
+      is_available: isAvailable,
+      eighty_sixed: !isAvailable,
+    };
+  });
 }
 
 let cachedRemoteMenu: DrinkCatalogItem[] | null = null;
@@ -109,13 +128,16 @@ let remoteMenuUnavailable = false;
 /**
  * Returns Interpol Cebu's complete menu catalog immediately from local fallback,
  * hydrates live from Supabase `public.menu_items`, subscribes to Realtime 86 changes,
- * and exposes `toggleItemAvailability(slug)` to 86 / restock items across all apps.
+ * and exposes `toggleItemAvailability(slug)` syncing both `is_available` and `eighty_sixed`.
  */
 export function useLiveMenuCatalog(): {
   items: DrinkCatalogItem[];
   outOfStockSlugs: Record<string, true>;
   source: 'fallback' | 'supabase';
-  toggleItemAvailability: (slug: string, nextAvailable?: boolean) => Promise<boolean>;
+  toggleItemAvailability: (
+    slug: string,
+    nextAvailable?: boolean
+  ) => Promise<ToggleAvailabilityResult>;
 } {
   const [baseItems, setBaseItems] = useState<DrinkCatalogItem[]>(
     () => cachedRemoteMenu ?? INTERPOL_MENU_CATALOG
@@ -181,9 +203,7 @@ export function useLiveMenuCatalog(): {
       try {
         const { data, error } = await supabase
           .from('menu_items')
-          .select(
-            'id, slug, name, category, bottle_price, shot_price, variants, image_url, is_available, sort_order'
-          )
+          .select('*')
           .order('sort_order', { ascending: true });
 
         if (cancelled) return;
@@ -199,12 +219,20 @@ export function useLiveMenuCatalog(): {
         cachedRemoteMenu = mapped;
         setBaseItems(mapped);
         setSource('supabase');
+
+        // Clear stale local overrides for items present in Supabase so DB is authoritative
+        const syncedOverrides: Record<string, boolean> = {};
+        for (const item of mapped) {
+          syncedOverrides[item.slug] = item.is_available !== false;
+        }
+        setOverrides(syncedOverrides);
+        writeLocal86Overrides(syncedOverrides);
       } catch {
         remoteMenuUnavailable = true;
       }
     };
 
-    if (!cachedRemoteMenu && !remoteMenuUnavailable) {
+    if (!remoteMenuUnavailable) {
       void fetchRemoteMenu();
     }
 
@@ -218,19 +246,22 @@ export function useLiveMenuCatalog(): {
         { event: 'UPDATE', schema: 'public', table: 'menu_items' },
         (payload) => {
           const row = payload.new as Partial<MenuItemRow>;
-          if (!row?.slug) return;
-          const nextAvail = row.is_available !== false;
+          if (!row?.slug && !row?.id) return;
+          const nextAvail =
+            row.eighty_sixed === true ? false : row.is_available !== false;
+
           setBaseItems((prev) => {
             const next = prev.map((it) =>
-              it.slug === row.slug ? { ...it, is_available: nextAvail } : it
+              (row.slug && it.slug === row.slug) || (row.id && it.id === row.id)
+                ? { ...it, is_available: nextAvail, eighty_sixed: !nextAvail }
+                : it
             );
             cachedRemoteMenu = next;
             return next;
           });
-          setOverrides((prev) => {
-            const next = { ...prev, [row.slug!]: nextAvail };
-            return next;
-          });
+          if (row.slug) {
+            setOverrides((prev) => ({ ...prev, [row.slug!]: nextAvail }));
+          }
         }
       )
       .subscribe();
@@ -249,7 +280,7 @@ export function useLiveMenuCatalog(): {
   const outOfStockSlugs = useMemo(() => {
     const map: Record<string, true> = {};
     for (const item of items) {
-      if (!item.is_available) {
+      if (isItemOutOfStock(item)) {
         map[item.slug] = true;
       }
     }
@@ -257,22 +288,36 @@ export function useLiveMenuCatalog(): {
   }, [items]);
 
   const toggleItemAvailability = useCallback(
-    async (slug: string, nextAvailable?: boolean): Promise<boolean> => {
-      const current = items.find((i) => i.slug === slug);
+    async (
+      slug: string,
+      nextAvailable?: boolean
+    ): Promise<ToggleAvailabilityResult> => {
+      const current = items.find((i) => i.slug === slug || i.id === slug);
       const targetAvailable =
         typeof nextAvailable === 'boolean'
           ? nextAvailable
           : current
-          ? !current.is_available
-          : false;
+            ? isItemOutOfStock(current)
+            : false;
+      const targetOutOfStock = !targetAvailable;
+      const resolvedSlug = current?.slug || slug;
 
-      const nextOverrides = { ...readLocal86Overrides(), [slug]: targetAvailable };
+      const nextOverrides = {
+        ...readLocal86Overrides(),
+        [resolvedSlug]: targetAvailable,
+      };
       setOverrides(nextOverrides);
       writeLocal86Overrides(nextOverrides);
 
       setBaseItems((prev) => {
         const next = prev.map((it) =>
-          it.slug === slug ? { ...it, is_available: targetAvailable } : it
+          it.slug === resolvedSlug || (current?.id && it.id === current.id)
+            ? {
+                ...it,
+                is_available: targetAvailable,
+                eighty_sixed: targetOutOfStock,
+              }
+            : it
         );
         if (cachedRemoteMenu) {
           cachedRemoteMenu = next;
@@ -281,18 +326,77 @@ export function useLiveMenuCatalog(): {
       });
 
       const supabase = createNixSupabaseClient();
-      if (supabase) {
-        try {
-          await supabase
-            .from('menu_items')
-            .update({ is_available: targetAvailable })
-            .eq('slug', slug);
-        } catch {
-          // Local override already applied
-        }
+      if (!supabase) {
+        return {
+          ok: true,
+          isAvailable: targetAvailable,
+          updatedCount: 1,
+          error: null,
+        };
       }
 
-      return targetAvailable;
+      const runUpdate = async (patch: Record<string, boolean>) => {
+        const query = current?.id
+          ? supabase
+              .from('menu_items')
+              .update(patch)
+              .eq('id', current.id)
+              .select('id, slug, is_available')
+          : supabase
+              .from('menu_items')
+              .update(patch)
+              .eq('slug', resolvedSlug)
+              .select('id, slug, is_available');
+        return query;
+      };
+
+      try {
+        let { data, error } = await runUpdate({
+          is_available: targetAvailable,
+          eighty_sixed: targetOutOfStock,
+        });
+
+        // Fallback if eighty_sixed column hasn't been added by migration yet
+        if (error && /eighty_sixed/i.test(error.message || '')) {
+          const retry = await runUpdate({ is_available: targetAvailable });
+          data = retry.data;
+          error = retry.error;
+        }
+
+        if (error) {
+          return {
+            ok: false,
+            isAvailable: targetAvailable,
+            updatedCount: 0,
+            error: error.message,
+          };
+        }
+
+        const updatedCount = Array.isArray(data) ? data.length : 0;
+        if (updatedCount === 0) {
+          return {
+            ok: false,
+            isAvailable: targetAvailable,
+            updatedCount: 0,
+            error:
+              '0 rows updated in Supabase (run 20261216_menu_items_86_realtime.sql to allow UPDATE RLS on menu_items)',
+          };
+        }
+
+        return {
+          ok: true,
+          isAvailable: targetAvailable,
+          updatedCount,
+          error: null,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          isAvailable: targetAvailable,
+          updatedCount: 0,
+          error: err instanceof Error ? err.message : 'Supabase update failed',
+        };
+      }
     },
     [items]
   );

@@ -103,6 +103,7 @@ export interface MenuCategoryMeta {
 }
 
 export interface DrinkCatalogItem {
+  id?: string;
   sku_id: string;
   slug: string;
   name: string;
@@ -115,6 +116,7 @@ export interface DrinkCatalogItem {
   badge?: string;
   imageUrl: string;
   is_available?: boolean;
+  eighty_sixed?: boolean;
   sort_order: number;
 }
 
@@ -128,6 +130,7 @@ export interface MenuItemRow {
   variants: string[] | null;
   image_url: string;
   is_available: boolean;
+  eighty_sixed?: boolean;
   sort_order: number;
   created_at?: string;
 }
