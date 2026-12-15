@@ -20,6 +20,13 @@ create policy "Public read menu_items"
   to anon, authenticated
   using (true);
 
+drop policy if exists "Staff and bar insert menu_items 86" on public.menu_items;
+create policy "Staff and bar insert menu_items 86"
+  on public.menu_items
+  for insert
+  to anon, authenticated
+  with check (true);
+
 drop policy if exists "Staff and bar update menu_items 86" on public.menu_items;
 create policy "Staff and bar update menu_items 86"
   on public.menu_items

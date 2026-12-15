@@ -215,14 +215,28 @@ export function useLiveMenuCatalog(): {
           return;
         }
 
-        const mapped = (data as MenuItemRow[]).map(mapRowToCatalogItem);
-        cachedRemoteMenu = mapped;
-        setBaseItems(mapped);
+        const remoteRows = (data as MenuItemRow[]).map(mapRowToCatalogItem);
+        const remoteBySlug = new Map(remoteRows.map((item) => [item.slug, item]));
+
+        // Merge remote Supabase rows onto the full Interpol catalog so partial tables
+        // (e.g., only a few 86'd rows upserted so far) never hide the rest of the menu.
+        const merged: DrinkCatalogItem[] = INTERPOL_MENU_CATALOG.map((fallbackItem) => {
+          const remote = remoteBySlug.get(fallbackItem.slug);
+          return remote ?? fallbackItem;
+        });
+        for (const remoteItem of remoteRows) {
+          if (!FALLBACK_BY_SLUG.has(remoteItem.slug)) {
+            merged.push(remoteItem);
+          }
+        }
+
+        cachedRemoteMenu = merged;
+        setBaseItems(merged);
         setSource('supabase');
 
-        // Clear stale local overrides for items present in Supabase so DB is authoritative
-        const syncedOverrides: Record<string, boolean> = {};
-        for (const item of mapped) {
+        // Overlay authoritative Supabase availability states into local overrides
+        const syncedOverrides: Record<string, boolean> = { ...readLocal86Overrides() };
+        for (const item of remoteRows) {
           syncedOverrides[item.slug] = item.is_available !== false;
         }
         setOverrides(syncedOverrides);
@@ -243,7 +257,7 @@ export function useLiveMenuCatalog(): {
       .channel(uniqueChannelName)
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'menu_items' },
+        { event: '*', schema: 'public', table: 'menu_items' },
         (payload) => {
           const row = payload.new as Partial<MenuItemRow>;
           if (!row?.slug && !row?.id) return;
@@ -251,11 +265,19 @@ export function useLiveMenuCatalog(): {
             row.eighty_sixed === true ? false : row.is_available !== false;
 
           setBaseItems((prev) => {
-            const next = prev.map((it) =>
-              (row.slug && it.slug === row.slug) || (row.id && it.id === row.id)
-                ? { ...it, is_available: nextAvail, eighty_sixed: !nextAvail }
-                : it
+            const exists = prev.some(
+              (it) =>
+                (row.slug && it.slug === row.slug) || (row.id && it.id === row.id)
             );
+            const next = exists
+              ? prev.map((it) =>
+                  (row.slug && it.slug === row.slug) || (row.id && it.id === row.id)
+                    ? { ...it, is_available: nextAvail, eighty_sixed: !nextAvail }
+                    : it
+                )
+              : row.slug
+                ? [...prev, mapRowToCatalogItem(row as MenuItemRow, prev.length)]
+                : prev;
             cachedRemoteMenu = next;
             return next;
           });
@@ -335,30 +357,39 @@ export function useLiveMenuCatalog(): {
         };
       }
 
-      const runUpdate = async (patch: Record<string, boolean>) => {
-        const query = current?.id
-          ? supabase
-              .from('menu_items')
-              .update(patch)
-              .eq('id', current.id)
-              .select('id, slug, is_available')
-          : supabase
-              .from('menu_items')
-              .update(patch)
-              .eq('slug', resolvedSlug)
-              .select('id, slug, is_available');
-        return query;
+      const baseRow = {
+        slug: resolvedSlug,
+        name: current?.name || resolvedSlug,
+        category: current?.category || 'whisky',
+        bottle_price: current?.bottle_price ?? current?.unit_price_php ?? 0,
+        shot_price: current?.shot_price ?? null,
+        variants: current?.variants ?? null,
+        image_url: current?.imageUrl || '/menu/grey-goose.png',
+        sort_order: current?.sort_order ?? 999,
+      };
+
+      const runUpsert = async (availabilityPatch: Record<string, boolean>) => {
+        return supabase
+          .from('menu_items')
+          .upsert(
+            {
+              ...baseRow,
+              ...availabilityPatch,
+            },
+            { onConflict: 'slug' }
+          )
+          .select('id, slug, is_available');
       };
 
       try {
-        let { data, error } = await runUpdate({
+        let { data, error } = await runUpsert({
           is_available: targetAvailable,
           eighty_sixed: targetOutOfStock,
         });
 
         // Fallback if eighty_sixed column hasn't been added by migration yet
         if (error && /eighty_sixed/i.test(error.message || '')) {
-          const retry = await runUpdate({ is_available: targetAvailable });
+          const retry = await runUpsert({ is_available: targetAvailable });
           data = retry.data;
           error = retry.error;
         }
@@ -379,7 +410,7 @@ export function useLiveMenuCatalog(): {
             isAvailable: targetAvailable,
             updatedCount: 0,
             error:
-              '0 rows updated in Supabase (run 20261216_menu_items_86_realtime.sql to allow UPDATE RLS on menu_items)',
+              '0 rows upserted in Supabase (run 20261216_menu_items_86_realtime.sql to allow INSERT & UPDATE RLS on menu_items)',
           };
         }
 
@@ -394,7 +425,7 @@ export function useLiveMenuCatalog(): {
           ok: false,
           isAvailable: targetAvailable,
           updatedCount: 0,
-          error: err instanceof Error ? err.message : 'Supabase update failed',
+          error: err instanceof Error ? err.message : 'Supabase upsert failed',
         };
       }
     },
