@@ -451,46 +451,50 @@ export function CheckoutOverlay({
                     aria-disabled={isOutOfStock}
                     className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[104px] flex flex-col justify-between transition-all ${
                       isOutOfStock
-                        ? 'opacity-50 grayscale border-white/15'
+                        ? 'border-white/15'
                         : qty > 0
                           ? 'border-purple-400 bg-[#120B24] shadow-[0_0_16px_rgba(168,85,247,0.32)]'
                           : 'border-purple-900/40'
                     }`}
                   >
                     {b.imageUrl && (
-                      <>
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none select-none absolute inset-0 ${
+                          isOutOfStock ? 'grayscale opacity-50' : ''
+                        }`}
+                      >
                         <img
                           src={b.imageUrl}
                           alt=""
-                          aria-hidden="true"
                           loading="lazy"
-                          className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[60%] object-contain object-right-bottom mix-blend-lighten opacity-95"
+                          className="absolute inset-y-0 right-0 h-full w-[60%] object-contain object-right-bottom mix-blend-lighten opacity-95"
                         />
                         <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0"
+                          className="absolute inset-0"
                           style={{
                             background:
                               'linear-gradient(105deg, rgba(7, 4, 14, 0.94) 34%, rgba(7, 4, 14, 0.56) 64%, rgba(7, 4, 14, 0.14) 100%)',
                           }}
                         />
-                      </>
+                      </div>
                     )}
 
                     {isOutOfStock && (
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 right-0 w-[60%] z-20 flex items-center justify-center"
+                        className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
                       >
                         <svg
                           viewBox="0 0 24 24"
                           fill="none"
-                          strokeWidth="2.25"
+                          stroke="#ef4444"
+                          strokeWidth="2"
                           strokeLinecap="round"
-                          className="w-10 h-10 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                          className="w-[78%] h-[78%] max-w-[140px] max-h-[140px] opacity-80 drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
                         >
-                          <circle cx="12" cy="12" r="9" />
-                          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                          <circle cx="12" cy="12" r="9.5" />
+                          <line x1="5.3" y1="5.3" x2="18.7" y2="18.7" />
                         </svg>
                       </div>
                     )}
@@ -504,7 +508,7 @@ export function CheckoutOverlay({
                         adjustBottle(b.id, 1);
                       }}
                       className={`relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 ${
-                        isOutOfStock ? 'pointer-events-none cursor-not-allowed' : ''
+                        isOutOfStock ? 'pointer-events-none cursor-not-allowed grayscale opacity-50' : ''
                       }`}
                     >
                       <div className="flex items-start justify-between gap-1">

@@ -3233,7 +3233,7 @@ export function VipPassOverlay({
                             }}
                             className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5 ${
                               isSoldOut
-                                ? 'opacity-50 grayscale border-white/15 pointer-events-none select-none'
+                                ? 'border-white/15 pointer-events-none select-none'
                                 : isOwnersTable
                                   ? 'border-[#E5B869]/25'
                                   : 'border-purple-900/40'
@@ -3242,44 +3242,52 @@ export function VipPassOverlay({
                             {isSoldOut && (
                               <div
                                 aria-hidden="true"
-                                className="pointer-events-none absolute inset-y-0 right-0 w-[62%] z-20 flex items-center justify-center"
+                                className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
                               >
                                 <svg
                                   viewBox="0 0 24 24"
                                   fill="none"
-                                  strokeWidth="2.25"
+                                  stroke="#ef4444"
+                                  strokeWidth="2"
                                   strokeLinecap="round"
-                                  className="w-10 h-10 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                                  className="w-[78%] h-[78%] max-w-[140px] max-h-[140px] opacity-80 drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
                                 >
-                                  <circle cx="12" cy="12" r="9" />
-                                  <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                                  <circle cx="12" cy="12" r="9.5" />
+                                  <line x1="5.3" y1="5.3" x2="18.7" y2="18.7" />
                                 </svg>
                               </div>
                             )}
                             {item.imageUrl && (
-                              <>
+                              <div
+                                aria-hidden="true"
+                                className={`pointer-events-none select-none absolute inset-0 ${
+                                  isSoldOut ? 'grayscale opacity-50' : ''
+                                }`}
+                              >
                                 <img
                                   src={item.imageUrl}
                                   alt=""
-                                  aria-hidden="true"
                                   width={120}
                                   height={120}
                                   loading="lazy"
                                   decoding="async"
-                                  className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten opacity-95"
+                                  className="absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten opacity-95"
                                 />
                                 <div
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-0"
+                                  className="absolute inset-0"
                                   style={{
                                     background:
                                       'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.54) 64%, rgba(7, 4, 14, 0.12) 100%)',
                                   }}
                                 />
-                              </>
+                              </div>
                             )}
 
-                            <div className="relative z-10 space-y-1 max-w-[78%]">
+                            <div
+                              className={`relative z-10 space-y-1 max-w-[78%] ${
+                                isSoldOut ? 'grayscale opacity-50' : ''
+                              }`}
+                            >
                               <p className="font-display font-bold text-[11.5px] leading-snug text-white drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
                                 {item.shortName}
                               </p>
@@ -3290,7 +3298,11 @@ export function VipPassOverlay({
                               )}
                             </div>
 
-                            <div className="relative z-10 mt-2 flex items-end justify-between gap-1">
+                            <div
+                              className={`relative z-10 mt-2 flex items-end justify-between gap-1 ${
+                                isSoldOut ? 'grayscale opacity-50' : ''
+                              }`}
+                            >
                               <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
                                 {formatPHP(price)}
                               </span>

@@ -175,72 +175,87 @@ export function BarStock86Drawer({
                     }}
                     className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[118px] text-left flex flex-col justify-between p-3 transition-all active:scale-[0.98] ${
                       is86
-                        ? 'opacity-50 grayscale border-white/15 hover:border-white/30'
+                        ? 'border-white/15 hover:border-white/30'
                         : 'border-purple-900/50 hover:border-purple-400/55'
                     }`}
                   >
-                    {item.imageUrl && (
-                      <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={item.imageUrl}
-                          alt=""
-                          aria-hidden="true"
-                          width={120}
-                          height={120}
-                          loading="lazy"
-                          decoding="async"
-                          className="pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[58%] object-contain object-right-bottom mix-blend-lighten opacity-95"
-                        />
+                    {/* Inner Card Content Wrapper (Black-and-White When 86'd) */}
+                    <div
+                      className={`contents ${is86 ? '' : ''}`}
+                    >
+                      {item.imageUrl && (
                         <div
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-0"
-                          style={{
-                            background:
-                              'linear-gradient(105deg, rgba(7, 4, 14, 0.96) 36%, rgba(7, 4, 14, 0.56) 66%, rgba(7, 4, 14, 0.14) 100%)',
-                          }}
-                        />
-                      </>
-                    )}
+                          className={`pointer-events-none select-none absolute inset-0 ${
+                            is86 ? 'grayscale opacity-50' : ''
+                          }`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            width={120}
+                            height={120}
+                            loading="lazy"
+                            decoding="async"
+                            className="absolute inset-y-0 right-0 h-full w-[58%] object-contain object-right-bottom mix-blend-lighten opacity-95"
+                          />
+                          <div
+                            className="absolute inset-0"
+                            style={{
+                              background:
+                                'linear-gradient(105deg, rgba(7, 4, 14, 0.96) 36%, rgba(7, 4, 14, 0.56) 66%, rgba(7, 4, 14, 0.14) 100%)',
+                            }}
+                          />
+                        </div>
+                      )}
 
-                    {/* Clean Circle-Cross-Out Overlay Centered Over Bottle Image */}
+                      <div
+                        className={`relative z-10 flex flex-col justify-between flex-1 w-full ${
+                          is86 ? 'grayscale opacity-50' : ''
+                        }`}
+                      >
+                        {/* Top Row: Clean Legible Title */}
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-display font-bold text-xs leading-snug max-w-[74%] text-white">
+                            {item.shortName || item.name}
+                          </span>
+                          {!is86 && (
+                            <span className="shrink-0 w-2 h-2 mt-1 rounded-full bg-emerald-400/80" />
+                          )}
+                        </div>
+
+                        {/* Bottom Row: Price + Tap Hint */}
+                        <div className="flex items-end justify-between gap-2 pt-2">
+                          <span className="font-display font-extrabold text-sm text-white tabular-nums">
+                            {formatPhpCurrency(item.bottle_price)}
+                          </span>
+                          <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300/65 group-hover:text-purple-100">
+                            {is86 ? 'Tap to Restock' : 'Tap to 86'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Full-Card Vibrant Red Crossed-Out Circle Overlay */}
                     {is86 && (
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 right-0 w-[58%] z-20 flex items-center justify-center"
+                        className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
                       >
                         <svg
                           viewBox="0 0 24 24"
                           fill="none"
-                          strokeWidth="2.25"
+                          stroke="#ef4444"
+                          strokeWidth="2"
                           strokeLinecap="round"
-                          className="w-11 h-11 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                          className="w-[78%] h-[78%] max-w-[140px] max-h-[140px] opacity-80 drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
                         >
-                          <circle cx="12" cy="12" r="9" />
-                          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                          <circle cx="12" cy="12" r="9.5" />
+                          <line x1="5.3" y1="5.3" x2="18.7" y2="18.7" />
                         </svg>
                       </div>
                     )}
-
-                    {/* Top Row: Clean Legible Title */}
-                    <div className="relative z-10 flex items-start justify-between gap-2">
-                      <span className="font-display font-bold text-xs leading-snug max-w-[74%] text-white">
-                        {item.shortName || item.name}
-                      </span>
-                      {!is86 && (
-                        <span className="shrink-0 w-2 h-2 mt-1 rounded-full bg-emerald-400/80" />
-                      )}
-                    </div>
-
-                    {/* Bottom Row: Price + Tap Hint */}
-                    <div className="relative z-10 flex items-end justify-between gap-2 pt-2">
-                      <span className="font-display font-extrabold text-sm text-white tabular-nums">
-                        {formatPhpCurrency(item.bottle_price)}
-                      </span>
-                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300/65 group-hover:text-purple-100">
-                        {is86 ? 'Tap to Restock' : 'Tap to 86'}
-                      </span>
-                    </div>
                   </button>
                 );
               })}

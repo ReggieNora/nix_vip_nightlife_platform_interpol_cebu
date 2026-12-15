@@ -2859,7 +2859,7 @@ export function StaffFloorStage({
                           hasVariants || hasShot ? 'min-h-[126px]' : 'min-h-[108px]'
                         } ${
                           isOutOfStock
-                            ? 'border-white/15 grayscale opacity-50'
+                            ? 'border-white/15'
                             : totalItemQty > 0
                               ? isFocusedOwners
                                 ? 'border-[#E5B869] bg-[#1A1308]'
@@ -2871,11 +2871,15 @@ export function StaffFloorStage({
                       >
                         {/* Dark-Studio Product Photograph Flush-Right on #05030A Ground */}
                         {showProductPhoto && (
-                          <>
+                          <div
+                            aria-hidden="true"
+                            className={`pointer-events-none select-none absolute inset-0 ${
+                              isOutOfStock ? 'grayscale opacity-50' : ''
+                            }`}
+                          >
                             <img
                               src={item.imageUrl}
                               alt=""
-                              aria-hidden="true"
                               width={120}
                               height={120}
                               loading="lazy"
@@ -2883,38 +2887,38 @@ export function StaffFloorStage({
                               onError={() =>
                                 setFailedImageSkus((prev) => ({ ...prev, [item.sku_id]: true }))
                               }
-                              className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten transition-transform duration-300 ease-out ${
+                              className={`absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten transition-transform duration-300 ease-out ${
                                 isOutOfStock
-                                  ? 'opacity-70 grayscale'
+                                  ? 'opacity-90'
                                   : 'opacity-95 group-hover:scale-105'
                               }`}
                             />
                             <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0"
+                              className="absolute inset-0"
                               style={{
                                 background:
                                   'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.56) 62%, rgba(7, 4, 14, 0.12) 100%)',
                               }}
                             />
-                          </>
+                          </div>
                         )}
 
-                        {/* Clean Circle-Cross-Out Overlay Centered Over Bottle Image */}
+                        {/* Full-Card Vibrant Red Crossed-Out Circle Overlay */}
                         {isOutOfStock && (
                           <div
                             aria-hidden="true"
-                            className="pointer-events-none absolute inset-y-0 right-0 w-[62%] z-20 flex items-center justify-center"
+                            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
                           >
                             <svg
                               viewBox="0 0 24 24"
                               fill="none"
-                              strokeWidth="2.25"
+                              stroke="#ef4444"
+                              strokeWidth="2"
                               strokeLinecap="round"
-                              className="w-10 h-10 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                              className="w-[78%] h-[78%] max-w-[140px] max-h-[140px] opacity-80 drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
                             >
-                              <circle cx="12" cy="12" r="9" />
-                              <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                              <circle cx="12" cy="12" r="9.5" />
+                              <line x1="5.3" y1="5.3" x2="18.7" y2="18.7" />
                             </svg>
                           </div>
                         )}
@@ -2928,7 +2932,7 @@ export function StaffFloorStage({
                             onAdjustCart(activeCartKey, 1);
                           }}
                           className={`relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 active:scale-[0.98] disabled:cursor-not-allowed transition-transform ${
-                            isOutOfStock ? 'pointer-events-none' : ''
+                            isOutOfStock ? 'pointer-events-none grayscale opacity-50' : ''
                           }`}
                         >
                           {/* Top-Left Bold White Title + Cart Qty Badge */}
