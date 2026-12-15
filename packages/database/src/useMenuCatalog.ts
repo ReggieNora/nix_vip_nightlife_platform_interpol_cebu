@@ -415,7 +415,8 @@ export function useLiveMenuCatalog(): {
         };
       }
 
-      const baseRow = {
+      // Explicitly map only known database columns (never spread raw client `item`)
+      const payload: Record<string, unknown> = {
         slug: resolvedSlug,
         name: current?.name || resolvedSlug,
         category: current?.category || 'whisky',
@@ -424,32 +425,39 @@ export function useLiveMenuCatalog(): {
         variants: current?.variants ?? null,
         image_url: current?.imageUrl || '/menu/grey-goose.png',
         sort_order: current?.sort_order ?? 999,
+        is_available: targetAvailable,
+        eighty_sixed: targetOutOfStock,
       };
 
-      const runUpsert = async (availabilityPatch: Record<string, boolean>) => {
+      const runUpsert = async (rowPayload: Record<string, unknown>) => {
         return supabase
           .from('menu_items')
-          .upsert(
-            {
-              ...baseRow,
-              ...availabilityPatch,
-            },
-            { onConflict: 'slug' }
-          )
+          .upsert(rowPayload, { onConflict: 'slug' })
           .select('id, slug, is_available');
       };
 
       try {
-        let { data, error } = await runUpsert({
-          is_available: targetAvailable,
-          eighty_sixed: targetOutOfStock,
-        });
+        let activePayload: Record<string, unknown> = { ...payload };
+        let { data, error } = await runUpsert(activePayload);
 
-        // Fallback if eighty_sixed column hasn't been added by migration yet
-        if (error && /eighty_sixed/i.test(error.message || '')) {
-          const retry = await runUpsert({ is_available: targetAvailable });
-          data = retry.data;
-          error = retry.error;
+        // If PostgREST reports an unknown column in schema cache (PGRST204 / 400),
+        // strip that specific column and retry cleanly so 86 toggles never fail silently.
+        for (let attempt = 0; attempt < 4 && error; attempt += 1) {
+          const msg = error.message || '';
+          const match =
+            msg.match(/Could not find the '([^']+)' column/i) ||
+            msg.match(/column "([^"]+)" of relation/i);
+          const missingCol = match?.[1];
+          if (missingCol && Object.prototype.hasOwnProperty.call(activePayload, missingCol)) {
+            const nextPayload = { ...activePayload };
+            delete nextPayload[missingCol];
+            activePayload = nextPayload;
+            const retry = await runUpsert(activePayload);
+            data = retry.data;
+            error = retry.error;
+          } else {
+            break;
+          }
         }
 
         if (error) {
