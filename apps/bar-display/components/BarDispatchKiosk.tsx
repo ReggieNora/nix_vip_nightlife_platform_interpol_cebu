@@ -8,6 +8,7 @@ import {
   isSpiritBottleCategory,
   readLocalApprovedComps,
   sendPushNotification,
+  useLiveMenuCatalog,
   useLiveTickets,
   usePushNotifications,
   useVenueShift,
@@ -17,6 +18,7 @@ import {
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { useNixSplashActive } from '@nix/ui/splash';
 import { NixNotificationToast } from '@nix/ui/pwa';
+import { BarFloorEntryDrawer } from './BarFloorEntryDrawer';
 import { BarLastCallModal } from './BarLastCallModal';
 import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
@@ -367,6 +369,8 @@ function playBumpConfirmTone(audioCtxRef: React.MutableRefObject<AudioContext | 
 export function BarDispatchKiosk() {
   const isSplashActive = useNixSplashActive();
   const barPush = usePushNotifications({ appType: 'bar' });
+  const { items: liveMenuCatalog, toggleItemAvailability } = useLiveMenuCatalog();
+  const [floorDrawerOpen, setFloorDrawerOpen] = useState(false);
   const {
     tickets,
     supabaseSyncStatus,
@@ -1140,6 +1144,69 @@ export function BarDispatchKiosk() {
   const isDispatchActive = activeTickets.length > 0 || isShowingOrbFlash;
   const showHistoryPanel = isHistoryOpen && !isDispatchActive;
   const isLiquidActive = isFocusedPreparing && !isShowingOrbFlash;
+
+  const quick86Items = useMemo(() => {
+    const priorityMatchers = [
+      /johnnie walker black/i,
+      /hennessy vsop/i,
+      /don julio 1942/i,
+      /grey goose/i,
+      /mo[eë]t/i,
+      /heineken.*bucket|beer.*bucket/i,
+      /red bull/i,
+      /ice/i,
+    ];
+    const picked: typeof liveMenuCatalog = [];
+    const seen = new Set<string>();
+
+    for (const matcher of priorityMatchers) {
+      const match = liveMenuCatalog.find(
+        (item) => !seen.has(item.slug) && (matcher.test(item.name) || matcher.test(item.shortName))
+      );
+      if (match) {
+        seen.add(match.slug);
+        picked.push(match);
+      }
+    }
+
+    // Always include any currently 86'd items so bartenders can restock them with one tap
+    for (const item of liveMenuCatalog) {
+      if (!item.is_available && !seen.has(item.slug)) {
+        seen.add(item.slug);
+        picked.unshift(item);
+      }
+    }
+
+    for (const item of liveMenuCatalog) {
+      if (picked.length >= 10) break;
+      if (!seen.has(item.slug)) {
+        seen.add(item.slug);
+        picked.push(item);
+      }
+    }
+
+    return picked;
+  }, [liveMenuCatalog]);
+
+  const activeTableCount = useMemo(() => {
+    const activeSet = new Set<string>(['OWNERS', 'VIP1', 'VIP4']);
+    for (const t of activeTickets) {
+      if (t.table_id) activeSet.add(t.table_id);
+    }
+    return activeSet.size;
+  }, [activeTickets]);
+
+  const handleToggleQuick86 = useCallback(
+    async (slug: string, displayName: string) => {
+      const nextAvailable = await toggleItemAvailability(slug);
+      showToast(
+        nextAvailable
+          ? `Back in stock: ${displayName}`
+          : `86'd: ${displayName} — grayed out on Staff & Guest menus`
+      );
+    },
+    [showToast, toggleItemAvailability]
+  );
 
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden overscroll-none select-none touch-manipulation text-purple-50 flex flex-col bg-[#090512] bg-[radial-gradient(ellipse_88%_42%_at_50%_0%,rgba(126,34,206,0.32)_0%,rgba(76,29,149,0.14)_48%,transparent_80%),radial-gradient(circle_at_50%_52%,rgba(147,51,234,0.14)_0%,transparent_54%)]">
@@ -2377,82 +2444,72 @@ export function BarDispatchKiosk() {
       </section>
 
       {/* =================================================================== */}
-      {/* BOTTOM iPad DOCK: PERSISTENT NIGHTLY RECENTLY BUMPED + RECALL       */}
+      {/* BOTTOM iPad DOCK: QUICK 86 STRIP + FLOOR & ENTRY + ARCHIVE NIGHT    */}
       {/* =================================================================== */}
       <footer className="relative z-20 shrink-0 px-5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md pl-12 pr-3.5 py-2 flex items-center gap-3">
-          <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-300/70">
-            Recently Bumped
+          <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-300/75">
+            Quick 86
           </span>
           <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
 
-          <div className="flex-1 min-w-0 flex items-center gap-2.5 overflow-x-auto no-scrollbar">
-            {recentlyBumpedTickets.length === 0 ? (
-              <span className="text-xs text-purple-300/50 whitespace-nowrap py-1">
-                Bumped tickets stay here all shift for one-tap recall
-              </span>
-            ) : (
-              recentlyBumpedTickets.map((ticket) => {
-                const serverShort = formatServerShortName(ticket.staff_name);
-                const ago = formatRelativeAgo(
-                  ticket.ready_at || ticket.updated_at || ticket.created_at,
-                  nowMs
-                );
-                const isPickedUp = ticket.status === 'picked_up';
-                const isDeliveredOrSettled =
-                  ticket.status === 'delivered' ||
-                  ticket.status === 'settled' ||
-                  ticket.status === 'paid' ||
-                  ticket.status === 'closed';
-
-                return (
-                  <div
-                    key={ticket.idempotency_key}
-                    className="shrink-0 inline-flex items-center gap-2.5 pl-3 pr-1.5 py-1 rounded-xl bg-white/[0.045] border border-white/[0.08]"
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        isDeliveredOrSettled
-                          ? 'bg-purple-300/60'
-                          : isPickedUp
-                            ? 'bg-cyan-400'
-                            : 'bg-emerald-400'
-                      }`}
-                    />
-                    <span className="text-xs font-bold text-white whitespace-nowrap tabular-nums">
-                      {ticket.table_id}
-                      <span className="text-purple-300/55 mx-1.5">•</span>
-                      <span className="text-purple-100/90 font-semibold">{serverShort}</span>
-                      <span className="text-purple-300/55 mx-1.5">•</span>
-                      <span className="text-purple-300/75 font-medium">{ago}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleRecallTicket(ticket)}
-                      className="min-h-[34px] px-3.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 border border-amber-400/35 text-xs font-extrabold text-amber-200 transition-all"
-                    >
-                      Recall
-                    </button>
-                  </div>
-                );
-              })
-            )}
+          <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {quick86Items.map((item) => {
+              const is86 = !item.is_available;
+              return (
+                <button
+                  key={item.slug}
+                  type="button"
+                  onClick={() => void handleToggleQuick86(item.slug, item.shortName || item.name)}
+                  aria-pressed={is86}
+                  className={`shrink-0 min-h-[34px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all active:scale-95 ${
+                    is86
+                      ? 'bg-rose-500/18 border-rose-400/60 text-rose-200 line-through decoration-rose-300/90 shadow-[0_0_12px_rgba(244,63,94,0.18)]'
+                      : 'bg-white/[0.045] hover:bg-white/[0.09] border-white/[0.1] text-purple-100/90 hover:text-white'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      is86 ? 'bg-rose-400' : 'bg-emerald-400/80'
+                    }`}
+                  />
+                  <span>{item.shortName || item.name}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {recentlyBumpedTickets.length > 0 && (
-            <>
-              <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={() => void handleArchiveNight()}
-                className="shrink-0 min-h-[34px] px-3 rounded-xl bg-white/[0.05] hover:bg-purple-500/20 active:scale-95 border border-white/[0.1] text-[11px] font-bold tracking-wide text-purple-200/85 hover:text-white transition-all whitespace-nowrap"
-              >
-                Archive Night
-              </button>
-            </>
-          )}
+          <span className="h-4 w-px bg-purple-400/20 shrink-0" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => setFloorDrawerOpen(true)}
+            className="shrink-0 min-h-[34px] px-3 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 active:scale-95 border border-purple-400/35 text-[11px] font-extrabold tracking-wide text-purple-100 hover:text-white transition-all whitespace-nowrap inline-flex items-center gap-2"
+          >
+            <span>Floor &amp; Entry</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/45 text-[10px] font-extrabold text-amber-200 tabular-nums leading-none">
+              {activeTableCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleArchiveNight()}
+            className="shrink-0 min-h-[34px] px-3 rounded-xl bg-white/[0.05] hover:bg-purple-500/20 active:scale-95 border border-white/[0.1] text-[11px] font-bold tracking-wide text-purple-200/85 hover:text-white transition-all whitespace-nowrap"
+          >
+            Archive Night
+          </button>
         </div>
       </footer>
+
+      {/* Slide-Up Floor Map & Entry Backup Drawer */}
+      <BarFloorEntryDrawer
+        open={floorDrawerOpen}
+        tickets={tickets}
+        onClose={() => setFloorDrawerOpen(false)}
+        onToast={showToast}
+      />
 
       {/* Slide-Over Full History & Recall Drawer (Accessible From Top-Right Menu) */}
       <RecentlyClearedDrawer

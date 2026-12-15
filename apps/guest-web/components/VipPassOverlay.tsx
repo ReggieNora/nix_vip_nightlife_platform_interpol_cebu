@@ -3220,6 +3220,7 @@ export function VipPassOverlay({
                           : 'bottle';
                         const price =
                           serveMode === 'shot' && hasShot ? item.shot_price! : item.bottle_price;
+                        const isSoldOut = item.is_available === false;
 
                         return (
                           <div
@@ -3229,9 +3230,18 @@ export function VipPassOverlay({
                               containIntrinsicSize: '120px',
                             }}
                             className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5 ${
-                              isOwnersTable ? 'border-[#E5B869]/25' : 'border-purple-900/40'
+                              isSoldOut
+                                ? 'opacity-45 grayscale border-rose-500/30 pointer-events-none'
+                                : isOwnersTable
+                                  ? 'border-[#E5B869]/25'
+                                  : 'border-purple-900/40'
                             }`}
                           >
+                            {isSoldOut && (
+                              <span className="absolute top-2 right-2 z-20 px-1.5 py-0.5 rounded-md bg-rose-500/25 border border-rose-400/55 text-[8.5px] font-extrabold uppercase tracking-wider text-rose-200">
+                                86&apos;d / Sold Out
+                              </span>
+                            )}
                             {item.imageUrl && (
                               <>
                                 <img

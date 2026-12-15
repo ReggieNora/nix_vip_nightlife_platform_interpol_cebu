@@ -1397,7 +1397,20 @@ export function StaffPosApp() {
     tablesWithLiveSpend.find((t) => t.code === selectedTableId) ||
     activeBooths[0];
 
-  const { items: liveMenuCatalog } = useLiveMenuCatalog();
+  const {
+    items: liveMenuCatalog,
+    outOfStockSlugs: liveMenuOutOfStockSlugs,
+  } = useLiveMenuCatalog();
+
+  // Keep Staff POS 86'd SKUs synced in real time with Bar Display Quick 86 & Supabase menu_items
+  useEffect(() => {
+    setOutOfStockSkus((prev) => {
+      const prevKeys = Object.keys(prev).sort().join(',');
+      const nextKeys = Object.keys(liveMenuOutOfStockSlugs).sort().join(',');
+      if (prevKeys === nextKeys) return prev;
+      return { ...liveMenuOutOfStockSlugs };
+    });
+  }, [liveMenuOutOfStockSlugs]);
 
   const cartItems = useMemo<DrinkTicketItem[]>(() => {
     const resolved: DrinkTicketItem[] = [];
