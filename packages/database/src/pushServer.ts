@@ -13,6 +13,10 @@ export interface ServerPushRequestBody {
   endpoint?: string | null;
   /** When true (default), falls back to all active subscribers for that app_type if no bound staff_id/table_id row exists yet */
   fallbackToAllStaff?: boolean;
+  type?: 'table_request' | 'order_update' | 'general';
+  requestId?: string | null;
+  renotify?: boolean;
+  actions?: Array<{ action: string; title: string }>;
   title?: string;
   body?: string;
   url?: string;
@@ -221,8 +225,13 @@ export async function handleSendPushNotification(
     title,
     body,
     tag: input.tag || `nix-${appType}`,
+    renotify: Boolean(input.renotify ?? Boolean(input.tag)),
     url: input.url || '/',
     tableId: input.tableId ?? null,
+    staffId: input.staffId ?? null,
+    type: input.type ?? 'general',
+    requestId: input.requestId ?? null,
+    actions: input.actions ?? undefined,
     icon: '/icon-192x192.png',
     badge: '/icon-192x192.png',
     urgent: Boolean(input.urgent),
@@ -300,5 +309,95 @@ export async function handleSendPushNotification(
     statusCodes: statusCodes.length > 0 ? statusCodes : undefined,
     errors: errors.length > 0 ? errors : undefined,
     reason: failed > 0 && sent === 0 ? 'delivery_failed' : undefined,
+  };
+}
+
+export interface AcknowledgeTableRequestInput {
+  requestId?: string | null;
+  staffId?: string | null;
+  tableId?: string | null;
+}
+
+export interface AcknowledgeTableRequestResult {
+  ok: boolean;
+  requestId: string | null;
+  tableId: string | null;
+  tableLabel: string | null;
+  notifiedGuest: boolean;
+  reason?: string;
+}
+
+/**
+ * Shared server-side handler for POST /api/requests/acknowledge.
+ * Marks `table_pages` row as `acknowledged` in Supabase and pushes a confirmation
+ * back to the patron (`app_type: 'guest'`) that staff is on the way.
+ */
+export async function handleAcknowledgeTableRequest(
+  input: AcknowledgeTableRequestInput
+): Promise<AcknowledgeTableRequestResult> {
+  const requestId = (input.requestId || '').trim();
+  const staffLabel = (input.staffId || 'Your server').trim();
+  let tableId = (input.tableId || '').trim() || null;
+  let tableLabel: string | null = tableId;
+
+  if (!requestId) {
+    return {
+      ok: false,
+      requestId: null,
+      tableId,
+      tableLabel,
+      notifiedGuest: false,
+      reason: 'missing_request_id',
+    };
+  }
+
+  const supabase =
+    createNixSupabaseAdminClient() ?? createNixSupabaseClient();
+  const acknowledgedAt = new Date().toISOString();
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('table_pages')
+      .update({
+        status: 'acknowledged',
+        acknowledged_at: acknowledgedAt,
+        ...(input.staffId ? { staff_name: staffLabel } : {}),
+      })
+      .eq('id', requestId)
+      .select('id, booth_id, booth_label, staff_name')
+      .maybeSingle();
+
+    if (error) {
+      console.error('[nix-ack] failed to update table_pages:', error.message);
+    } else if (data) {
+      const row = data as {
+        booth_id?: string | null;
+        booth_label?: string | null;
+      };
+      if (row.booth_id) tableId = row.booth_id;
+      if (row.booth_label) tableLabel = row.booth_label;
+    }
+  }
+
+  const pushRes = await handleSendPushNotification({
+    appType: 'guest',
+    tableId,
+    type: 'general',
+    tag: `ack-${requestId}`,
+    renotify: true,
+    title: `${staffLabel} is on the way`,
+    body: tableLabel
+      ? `Your request for Table ${tableLabel} has been acknowledged.`
+      : 'Your server acknowledged your request and is heading to your table.',
+    url: '/',
+    urgent: true,
+  });
+
+  return {
+    ok: true,
+    requestId,
+    tableId,
+    tableLabel,
+    notifiedGuest: pushRes.sent > 0,
   };
 }

@@ -809,7 +809,7 @@ export function VipPassOverlay({
       if (nextStage === 'confirmed') {
         guestPush.triggerInAppAlert(
           {
-            title: 'Order Received',
+            title: `[1/4] Order Confirmed • Table ${tableLabel}`,
             body: `Your order for ${tableLabel} has been confirmed.`,
             accent: 'violet',
           },
@@ -818,7 +818,7 @@ export function VipPassOverlay({
       } else if (nextStage === 'preparing') {
         guestPush.triggerInAppAlert(
           {
-            title: 'Being Prepared',
+            title: `[2/4] Preparing Your Order • Table ${tableLabel}`,
             body: `The bar is preparing your drinks for ${tableLabel}.`,
             accent: 'gold',
           },
@@ -827,7 +827,7 @@ export function VipPassOverlay({
       } else if (nextStage === 'on_the_way') {
         guestPush.triggerInAppAlert(
           {
-            title: 'On the Way',
+            title: `[3/4] On the Way • Table ${tableLabel}`,
             body: `Your server is heading to ${tableLabel} with your order.`,
             accent: 'gold',
           },
@@ -836,7 +836,7 @@ export function VipPassOverlay({
       } else if (nextStage === 'served') {
         guestPush.triggerInAppAlert(
           {
-            title: 'Served',
+            title: `[4/4] Served • Table ${tableLabel}`,
             body: `Your order has been delivered to ${tableLabel}. Enjoy!`,
             accent: 'emerald',
           },
@@ -1228,9 +1228,14 @@ export function VipPassOverlay({
         staffId: serverName,
         tableId: booking.tableId,
         fallbackToAllStaff: true,
+        type: 'table_request',
+        requestId: created.id,
+        url: `/?ackRequestId=${encodeURIComponent(created.id)}`,
+        actions: [{ action: 'ack_request', title: "I'm on it" }],
         title: `Table ${booking.tableName} Needs Assistance`,
         body: `${booking.guestName} requested ${created.label}`,
-        tag: `page-${booking.tableId}-${kind}`,
+        tag: `table-request-${created.id}`,
+        renotify: true,
         urgent: true,
         accent: 'gold',
       });

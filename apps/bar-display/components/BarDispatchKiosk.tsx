@@ -671,9 +671,11 @@ export function BarDispatchKiosk() {
       void sendPushNotification({
         appType: 'guest',
         tableId: ticket.table_id,
-        title: 'Being Prepared',
+        type: 'order_update',
+        title: `[2/4] Preparing Your Order • Table ${tableLabel}`,
         body: `The bar is preparing your drinks for ${tableLabel}.`,
-        tag: `order-prep-${ticket.idempotency_key}`,
+        tag: `order-${ticket.idempotency_key}`,
+        renotify: true,
         urgent: true,
         accent: 'gold',
       });
@@ -725,12 +727,16 @@ export function BarDispatchKiosk() {
         accent: 'emerald',
       });
 
+      const readyTableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === ticket.table_id);
+      const readyTableLabel = readyTableMeta?.name || ticket.table_id;
       void sendPushNotification({
         appType: 'guest',
         tableId: ticket.table_id,
-        title: `Drinks Ready • ${ticket.table_id}`,
-        body: `${itemSummary} is ready and heading to your booth.`,
-        tag: `ready-guest-${ticket.idempotency_key}`,
+        type: 'order_update',
+        title: `[2/4] Drinks Ready • Table ${readyTableLabel}`,
+        body: `${itemSummary} is ready at the bar and being picked up for your table.`,
+        tag: `order-${ticket.idempotency_key}`,
+        renotify: true,
         accent: 'emerald',
       });
     },

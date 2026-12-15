@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nix-pwa-v2';
+const CACHE_NAME = 'nix-pwa-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -37,15 +37,18 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Strict event.waitUntil push handler for iOS WebKit / APNs lock-screen delivery
+// Strict event.waitUntil push handler supporting update-in-place tags
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Nix Bar • Interpol Cebu',
     body: 'New VIP drink ticket in the service well.',
     url: '/',
-    tag: 'nix-bar-alert',
-    icon: '/icon-192x192.png',
-    badge: '/icon-192x192.png',
+    tag: '',
+    renotify: false,
+    type: 'general',
+    requestId: null,
+    tableId: null,
+    staffId: null,
   };
 
   if (event.data) {
@@ -67,18 +70,29 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = (typeof payload.title === 'string' && payload.title.trim()) || 'Nix Bar • Interpol Cebu';
+  const title =
+    (typeof payload.title === 'string' && payload.title.trim()) ||
+    'Nix Bar • Interpol Cebu';
   const body =
     (typeof payload.body === 'string' && payload.body.trim()) ||
     'New VIP drink ticket in the service well.';
+
   const options = {
     body,
     icon: '/icon-192x192.png',
     badge: '/icon-192x192.png',
     data: {
       url: payload.url || '/',
+      requestId: payload.requestId || null,
+      tableId: payload.tableId || null,
+      staffId: payload.staffId || null,
     },
   };
+
+  if (payload.tag) {
+    options.tag = String(payload.tag);
+    options.renotify = Boolean(payload.renotify !== false);
+  }
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
@@ -86,16 +100,20 @@ self.addEventListener('push', (event) => {
 // Focus or open the active app route when a notification is tapped
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const data = (event.notification && event.notification.data) || {};
+  const targetUrl = data.url || '/';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
           client.focus();
-          if (targetUrl && 'navigate' in client && client.url !== targetUrl) {
+          if (targetUrl && 'navigate' in client) {
             try {
-              client.navigate(targetUrl);
+              const targetAbsolute = new URL(targetUrl, self.location.origin).href;
+              if (client.url !== targetAbsolute) {
+                client.navigate(targetAbsolute);
+              }
             } catch {
               // Ignore cross-origin or unsupported navigate errors
             }

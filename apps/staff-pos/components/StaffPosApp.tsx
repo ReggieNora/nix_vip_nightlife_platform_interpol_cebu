@@ -459,6 +459,7 @@ export function StaffPosApp() {
   );
 
   const seenTablePageIdsRef = useRef<Set<string>>(new Set());
+  const handledAckRequestIdsRef = useRef<Set<string>>(new Set());
   const [acknowledgingPageId, setAcknowledgingPageId] = useState<string | null>(null);
 
   const { pages: tablePages, acknowledgePage: acknowledgeTablePage } = useTablePages({
@@ -542,6 +543,69 @@ export function StaffPosApp() {
       );
     }
   }, [staffName, visiblePendingTablePages, staffPush]);
+
+  // iOS 1-Tap Auto-Acknowledge Fallback: when tapping a notification banner opens /?ackRequestId=...
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const ackRequestId = params.get('ackRequestId')?.trim();
+    if (!ackRequestId || handledAckRequestIdsRef.current.has(ackRequestId)) return;
+
+    handledAckRequestIdsRef.current.add(ackRequestId);
+
+    // Clear ackRequestId from URL immediately so refreshes never re-trigger it
+    params.delete('ackRequestId');
+    const cleanQuery = params.toString();
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+
+    const matchedPage = tablePages.find((p) => p.id === ackRequestId);
+    const matchedTableMeta = matchedPage
+      ? INTERPOL_VIP_TABLES.find((t) => t.code === matchedPage.table_code)
+      : null;
+    const fallbackTableLabel =
+      matchedTableMeta?.name || matchedPage?.table_code || 'VIP Table';
+    const ackStaff = staffName || 'VIP Staff';
+
+    void (async () => {
+      try {
+        await acknowledgeTablePage(ackRequestId, ackStaff);
+      } catch {
+        // Continue to server API acknowledge below
+      }
+
+      let resolvedTableLabel = fallbackTableLabel;
+      try {
+        const res = await fetch('/api/requests/acknowledge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId: ackRequestId,
+            staffId: ackStaff,
+            tableId: matchedPage?.table_code ?? null,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          tableLabel?: string | null;
+        };
+        if (data.tableLabel) {
+          resolvedTableLabel = data.tableLabel;
+        }
+      } catch {
+        // Ignore network errors — local acknowledgment already applied
+      }
+
+      showToast(`Marked "I'm on it" for ${resolvedTableLabel}`, 'success');
+      staffPush.triggerInAppAlert(
+        {
+          title: `Marked "I'm on it" for ${resolvedTableLabel}`,
+          body: 'Patron has been notified that you are on the way.',
+          accent: 'emerald',
+        },
+        'ready'
+      );
+    })();
+  }, [acknowledgeTablePage, showToast, staffName, staffPush, tablePages]);
 
   // Sync approved comps & discounts to Supabase + pilot endpoint so guest-web Live Tab Summary stays live
   useEffect(() => {
@@ -788,9 +852,11 @@ export function StaffPosApp() {
       void sendPushNotification({
         appType: 'guest',
         tableId: ticket.table_id,
-        title: 'On the Way',
+        type: 'order_update',
+        title: `[3/4] On the Way • Table ${tableLabel}`,
         body: `Your server is heading to ${tableLabel} with your order.`,
-        tag: `order-way-${ticket.idempotency_key}`,
+        tag: `order-${ticket.idempotency_key}`,
+        renotify: true,
         urgent: true,
         accent: 'gold',
       });
@@ -810,9 +876,11 @@ export function StaffPosApp() {
       void sendPushNotification({
         appType: 'guest',
         tableId: ticket.table_id,
-        title: 'Served',
+        type: 'order_update',
+        title: `[4/4] Served • Table ${tableLabel}`,
         body: `Your order has been delivered to ${tableLabel}. Enjoy!`,
-        tag: `order-served-${ticket.idempotency_key}`,
+        tag: `order-${ticket.idempotency_key}`,
+        renotify: true,
         urgent: true,
         accent: 'emerald',
       });
@@ -1428,9 +1496,11 @@ export function StaffPosApp() {
         void sendPushNotification({
           appType: 'guest',
           tableId: activeTable.code,
-          title: 'Order Received',
+          type: 'order_update',
+          title: `[1/4] Order Confirmed • Table ${activeTable.name}`,
           body: `Your order for ${activeTable.name} has been confirmed.`,
-          tag: `order-confirmed-${created.idempotency_key}`,
+          tag: `order-${created.idempotency_key}`,
+          renotify: true,
           urgent: true,
           accent: 'violet',
         });

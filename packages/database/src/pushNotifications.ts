@@ -19,6 +19,10 @@ export interface SendPushPayload {
   tableId?: string | null;
   endpoint?: string | null;
   fallbackToAllStaff?: boolean;
+  type?: 'table_request' | 'order_update' | 'general';
+  requestId?: string | null;
+  renotify?: boolean;
+  actions?: Array<{ action: string; title: string }>;
   title: string;
   body: string;
   url?: string;

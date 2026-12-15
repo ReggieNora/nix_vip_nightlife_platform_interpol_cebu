@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nix-pwa-v2';
+const CACHE_NAME = 'nix-pwa-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -37,15 +37,19 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Strict event.waitUntil push handler for iOS WebKit / APNs lock-screen delivery
+// Strict event.waitUntil push handler supporting update-in-place order tags & quick actions
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Interpol Cebu • Nix',
     body: 'New live update from your VIP station.',
     url: '/',
-    tag: 'nix-alert',
-    icon: '/icon-192x192.png',
-    badge: '/icon-192x192.png',
+    tag: '',
+    renotify: false,
+    type: 'general',
+    requestId: null,
+    tableId: null,
+    staffId: null,
+    actions: null,
   };
 
   if (event.data) {
@@ -67,35 +71,78 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = (typeof payload.title === 'string' && payload.title.trim()) || 'Interpol Cebu • Nix';
+  const title =
+    (typeof payload.title === 'string' && payload.title.trim()) ||
+    'Interpol Cebu • Nix';
   const body =
     (typeof payload.body === 'string' && payload.body.trim()) ||
     'New live update from your VIP station.';
+
+  const targetUrl =
+    payload.type === 'table_request' && payload.requestId
+      ? `/?ackRequestId=${encodeURIComponent(String(payload.requestId))}`
+      : payload.url || '/';
+
   const options = {
     body,
     icon: '/icon-192x192.png',
     badge: '/icon-192x192.png',
     data: {
-      url: payload.url || '/',
+      url: targetUrl,
+      requestId: payload.requestId || null,
+      tableId: payload.tableId || null,
+      staffId: payload.staffId || null,
     },
   };
+
+  if (payload.tag) {
+    options.tag = String(payload.tag);
+    options.renotify = Boolean(payload.renotify !== false);
+  }
+
+  if (payload.type === 'table_request') {
+    options.actions =
+      Array.isArray(payload.actions) && payload.actions.length > 0
+        ? payload.actions
+        : [{ action: 'ack_request', title: "I'm on it" }];
+  }
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
-// Focus or open the active app route when a notification is tapped
+// Background ack_request handler + focus/open app route on banner tap
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const data = (event.notification && event.notification.data) || {};
+
+  if (event.action === 'ack_request' && data.requestId) {
+    event.waitUntil(
+      fetch('/api/requests/acknowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: data.requestId,
+          staffId: data.staffId || null,
+          tableId: data.tableId || null,
+        }),
+      }).catch(() => {})
+    );
+    return;
+  }
+
+  const targetUrl = data.url || '/';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
           client.focus();
-          if (targetUrl && 'navigate' in client && client.url !== targetUrl) {
+          if (targetUrl && 'navigate' in client) {
             try {
-              client.navigate(targetUrl);
+              const targetAbsolute = new URL(targetUrl, self.location.origin).href;
+              if (client.url !== targetAbsolute) {
+                client.navigate(targetAbsolute);
+              }
             } catch {
               // Ignore cross-origin or unsupported navigate errors
             }
