@@ -338,14 +338,14 @@ export function BarFloorEntryDrawer({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="p-1 rounded-full bg-white/[0.05] border border-white/[0.09] flex items-center gap-1">
+            <div className="p-1 rounded-lg bg-white/[0.05] border border-white/[0.09] flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => {
                   setFloorLevel('upstairs');
                   setSelectedTableCode(null);
                 }}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all ${
+                className={`px-3 py-1 rounded-md text-[11px] font-bold transition-all ${
                   floorLevel === 'upstairs'
                     ? 'bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] shadow-[0_0_14px_rgba(229,184,105,0.3)]'
                     : 'text-purple-200/75 hover:text-white'
@@ -359,7 +359,7 @@ export function BarFloorEntryDrawer({
                   setFloorLevel('downstairs');
                   setSelectedTableCode(null);
                 }}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all ${
+                className={`px-3 py-1 rounded-md text-[11px] font-bold transition-all ${
                   floorLevel === 'downstairs'
                     ? 'bg-purple-600 text-white shadow-[0_0_14px_rgba(147,51,234,0.35)]'
                     : 'text-purple-200/75 hover:text-white'
@@ -373,7 +373,7 @@ export function BarFloorEntryDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close floor map drawer"
-              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-purple-200 hover:text-white flex items-center justify-center text-sm transition-colors"
+              className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-purple-200 hover:text-white flex items-center justify-center text-sm transition-colors"
             >
               ✕
             </button>
@@ -555,7 +555,7 @@ export function BarFloorEntryDrawer({
                     </h3>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider ${
                       isSelectedCheckedIn
                         ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
                         : resolvedBaseStatus === 'reserved'

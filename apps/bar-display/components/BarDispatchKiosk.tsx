@@ -2409,15 +2409,28 @@ export function BarDispatchKiosk() {
       </section>
 
       {/* =================================================================== */}
-      {/* BOTTOM iPad DOCK: MINIMAL PULL-UP 86 MENU + FLOOR & ENTRY + ARCHIVE */}
+      {/* BOTTOM FULL-WIDTH INVENTORY SLIDE-UP DRAWER HANDLE                  */}
       {/* =================================================================== */}
-      <footer className="relative z-20 shrink-0 px-5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <footer className="relative z-20 shrink-0 px-0 pt-1">
         <div
+          role="button"
+          tabIndex={0}
+          aria-label="Open Inventory drawer"
+          onClick={() => setStock86DrawerOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setStock86DrawerOpen(true);
+            }
+          }}
           onPointerDown={(e) => {
             stock86DragStartYRef.current = e.clientY;
           }}
           onPointerMove={(e) => {
-            if (stock86DragStartYRef.current !== null && stock86DragStartYRef.current - e.clientY > 28) {
+            if (
+              stock86DragStartYRef.current !== null &&
+              stock86DragStartYRef.current - e.clientY > 24
+            ) {
               stock86DragStartYRef.current = null;
               setStock86DrawerOpen(true);
             }
@@ -2428,47 +2441,53 @@ export function BarDispatchKiosk() {
           onPointerCancel={() => {
             stock86DragStartYRef.current = null;
           }}
-          className="rounded-2xl bg-white/[0.035] border border-white/[0.07] backdrop-blur-md px-3.5 py-2 flex items-center justify-between gap-3"
+          className="relative w-full rounded-t-[26px] border-t border-x border-purple-400/20 bg-[#10091E]/92 hover:bg-[#140B26]/95 backdrop-blur-2xl shadow-[0_-14px_44px_rgba(0,0,0,0.65)] px-5 pt-2.5 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex items-center justify-center cursor-pointer transition-colors select-none"
         >
-          {/* Left / Center Pull-Up Handle & Trigger */}
-          <div className="flex-1 flex items-center justify-start sm:justify-center">
-            <button
-              type="button"
-              onClick={() => setStock86DrawerOpen(true)}
-              className="min-h-[36px] px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] active:scale-95 border border-white/[0.1] text-xs font-extrabold tracking-wide text-purple-100 hover:text-white transition-all inline-flex items-center gap-2"
-            >
-              <span className="text-[10px] text-purple-300" aria-hidden="true">
-                ▲
+          {/* Centered Subtle Grab Bar + INVENTORY Label */}
+          <div className="flex flex-col items-center justify-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="h-1 w-11 rounded-sm bg-purple-300/35"
+            />
+            <div className="flex items-center gap-2">
+              <span className="font-display font-extrabold text-[11px] uppercase tracking-[0.26em] text-purple-100/90">
+                INVENTORY
               </span>
-              <span>86 / Stock Menu</span>
               {eightySixedCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-400/60 text-[10px] font-extrabold text-rose-100 tabular-nums leading-none">
+                <span className="px-1.5 py-0.5 rounded-md bg-rose-500/25 border border-rose-400/55 text-[10px] font-extrabold text-rose-100 tabular-nums leading-none">
                   {eightySixedCount} 86&apos;d
                 </span>
               )}
-            </button>
+            </div>
           </div>
 
-          <div className="shrink-0 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFloorDrawerOpen(true)}
-              className="shrink-0 min-h-[36px] px-3.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 active:scale-95 border border-purple-400/35 text-[11px] font-extrabold tracking-wide text-purple-100 hover:text-white transition-all whitespace-nowrap inline-flex items-center gap-2"
+          {/* Revealed Only When Orb Is Tapped (History / Expanded State) */}
+          {showHistoryPanel && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute right-5 top-1/2 -translate-y-1/2 flex items-center gap-2"
             >
-              <span>Floor &amp; Entry</span>
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/45 text-[10px] font-extrabold text-amber-200 tabular-nums leading-none">
-                {activeTableCount}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setFloorDrawerOpen(true)}
+                className="shrink-0 min-h-[34px] px-3 rounded-lg bg-purple-500/18 hover:bg-purple-500/30 active:scale-95 border border-purple-400/35 text-[11px] font-extrabold tracking-wide text-purple-100 hover:text-white transition-all whitespace-nowrap inline-flex items-center gap-2"
+              >
+                <span>Floor &amp; Entry</span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-400/25 border border-amber-300/45 text-[10px] font-extrabold text-amber-200 tabular-nums leading-none">
+                  {activeTableCount}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => void handleArchiveNight()}
-              className="shrink-0 min-h-[36px] px-3 rounded-xl bg-white/[0.05] hover:bg-purple-500/20 active:scale-95 border border-white/[0.1] text-[11px] font-bold tracking-wide text-purple-200/85 hover:text-white transition-all whitespace-nowrap"
-            >
-              Archive Night
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => void handleArchiveNight()}
+                className="shrink-0 min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-purple-500/20 active:scale-95 border border-white/[0.12] text-[11px] font-bold tracking-wide text-purple-200/90 hover:text-white transition-all whitespace-nowrap"
+              >
+                Archive Night
+              </button>
+            </div>
+          )}
         </div>
       </footer>
 

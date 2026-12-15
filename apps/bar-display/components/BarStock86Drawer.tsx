@@ -67,15 +67,15 @@ export function BarStock86Drawer({
       >
         {/* Top Grab Handle & Header */}
         <div className="shrink-0 px-5 pt-2.5 pb-3 border-b border-white/[0.07]">
-          <div className="mx-auto mb-2.5 h-1 w-12 rounded-full bg-purple-300/30" />
+          <div className="mx-auto mb-2.5 h-1 w-12 rounded-sm bg-purple-300/30" />
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-display font-extrabold text-base tracking-wide text-white">
-                  86 / Stock Menu
+                <h2 className="font-display font-extrabold text-base tracking-[0.14em] uppercase text-white">
+                  INVENTORY
                 </h2>
                 {eightySixedCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/55 text-[10px] font-extrabold uppercase tracking-wider text-rose-200 tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-rose-500/25 border border-rose-400/55 text-[10px] font-extrabold uppercase tracking-wider text-rose-200 tabular-nums">
                     {eightySixedCount} 86&apos;d
                   </span>
                 )}
@@ -87,8 +87,8 @@ export function BarStock86Drawer({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close 86 stock menu"
-              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-purple-200 hover:text-white flex items-center justify-center text-sm transition-colors"
+              aria-label="Close inventory drawer"
+              className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-purple-200 hover:text-white flex items-center justify-center text-sm transition-colors"
             >
               ✕
             </button>
@@ -107,7 +107,7 @@ export function BarStock86Drawer({
               <button
                 type="button"
                 onClick={() => setSelectedCategory('all')}
-                className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                   selectedCategory === 'all'
                     ? 'bg-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]'
                     : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80 hover:text-white'
@@ -118,7 +118,7 @@ export function BarStock86Drawer({
               <button
                 type="button"
                 onClick={() => setSelectedCategory('86_only')}
-                className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                   selectedCategory === '86_only'
                     ? 'bg-rose-500 text-white shadow-[0_0_12px_rgba(244,63,94,0.35)]'
                     : 'bg-rose-500/10 border border-rose-400/35 text-rose-200/90 hover:bg-rose-500/20'
@@ -131,7 +131,7 @@ export function BarStock86Drawer({
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
+                  className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                     selectedCategory === cat.id
                       ? 'bg-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]'
                       : 'bg-[#120B24] border border-purple-900/45 text-purple-300/80 hover:text-white'
