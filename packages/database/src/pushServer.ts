@@ -11,7 +11,7 @@ export interface ServerPushRequestBody {
   tableId?: string | null;
   /** Optional direct PushSubscription endpoint (used by "Send Test Push") */
   endpoint?: string | null;
-  /** When true (default for staff requests), falls back to all active floor staff if assigned server has 0 subscriptions */
+  /** When true (default), falls back to all active subscribers for that app_type if no bound staff_id/table_id row exists yet */
   fallbackToAllStaff?: boolean;
   title?: string;
   body?: string;
@@ -72,7 +72,8 @@ function ensureVapidConfigured(): boolean {
     webpush.setVapidDetails(subject, publicKey, privateKey);
     vapidConfigured = true;
     return true;
-  } catch {
+  } catch (err) {
+    console.error('[nix-push] setVapidDetails failed:', err);
     return false;
   }
 }
@@ -83,8 +84,9 @@ function normalizeMatchToken(value: string | null | undefined): string {
 
 /**
  * Shared server-side APNs & FCM compliant Web Push dispatcher.
- * Queries `push_subscriptions` in Supabase, sends high-urgency payloads via `web-push`,
- * prunes expired 404/410 subscriptions, and returns diagnostic error statuses.
+ * Queries `push_subscriptions` in Supabase by `app_type` + `staff_id`/`table_id`
+ * with automatic fallback to all active subscribers for that `app_type`,
+ * logs exact APNs/FCM HTTP status codes, and prunes expired 404/410 endpoints.
  */
 export async function handleSendPushNotification(
   input: ServerPushRequestBody
@@ -138,6 +140,7 @@ export async function handleSendPushNotification(
       .eq('endpoint', input.endpoint.trim());
 
     if (error) {
+      console.error('[nix-push] endpoint lookup error:', error.message);
       return {
         ok: false,
         mode: 'web_push',
@@ -149,13 +152,14 @@ export async function handleSendPushNotification(
     }
     rows = (data as PushSubscriptionRow[]) || [];
   } else {
-    // 2. App-type targeting with normalized staffId / tableId matching
+    // 2. App-type targeting with normalized staff_id / table_id matching + safe fallback
     const { data, error } = await supabase
       .from('push_subscriptions')
       .select('id, endpoint, p256dh, auth, staff_id, table_id')
       .eq('app_type', appType);
 
     if (error) {
+      console.error('[nix-push] subscription query error:', error.message);
       return {
         ok: false,
         mode: 'web_push',
@@ -169,6 +173,7 @@ export async function handleSendPushNotification(
     const allRows = (data as PushSubscriptionRow[]) || [];
     const targetStaffNorm = normalizeMatchToken(input.staffId);
     const targetTableNorm = normalizeMatchToken(input.tableId);
+    const allowFallback = input.fallbackToAllStaff !== false;
 
     if (appType === 'staff' && targetStaffNorm) {
       const assigned = allRows.filter((row) => {
@@ -180,23 +185,22 @@ export async function handleSendPushNotification(
             targetStaffNorm.includes(rowStaffNorm))
         );
       });
-      if (assigned.length > 0) {
-        rows = assigned;
-      } else if (input.fallbackToAllStaff !== false) {
-        // Fallback to all active floor staff so patron assistance requests never go unheard
-        rows = allRows;
-      }
+      rows = assigned.length > 0 ? assigned : allowFallback ? allRows : [];
     } else if (appType === 'guest' && targetTableNorm) {
-      rows = allRows.filter((row) => {
+      const tableMatched = allRows.filter((row) => {
         const rowTableNorm = normalizeMatchToken(row.table_id);
         return rowTableNorm === targetTableNorm;
       });
+      rows = tableMatched.length > 0 ? tableMatched : allowFallback ? allRows : [];
     } else {
       rows = allRows;
     }
   }
 
   if (rows.length === 0) {
+    console.log(
+      `[nix-push] no_subscribers for app_type=${appType} staff_id=${input.staffId ?? 'any'} table_id=${input.tableId ?? 'any'}`
+    );
     return {
       ok: true,
       mode: 'web_push',
@@ -213,8 +217,8 @@ export async function handleSendPushNotification(
     tag: input.tag || `nix-${appType}`,
     url: input.url || '/',
     tableId: input.tableId ?? null,
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: '/icon-192x192.png',
+    badge: '/icon-192x192.png',
     urgent: Boolean(input.urgent),
   });
 
@@ -226,7 +230,7 @@ export async function handleSendPushNotification(
   await Promise.all(
     rows.map(async (row) => {
       try {
-        await webpush.sendNotification(
+        const response = await webpush.sendNotification(
           {
             endpoint: row.endpoint,
             keys: {
@@ -243,6 +247,9 @@ export async function handleSendPushNotification(
           }
         );
         sent += 1;
+        console.log(
+          `[nix-push] delivered app_type=${appType} statusCode=${response.statusCode} endpoint=${row.endpoint.slice(0, 48)}...`
+        );
       } catch (err: unknown) {
         failed += 1;
         const pushErr = err as {
@@ -251,21 +258,26 @@ export async function handleSendPushNotification(
           message?: string;
         };
         const statusCode = pushErr?.statusCode;
+        const errMessage =
+          pushErr?.body ||
+          pushErr?.message ||
+          'Unknown APNs/FCM push delivery error';
+        console.error(
+          `[nix-push] delivery failed app_type=${appType} statusCode=${statusCode ?? 'unknown'} error=${errMessage}`
+        );
         if (statusCode === 404 || statusCode === 410) {
           expiredIds.push(row.id);
         }
         errors.push({
           statusCode,
-          message:
-            pushErr?.body ||
-            pushErr?.message ||
-            'Unknown APNs/FCM push delivery error',
+          message: errMessage,
         });
       }
     })
   );
 
   if (expiredIds.length > 0) {
+    console.log(`[nix-push] pruning ${expiredIds.length} expired subscription(s)`);
     await supabase.from('push_subscriptions').delete().in('id', expiredIds);
   }
 

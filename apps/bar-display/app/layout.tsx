@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { NixSplashIntro } from '@nix/ui/splash';
-import { InstallPwaBanner } from '@nix/ui/pwa';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -53,10 +52,6 @@ export default function RootLayout({
       </head>
       <body className="h-[100dvh] w-full overflow-hidden overscroll-none touch-manipulation select-none bg-[#090512] font-sans antialiased">
         <NixSplashIntro>{children}</NixSplashIntro>
-        <InstallPwaBanner
-          appName="Nix Bar"
-          subtitle="Install on iPad for full-screen service-well alerts"
-        />
       </body>
     </html>
   );

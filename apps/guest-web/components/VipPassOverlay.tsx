@@ -1255,6 +1255,12 @@ export function VipPassOverlay({
     if (isPagerLocked || ackCelebration || sendingKind) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
+    if (booking?.tableId) {
+      void guestPush.requestAndSubscribePush({
+        appType: 'guest',
+        tableId: booking.tableId,
+      });
+    }
     const rect = orbButtonRef.current?.getBoundingClientRect();
     const centerX = rect ? rect.left + rect.width / 2 : e.clientX;
     const centerY = rect ? rect.top + rect.height / 2 : e.clientY;
@@ -1775,7 +1781,13 @@ export function VipPassOverlay({
           </p>
           <button
             type="button"
-            onClick={() => onSimulateDoorCheckIn(booking.passCode)}
+            onClick={() => {
+              void guestPush.requestAndSubscribePush({
+                appType: 'guest',
+                tableId: booking.tableId,
+              });
+              onSimulateDoorCheckIn(booking.passCode);
+            }}
             className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-[0.99] border border-emerald-400/40 text-emerald-200 font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-2 transition-all"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />

@@ -1,5 +1,6 @@
 'use client';
 
+import { requestAndSubscribePush } from '@nix/database';
 import { formatPHP } from '@/lib/mock-data';
 import type { FloorplanTable } from '@/lib/types';
 
@@ -162,7 +163,13 @@ export function BoothBottomSheet({
             <button
               type="button"
               disabled={locking}
-              onClick={onLockTable}
+              onClick={() => {
+                void requestAndSubscribePush({
+                  appType: 'guest',
+                  tableId: table.id,
+                });
+                onLockTable();
+              }}
               className={`mt-3.5 w-full py-3.5 rounded-2xl hover:brightness-110 active:scale-[0.99] disabled:opacity-60 font-display font-bold text-sm tracking-wide transition-all ${
                 isOwners
                   ? 'bg-gradient-to-r from-[#C8943E] via-[#E5B869] to-[#D4A24E] text-[#140D04] shadow-[0_6px_24px_rgba(229,184,105,0.38)]'

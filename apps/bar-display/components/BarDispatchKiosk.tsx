@@ -1038,6 +1038,7 @@ export function BarDispatchKiosk() {
     !focusedTicket && !orbFlash && shift.shift_status === 'OPEN';
 
   const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    void barPush.requestAndSubscribePush({ appType: 'bar' });
     if (!canHoldForLastCall) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 

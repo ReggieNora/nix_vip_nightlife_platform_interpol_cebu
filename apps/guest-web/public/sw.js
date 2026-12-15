@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nix-pwa-v1';
+const CACHE_NAME = 'nix-pwa-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -37,39 +37,49 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Handle incoming Web Push notifications
+// Strict event.waitUntil push handler for iOS WebKit / APNs lock-screen delivery
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Interpol Cebu • Nix',
     body: 'New live update from your VIP station.',
     url: '/',
     tag: 'nix-alert',
-    icon: '/icons/icon-192.png',
+    icon: '/icon-192x192.png',
+    badge: '/icon-192x192.png',
   };
 
   if (event.data) {
     try {
       const parsed = event.data.json();
-      payload = {
-        ...payload,
-        ...parsed,
-      };
+      if (parsed && typeof parsed === 'object') {
+        payload = {
+          ...payload,
+          ...parsed,
+        };
+      }
     } catch {
-      payload.body = event.data.text() || payload.body;
+      try {
+        const text = event.data.text();
+        if (text) payload.body = text;
+      } catch {
+        // Use default fallback payload
+      }
     }
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: payload.icon || '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      tag: payload.tag || 'nix-alert',
-      renotify: true,
-      vibrate: [120, 60, 120],
-      data: { url: payload.url || '/' },
-    })
-  );
+  const title = payload.title || 'Interpol Cebu • Nix';
+  const options = {
+    body: payload.body || 'New live update from your VIP station.',
+    icon: '/icon-192x192.png',
+    badge: '/icon-192x192.png',
+    tag: payload.tag || 'nix-alert',
+    renotify: true,
+    data: {
+      url: payload.url || '/',
+    },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 // Focus or open the active app route when a notification is tapped

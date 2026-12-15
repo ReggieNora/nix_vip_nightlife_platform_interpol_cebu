@@ -45,6 +45,12 @@ export interface UsePushNotificationsOptions {
   apiEndpoint?: string;
 }
 
+export interface RequestAndSubscribePushOptions {
+  appType: PushAppType;
+  staffId?: string | null;
+  tableId?: string | null;
+}
+
 const LOCAL_ALERT_CHANNEL = 'nix_local_push_alerts_v1';
 
 export const IOS_HOME_SCREEN_GUIDE_TEXT =
@@ -70,6 +76,127 @@ function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
     binary += String.fromCharCode(bytes[i]);
   }
   return window.btoa(binary);
+}
+
+export function isIosDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent;
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (window.navigator.platform === 'MacIntel' &&
+      window.navigator.maxTouchPoints > 1)
+  );
+}
+
+export function detectIosSafariUninstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!isIosDevice()) return false;
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    Boolean(
+      (window.navigator as unknown as { standalone?: boolean }).standalone
+    );
+  return !isStandalone;
+}
+
+async function upsertSubscriptionToSupabase(
+  subscription: PushSubscription,
+  options: RequestAndSubscribePushOptions
+): Promise<boolean> {
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return false;
+  const p256dh = arrayBufferToBase64(subscription.getKey('p256dh'));
+  const auth = arrayBufferToBase64(subscription.getKey('auth'));
+  if (!subscription.endpoint || !p256dh || !auth) return false;
+
+  const { error } = await supabase.from('push_subscriptions').upsert(
+    {
+      endpoint: subscription.endpoint,
+      p256dh,
+      auth,
+      app_type: options.appType,
+      staff_id: options.staffId ?? null,
+      table_id: options.tableId ?? null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'endpoint' }
+  );
+  return !error;
+}
+
+async function ensureSwSubscriptionAndUpsert(
+  options: RequestAndSubscribePushOptions
+): Promise<PushSubscription | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+
+  const registration = await navigator.serviceWorker.register('/sw.js', {
+    scope: '/',
+  });
+  const readyReg = (await navigator.serviceWorker.ready) || registration;
+  if (!('pushManager' in readyReg)) {
+    return null;
+  }
+
+  let sub = await readyReg.pushManager.getSubscription();
+  const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+  if (!sub && vapidKey) {
+    sub = await readyReg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidKey),
+    });
+  }
+
+  if (sub) {
+    await upsertSubscriptionToSupabase(sub, options);
+  }
+  return sub;
+}
+
+/**
+ * Safe to attach directly to any Login / Clock In / Join Table button `onClick` handler.
+ * Calls `Notification.requestPermission()` synchronously BEFORE any `await` so iOS WebKit
+ * preserves the user-gesture token, then registers `/sw.js`, subscribes via PushManager,
+ * and upserts the subscription with active `app_type`, `staff_id`, and `table_id`.
+ */
+export function requestAndSubscribePush(
+  options: RequestAndSubscribePushOptions
+): Promise<{
+  permission: NotificationPermission | 'unsupported';
+  subscribed: boolean;
+}> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return Promise.resolve({ permission: 'unsupported', subscribed: false });
+  }
+
+  if (detectIosSafariUninstalled()) {
+    return Promise.resolve({ permission: Notification.permission, subscribed: false });
+  }
+
+  // CRITICAL: Start Notification.requestPermission() synchronously inside the user gesture
+  // BEFORE any async serviceWorker / Supabase awaits so iOS WebKit honors the prompt.
+  const permissionPromise: Promise<NotificationPermission> =
+    Notification.permission === 'default'
+      ? Notification.requestPermission()
+      : Promise.resolve(Notification.permission);
+
+  return permissionPromise
+    .then(async (perm) => {
+      if (perm !== 'granted') {
+        return { permission: perm, subscribed: false };
+      }
+      try {
+        const sub = await ensureSwSubscriptionAndUpsert(options);
+        return { permission: perm, subscribed: Boolean(sub) };
+      } catch {
+        return { permission: perm, subscribed: false };
+      }
+    })
+    .catch(() => ({
+      permission: Notification.permission,
+      subscribed: false,
+    }));
 }
 
 /**
@@ -183,21 +310,6 @@ export async function sendPushNotification(
   }
 }
 
-export function detectIosSafariUninstalled(): boolean {
-  if (typeof window === 'undefined') return false;
-  const ua = window.navigator.userAgent;
-  const isIos =
-    /iPad|iPhone|iPod/i.test(ua) ||
-    (window.navigator.platform === 'MacIntel' &&
-      window.navigator.maxTouchPoints > 1);
-  const isStandalone =
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    Boolean(
-      (window.navigator as unknown as { standalone?: boolean }).standalone
-    );
-  return isIos && !isStandalone;
-}
-
 export function usePushNotifications({
   appType,
   staffId = null,
@@ -213,6 +325,7 @@ export function usePushNotifications({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [activeAlert, setActiveAlert] = useState<NixInAppAlert | null>(null);
   const dismissTimerRef = useRef<number | null>(null);
+  const autoPromptedRef = useRef(false);
 
   const dismissAlert = useCallback(() => {
     if (dismissTimerRef.current) {
@@ -246,7 +359,8 @@ export function usePushNotifications({
     []
   );
 
-  // Passive check on mount: NEVER calls Notification.requestPermission() here (iOS requires user gesture)
+  // 1. Auto-register SW and auto-subscribe whenever Notification.permission === 'granted'
+  //    AND whenever staffId or tableId is set/updated so Supabase rows are never orphaned with null IDs.
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -254,38 +368,58 @@ export function usePushNotifications({
 
     if (!('Notification' in window)) {
       setPermission('unsupported');
-    } else {
-      setPermission(Notification.permission);
+      return;
     }
 
-    if (!('serviceWorker' in navigator)) return;
+    const currentPerm = Notification.permission;
+    setPermission(currentPerm);
 
     let cancelled = false;
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
-      .then(async (registration) => {
-        if (cancelled) return;
-        try {
-          if ('pushManager' in registration) {
-            const existing = await registration.pushManager.getSubscription();
-            if (!cancelled && existing) {
-              setIsSubscribed(true);
-            }
+
+    if (currentPerm === 'granted') {
+      ensureSwSubscriptionAndUpsert({ appType, staffId, tableId })
+        .then((sub) => {
+          if (!cancelled && sub) {
+            setIsSubscribed(true);
           }
-        } catch {
-          // Ignore PushManager check failures
-        }
-      })
-      .catch(() => {
-        // Ignore SW registration failure on unsupported/insecure contexts
-      });
+        })
+        .catch(() => {
+          // Ignore SW/PushManager errors
+        });
+    } else if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    }
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [appType, staffId, tableId]);
 
-  // Listen for same-origin local demo alerts via BroadcastChannel
+  // 2. Android / Desktop Auto-Prompt: on non-iOS browsers where permission is 'default',
+  //    automatically request permission & subscribe on login / table entry (or mount for bar).
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (autoPromptedRef.current) return;
+    if (isIosDevice()) return;
+    if (Notification.permission !== 'default') return;
+
+    const hasIdentity =
+      appType === 'bar' ||
+      (appType === 'staff' && Boolean(staffId)) ||
+      (appType === 'guest' && Boolean(tableId));
+
+    if (!hasIdentity) return;
+
+    autoPromptedRef.current = true;
+    void requestAndSubscribePush({ appType, staffId, tableId }).then((res) => {
+      setPermission(res.permission);
+      if (res.subscribed) {
+        setIsSubscribed(true);
+      }
+    });
+  }, [appType, staffId, tableId]);
+
+  // 3. Listen for same-origin local demo alerts via BroadcastChannel
   useEffect(() => {
     if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
     let bc: BroadcastChannel | null = null;
@@ -324,55 +458,30 @@ export function usePushNotifications({
     };
   }, [appType, tableId, triggerInAppAlert]);
 
-  const upsertSubscription = useCallback(
-    async (subscription: PushSubscription) => {
-      const supabase = createNixSupabaseClient();
-      if (!supabase) return false;
-      const p256dh = arrayBufferToBase64(subscription.getKey('p256dh'));
-      const auth = arrayBufferToBase64(subscription.getKey('auth'));
-      if (!subscription.endpoint || !p256dh || !auth) return false;
-
-      const { error } = await supabase.from('push_subscriptions').upsert(
-        {
-          endpoint: subscription.endpoint,
-          p256dh,
-          auth,
-          app_type: appType,
-          staff_id: staffId ?? null,
-          table_id: tableId ?? null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'endpoint' }
-      );
-      return !error;
+  /**
+   * Synchronous user-gesture push trigger for Login / Clock In / Join Table taps.
+   */
+  const triggerRequestAndSubscribe = useCallback(
+    (overrides?: Partial<RequestAndSubscribePushOptions>) => {
+      const merged: RequestAndSubscribePushOptions = {
+        appType: overrides?.appType ?? appType,
+        staffId: overrides?.staffId !== undefined ? overrides.staffId : staffId,
+        tableId: overrides?.tableId !== undefined ? overrides.tableId : tableId,
+      };
+      const promise = requestAndSubscribePush(merged);
+      void promise.then((res) => {
+        setPermission(res.permission);
+        if (res.subscribed) {
+          setIsSubscribed(true);
+        }
+      });
+      return promise;
     },
     [appType, staffId, tableId]
   );
 
-  // Keep Supabase subscription metadata synced when staffId/tableId changes
-  useEffect(() => {
-    if (
-      !isSubscribed ||
-      typeof window === 'undefined' ||
-      !('serviceWorker' in navigator)
-    ) {
-      return;
-    }
-    navigator.serviceWorker.ready
-      .then((reg) => reg.pushManager?.getSubscription())
-      .then((sub) => {
-        if (sub) {
-          void upsertSubscription(sub);
-        }
-      })
-      .catch(() => {});
-  }, [isSubscribed, staffId, tableId, upsertSubscription]);
-
   /**
-   * MUST be called directly from a user onClick handler (iOS WebKit requirement).
-   * Calls Notification.requestPermission() synchronously as the first await to preserve
-   * iOS user-gesture activation, then registers /sw.js, subscribes via PushManager,
-   * and saves to Supabase push_subscriptions.
+   * Interactive menu trigger with toast feedback (used in hamburger menu).
    */
   const enableNotifications = useCallback(async (): Promise<boolean> => {
     if (typeof window === 'undefined') return false;
@@ -401,13 +510,9 @@ export function usePushNotifications({
 
     setIsSubscribing(true);
     setStatusMessage(null);
-
     try {
-      // CRITICAL for iOS WebKit: requestPermission must run first inside the user click gesture
-      const result = await Notification.requestPermission();
-      setPermission(result);
-
-      if (result !== 'granted') {
+      const res = await triggerRequestAndSubscribe();
+      if (res.permission !== 'granted') {
         setStatusMessage('Notifications blocked — using in-app alerts.');
         triggerInAppAlert({
           title: 'Notifications Blocked',
@@ -416,43 +521,11 @@ export function usePushNotifications({
         });
         return false;
       }
-
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-      if ('serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.register('/sw.js', {
-          scope: '/',
-        });
-        const readyReg = await navigator.serviceWorker.ready;
-        const activeReg = readyReg || registration;
-
-        if ('pushManager' in activeReg && vapidKey) {
-          let sub = await activeReg.pushManager.getSubscription();
-          if (!sub) {
-            sub = await activeReg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(vapidKey),
-            });
-          }
-          const saved = await upsertSubscription(sub);
-          setIsSubscribed(true);
-          setStatusMessage(
-            saved
-              ? 'Live lock-screen push alerts enabled.'
-              : 'Device subscribed (Supabase offline — local alerts active).'
-          );
-        } else {
-          setIsSubscribed(true);
-          setStatusMessage(
-            vapidKey
-              ? 'PushManager unavailable — using in-app alerts.'
-              : 'Alerts enabled (set NEXT_PUBLIC_VAPID_PUBLIC_KEY for APNs/Web Push).'
-          );
-        }
-      } else {
-        setIsSubscribed(true);
-        setStatusMessage('Alerts enabled (in-app mode).');
-      }
-
+      setStatusMessage(
+        res.subscribed
+          ? 'Live lock-screen push alerts enabled.'
+          : 'Alerts enabled (in-app fallback active).'
+      );
       triggerInAppAlert(
         {
           title: 'Live Alerts Enabled',
@@ -467,19 +540,10 @@ export function usePushNotifications({
         'ready'
       );
       return true;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Subscription failed';
-      setStatusMessage(`Push setup note: ${msg}`);
-      triggerInAppAlert({
-        title: 'Push Setup Diagnostic',
-        body: `${msg}. In-app chime & banner alerts remain active.`,
-        accent: 'rose',
-      });
-      return false;
     } finally {
       setIsSubscribing(false);
     }
-  }, [appType, triggerInAppAlert, upsertSubscription]);
+  }, [appType, triggerInAppAlert, triggerRequestAndSubscribe]);
 
   /**
    * Sends a diagnostic test push targeting this device's current PushSubscription
@@ -516,14 +580,13 @@ export function usePushNotifications({
 
     let currentEndpoint: string | null = null;
     try {
-      if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager?.getSubscription();
-        if (sub?.endpoint) {
-          currentEndpoint = sub.endpoint;
-          // Ensure Supabase has the latest record before testing
-          await upsertSubscription(sub);
-        }
+      const sub = await ensureSwSubscriptionAndUpsert({
+        appType,
+        staffId,
+        tableId,
+      });
+      if (sub?.endpoint) {
+        currentEndpoint = sub.endpoint;
       }
     } catch {
       // Proceed with fallback
@@ -575,12 +638,11 @@ export function usePushNotifications({
       return;
     }
 
-    // Fallback: show diagnostic reason + local native notification if granted
     const reasonText =
       res.reason === 'vapid_keys_missing'
         ? 'Server VAPID keys not set — using local chime & banner.'
         : res.reason === 'no_subscribers'
-        ? 'No saved subscription for this device yet — tap "Enable Live Alerts" first.'
+        ? 'No saved subscription for this device yet — allow notifications on login first.'
         : res.reason === 'supabase_unconfigured'
         ? 'Supabase offline — showing local demo alert.'
         : res.reason
@@ -595,7 +657,7 @@ export function usePushNotifications({
       },
       'ready'
     );
-  }, [appType, apiEndpoint, staffId, tableId, triggerInAppAlert, upsertSubscription]);
+  }, [appType, apiEndpoint, staffId, tableId, triggerInAppAlert]);
 
   useEffect(() => {
     return () => {
@@ -613,6 +675,7 @@ export function usePushNotifications({
     isIosSafariUninstalled,
     statusMessage,
     activeAlert,
+    requestAndSubscribePush: triggerRequestAndSubscribe,
     enableNotifications,
     sendTestPush,
     sendTestAlert: sendTestPush,

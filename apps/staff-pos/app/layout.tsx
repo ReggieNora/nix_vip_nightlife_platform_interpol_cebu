@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { NixSplashIntro } from '@nix/ui/splash';
-import { InstallPwaBanner } from '@nix/ui/pwa';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -56,10 +55,6 @@ export default function RootLayout({
       </head>
       <body className="h-[100dvh] min-h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-[#090512] bg-[radial-gradient(ellipse_90%_45%_at_50%_0%,rgba(126,34,206,0.34)_0%,rgba(76,29,149,0.16)_48%,transparent_82%),radial-gradient(circle_at_50%_52%,rgba(147,51,234,0.14)_0%,transparent_55%)] font-sans antialiased">
         <NixSplashIntro>{children}</NixSplashIntro>
-        <InstallPwaBanner
-          appName="Nix Staff"
-          subtitle="Install for live VIP calls & ready drink alerts"
-        />
       </body>
     </html>
   );
