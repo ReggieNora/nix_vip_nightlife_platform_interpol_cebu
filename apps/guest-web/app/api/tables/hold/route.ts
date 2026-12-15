@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { demoHoldTable, demoReleaseTableHold } from '@/lib/demo-server-state';
 import { getVenueId, isDemoMode } from '@/lib/env';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { getSupabaseAdminClient, getSupabaseBrowserClient } from '@/lib/supabase';
 
 export async function POST(request: Request) {
   try {
@@ -16,7 +16,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'tableCode is required.' }, { status: 400 });
     }
 
-    const admin = !isDemoMode() ? getSupabaseAdminClient() : null;
+    const admin = !isDemoMode()
+      ? (getSupabaseAdminClient() ?? getSupabaseBrowserClient())
+      : null;
 
     if (admin) {
       const { data, error } = await admin.rpc('hold_vip_table', {
@@ -77,8 +79,10 @@ export async function POST(request: Request) {
       expiresInSeconds: holdMinutes * 60,
     });
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to hold booth.';
+    console.error('[api/tables/hold] POST error:', message);
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : 'Failed to hold booth.' },
+      { ok: false, error: message },
       { status: 500 }
     );
   }
@@ -96,7 +100,9 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ ok: false, error: 'tableCode is required.' }, { status: 400 });
     }
 
-    const admin = !isDemoMode() ? getSupabaseAdminClient() : null;
+    const admin = !isDemoMode()
+      ? (getSupabaseAdminClient() ?? getSupabaseBrowserClient())
+      : null;
 
     if (admin) {
       const { error } = await admin.rpc('release_vip_table_hold', {
@@ -113,7 +119,9 @@ export async function DELETE(request: Request) {
 
     demoReleaseTableHold({ eventNightSlug, tableCode, holdToken });
     return NextResponse.json({ ok: true, mode: 'demo' });
-  } catch {
-    return NextResponse.json({ ok: false }, { status: 500 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to release booth hold.';
+    console.error('[api/tables/hold] DELETE error:', message);
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

@@ -3,7 +3,7 @@ import { demoConfirmBooking } from '@/lib/demo-server-state';
 import { getVenueId, hasPayMongoWebhookSecret, isDemoMode } from '@/lib/env';
 import { generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
 import { verifyPayMongoSignature } from '@/lib/paymongo';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { getSupabaseAdminClient, getSupabaseBrowserClient } from '@/lib/supabase';
 
 interface WebhookMetadata {
   venue_id?: string;
@@ -93,7 +93,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const admin = !isDemoMode() ? getSupabaseAdminClient() : null;
+    const admin = !isDemoMode()
+      ? (getSupabaseAdminClient() ?? getSupabaseBrowserClient())
+      : null;
 
     if (admin) {
       const passCode = generatePassCode();
