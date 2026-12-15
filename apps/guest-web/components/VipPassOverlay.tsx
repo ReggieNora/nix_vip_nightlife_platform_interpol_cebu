@@ -809,7 +809,7 @@ export function VipPassOverlay({
       if (nextStage === 'confirmed') {
         guestPush.triggerInAppAlert(
           {
-            title: `[1/4] Order Confirmed • Table ${tableLabel}`,
+            title: `Order Confirmed • Table ${tableLabel}`,
             body: `Your order for ${tableLabel} has been confirmed.`,
             accent: 'violet',
           },
@@ -818,7 +818,7 @@ export function VipPassOverlay({
       } else if (nextStage === 'preparing') {
         guestPush.triggerInAppAlert(
           {
-            title: `[2/4] Preparing Your Order • Table ${tableLabel}`,
+            title: `Preparing Your Order • Table ${tableLabel}`,
             body: `The bar is preparing your drinks for ${tableLabel}.`,
             accent: 'gold',
           },
@@ -827,7 +827,7 @@ export function VipPassOverlay({
       } else if (nextStage === 'on_the_way') {
         guestPush.triggerInAppAlert(
           {
-            title: `[3/4] On the Way • Table ${tableLabel}`,
+            title: `On the Way • Table ${tableLabel}`,
             body: `Your server is heading to ${tableLabel} with your order.`,
             accent: 'gold',
           },
@@ -836,7 +836,7 @@ export function VipPassOverlay({
       } else if (nextStage === 'served') {
         guestPush.triggerInAppAlert(
           {
-            title: `[4/4] Served • Table ${tableLabel}`,
+            title: `Served • Table ${tableLabel}`,
             body: `Your order has been delivered to ${tableLabel}. Enjoy!`,
             accent: 'emerald',
           },
