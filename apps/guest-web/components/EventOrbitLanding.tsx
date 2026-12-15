@@ -15,20 +15,14 @@ interface EventOrbitLandingProps {
   onOpenPolicies: () => void;
 }
 
-const ORBIT_RADIUS_PX = 132;
-
-function normalizeDeg(angle: number): number {
-  let a = angle % 360;
-  if (a > 180) a -= 360;
-  if (a < -180) a += 360;
-  return a;
-}
-
-function splitDateParts(label: string): { dow: string; md: string } {
+function formatShortEdgeDate(label: string): { dow: string; md: string; inline: string } {
   const parts = label.split(',').map((s) => s.trim());
+  const dow = (parts[0] || 'SAT').toUpperCase();
+  const md = (parts[1] || label).toUpperCase();
   return {
-    dow: (parts[0] || 'SAT').toUpperCase(),
-    md: (parts[1] || label).toUpperCase(),
+    dow,
+    md,
+    inline: `${dow} • ${md}`,
   };
 }
 
@@ -43,206 +37,133 @@ export function EventOrbitLanding({
   onOpenActivePass,
   onOpenPolicies,
 }: EventOrbitLandingProps) {
-  const stepDeg = events.length > 0 ? 360 / events.length : 72;
-
-  const initialIndex = useMemo(() => {
+  const activeIndex = useMemo(() => {
     const idx = events.findIndex((e) => e.id === selectedDate);
     return idx >= 0 ? idx : 0;
   }, [events, selectedDate]);
 
-  const [focusedIndex, setFocusedIndex] = useState<number>(initialIndex);
-  const focusedIndexRef = useRef<number>(initialIndex);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageWidth, setStageWidth] = useState<number>(390);
+  const [dragOffsetX, setDragOffsetX] = useState<number>(0);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
 
-  const dialContainerRef = useRef<HTMLDivElement | null>(null);
-  const wheelRingRef = useRef<HTMLDivElement | null>(null);
-  const nodeInnerRefs = useRef<Array<HTMLDivElement | null>>([]);
-
-  // Zero-re-render 60/120fps rotation state (angle 0 puts index 0 at 12 o'clock)
-  const rotationRef = useRef<number>(-initialIndex * stepDeg);
-  const targetRotationRef = useRef<number>(-initialIndex * stepDeg);
-  const velocityRef = useRef<number>(0);
-  const isDraggingRef = useRef<boolean>(false);
-  const rafRef = useRef<number | null>(null);
-
-  const pointerDragRef = useRef<{
+  const dragStateRef = useRef<{
     pointerId: number;
-    lastPointerAngle: number;
     startX: number;
     startY: number;
+    lastX: number;
+    lastTime: number;
+    velocityX: number;
+    axis: 'undecided' | 'horizontal' | 'vertical';
     moved: boolean;
-    lastMoveTime: number;
   } | null>(null);
+  const suppressClickUntilRef = useRef<number>(0);
 
-  const applyWheelTransform = useCallback(
-    (deg: number) => {
-      if (wheelRingRef.current) {
-        wheelRingRef.current.style.transform = `translate3d(0, 0, 0) rotate(${deg.toFixed(2)}deg)`;
+  // Keep stageWidth synced to actual viewport container width so side orbs anchor flush to screen edges
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      if (el.clientWidth > 0) {
+        setStageWidth(el.clientWidth);
       }
-      for (let i = 0; i < nodeInnerRefs.current.length; i += 1) {
-        const nodeEl = nodeInnerRefs.current[i];
-        if (nodeEl) {
-          nodeEl.style.transform = `translate3d(0, 0, 0) rotate(${(-deg).toFixed(2)}deg)`;
-        }
-      }
-    },
-    []
-  );
+    };
+    updateWidth();
 
-  const resolveNearestIndex = useCallback(
-    (deg: number): number => {
-      if (events.length === 0) return 0;
-      const rawIdx = Math.round(-deg / stepDeg);
-      return ((rawIdx % events.length) + events.length) % events.length;
-    },
-    [events.length, stepDeg]
-  );
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateWidth);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
 
-  const commitIndexIfChanged = useCallback(
+  const goToIndex = useCallback(
     (nextIdx: number) => {
-      if (nextIdx !== focusedIndexRef.current && events[nextIdx]) {
-        focusedIndexRef.current = nextIdx;
-        setFocusedIndex(nextIdx);
-        onSelectDate(events[nextIdx].id);
+      const clamped = Math.max(0, Math.min(events.length - 1, nextIdx));
+      if (events[clamped]) {
+        onSelectDate(events[clamped].id);
       }
     },
     [events, onSelectDate]
   );
 
-  const startSpringAnimation = useCallback(() => {
-    if (rafRef.current !== null) return;
-
-    const tick = () => {
-      if (isDraggingRef.current) {
-        rafRef.current = null;
-        return;
-      }
-
-      const current = rotationRef.current;
-      const target = targetRotationRef.current;
-      const diff = target - current;
-
-      if (Math.abs(diff) < 0.08 && Math.abs(velocityRef.current) < 0.08) {
-        rotationRef.current = target;
-        velocityRef.current = 0;
-        applyWheelTransform(target);
-        commitIndexIfChanged(resolveNearestIndex(target));
-        rafRef.current = null;
-        return;
-      }
-
-      velocityRef.current = velocityRef.current * 0.76 + diff * 0.16;
-      const next = current + velocityRef.current;
-      rotationRef.current = next;
-      applyWheelTransform(next);
-      commitIndexIfChanged(resolveNearestIndex(next));
-
-      rafRef.current = requestAnimationFrame(tick);
-    };
-
-    rafRef.current = requestAnimationFrame(tick);
-  }, [applyWheelTransform, commitIndexIfChanged, resolveNearestIndex]);
-
-  const snapToEventIndex = useCallback(
-    (targetIdx: number) => {
-      if (events.length === 0) return;
-      const current = rotationRef.current;
-      const desiredMod = -targetIdx * stepDeg;
-      const delta = normalizeDeg(desiredMod - current);
-      targetRotationRef.current = current + delta;
-      commitIndexIfChanged(targetIdx);
-      startSpringAnimation();
-    },
-    [commitIndexIfChanged, events.length, startSpringAnimation, stepDeg]
-  );
-
-  // Sync external selectedDate updates cleanly
+  // Keyboard Left / Right arrow navigation
   useEffect(() => {
-    const idx = events.findIndex((e) => e.id === selectedDate);
-    if (idx >= 0 && idx !== focusedIndexRef.current) {
-      snapToEventIndex(idx);
-    }
-  }, [events, selectedDate, snapToEventIndex]);
-
-  // Apply initial GPU transform on mount & clean up RAF on unmount
-  useEffect(() => {
-    applyWheelTransform(rotationRef.current);
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
+    if (modalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' && activeIndex > 0) {
+        goToIndex(activeIndex - 1);
+      } else if (e.key === 'ArrowRight' && activeIndex < events.length - 1) {
+        goToIndex(activeIndex + 1);
       }
     };
-  }, [applyWheelTransform]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeIndex, events.length, goToIndex, modalOpen]);
 
-  const getPointerAngleDeg = (clientX: number, clientY: number): number => {
-    const rect = dialContainerRef.current?.getBoundingClientRect();
-    if (!rect) return 0;
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    return (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
-  };
-
-  const handleOrbitPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Let direct button clicks on center orb or nodes handle taps unless dragged
-    if ((e.target as HTMLElement)?.closest('[data-center-orb="true"]')) {
-      return;
-    }
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-
-    isDraggingRef.current = true;
-    velocityRef.current = 0;
-    pointerDragRef.current = {
+    dragStateRef.current = {
       pointerId: e.pointerId,
-      lastPointerAngle: getPointerAngleDeg(e.clientX, e.clientY),
       startX: e.clientX,
       startY: e.clientY,
+      lastX: e.clientX,
+      lastTime: performance.now(),
+      velocityX: 0,
+      axis: 'undecided',
       moved: false,
-      lastMoveTime: performance.now(),
     };
   };
 
-  const handleOrbitPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = pointerDragRef.current;
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
 
-    const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-    if (!drag.moved && dist > 7) {
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+
+    if (drag.axis === 'undecided') {
+      if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        drag.axis = 'vertical';
+        dragStateRef.current = null;
+        return;
+      }
+      drag.axis = 'horizontal';
       drag.moved = true;
+      setIsDragging(true);
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
-        // Ignore synthetic event capture errors
+        // Ignore synthetic pointer capture errors
       }
     }
-    if (!drag.moved) return;
 
-    const nextAngle = getPointerAngleDeg(e.clientX, e.clientY);
-    const delta = normalizeDeg(nextAngle - drag.lastPointerAngle);
+    if (drag.axis !== 'horizontal') return;
+
     const now = performance.now();
-    const dt = Math.max(8, now - drag.lastMoveTime);
+    const dt = Math.max(8, now - drag.lastTime);
+    drag.velocityX = (e.clientX - drag.lastX) / dt;
+    drag.lastX = e.clientX;
+    drag.lastTime = now;
 
-    drag.lastPointerAngle = nextAngle;
-    drag.lastMoveTime = now;
+    // Rubber-band resistance when pulling past first or last event
+    const atStartPullingRight = activeIndex === 0 && dx > 0;
+    const atEndPullingLeft = activeIndex === events.length - 1 && dx < 0;
+    const dampedDx = atStartPullingRight || atEndPullingLeft ? dx * 0.26 : dx;
 
-    const updated = rotationRef.current + delta;
-    rotationRef.current = updated;
-    velocityRef.current = (delta / dt) * 14;
-    applyWheelTransform(updated);
-    commitIndexIfChanged(resolveNearestIndex(updated));
+    setDragOffsetX(dampedDx);
   };
 
-  const finishOrbitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = pointerDragRef.current;
+  const finishStagePointerDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
-    pointerDragRef.current = null;
-    isDraggingRef.current = false;
+    dragStateRef.current = null;
 
     if (drag.moved) {
+      suppressClickUntilRef.current = performance.now() + 180;
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
@@ -250,205 +171,247 @@ export function EventOrbitLanding({
       } catch {
         // Ignore
       }
-      const projected = rotationRef.current + velocityRef.current * 4.5;
-      const snapSteps = Math.round(projected / stepDeg);
-      targetRotationRef.current = snapSteps * stepDeg;
-      startSpringAnimation();
+
+      const dx = e.clientX - drag.startX;
+      const vx = drag.velocityX;
+      const swipeThreshold = Math.min(56, stageWidth * 0.16);
+
+      if ((dx < -swipeThreshold || vx < -0.35) && activeIndex < events.length - 1) {
+        goToIndex(activeIndex + 1);
+      } else if ((dx > swipeThreshold || vx > 0.35) && activeIndex > 0) {
+        goToIndex(activeIndex - 1);
+      }
     }
+
+    setIsDragging(false);
+    setDragOffsetX(0);
   };
 
-  const activeEvent = events[focusedIndex] || events[0];
+  const activeEvent = events[activeIndex] || events[0];
   const activeNightTables = tablesByNight[activeEvent?.id || 'sat-5'] || [];
   const openCount = useMemo(
     () => activeNightTables.filter((t) => t.status === 'available').length,
     [activeNightTables]
   );
 
+  const halfViewport = Math.max(160, stageWidth / 2);
+  const dragProgress = dragOffsetX / halfViewport;
+
   return (
     <section
-      aria-label="Interpol Cebu Upcoming Event Orbit"
-      className={`relative flex-1 min-h-0 flex flex-col items-center justify-between px-4 pb-4 pt-1 select-none transition-[filter,transform,opacity] duration-300 ${
+      aria-label="Interpol Cebu Upcoming Event Carousel"
+      className={`relative flex-1 min-h-0 w-full flex flex-col justify-between pb-4 pt-1 select-none transition-[filter,transform,opacity] duration-300 ${
         modalOpen ? 'blur-md scale-[0.98] opacity-55 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Subtle Top Instruction Caption */}
-      <div className="shrink-0 text-center space-y-0.5">
+      {/* Subtle Top Venue Caption */}
+      <div className="shrink-0 px-4 text-center space-y-0.5">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-purple-300/75">
           Upcoming Nights • Cebu IT Park
         </p>
         <p className="text-[11px] text-purple-200/55 font-medium">
-          Spin or tap an orbiting night • Tap center orb to reserve
+          Swipe or tap side orbs to switch nights
         </p>
       </div>
 
-      {/* TRUE 1:1 SQUARE EVENT ORBIT STAGE */}
-      <div className="relative flex-1 min-h-0 w-full flex items-center justify-center">
+      {/* 3-ORB HORIZONTAL SWIPE / TAP CAROUSEL STAGE (FLUSH TO VIEWPORT EDGES) */}
+      <div
+        ref={stageRef}
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={finishStagePointerDrag}
+        onPointerCancel={finishStagePointerDrag}
+        style={{ touchAction: 'pan-y', userSelect: 'none' }}
+        className="relative flex-1 min-h-[300px] w-full overflow-hidden flex items-center justify-center"
+      >
+        {/* Subtle Horizontal Horizon Glow Connecting the 3 Orbs */}
         <div
-          ref={dialContainerRef}
-          onPointerDown={handleOrbitPointerDown}
-          onPointerMove={handleOrbitPointerMove}
-          onPointerUp={finishOrbitDrag}
-          onPointerCancel={finishOrbitDrag}
-          style={{ touchAction: 'none', userSelect: 'none' }}
-          className="relative w-[344px] h-[344px] aspect-square flex items-center justify-center"
-        >
-          {/* Ambient Orbital Halo & Subtle Guide Ring */}
-          <div
-            aria-hidden="true"
-            style={{
-              width: `${ORBIT_RADIUS_PX * 2}px`,
-              height: `${ORBIT_RADIUS_PX * 2}px`,
-            }}
-            className="pointer-events-none absolute rounded-full border border-purple-400/15 shadow-[0_0_64px_rgba(139,92,246,0.12)]"
-          />
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-gradient-to-r from-transparent via-purple-400/20 to-transparent"
+        />
 
-          {/* 12 O'Clock Active Alignment Notch */}
-          <div
-            aria-hidden="true"
-            style={{ top: `calc(50% - ${ORBIT_RADIUS_PX + 36}px)` }}
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-sm rotate-45 bg-amber-300/80 shadow-[0_0_10px_rgba(252,211,77,0.8)]"
-          />
+        {events.map((night, idx) => {
+          // Relative slot position: 0 = center, -1 = left edge (-translate-x-1/2), +1 = right edge (+translate-x-1/2)
+          const rel = idx - activeIndex + dragProgress;
+          const absRel = Math.abs(rel);
 
-          {/* GPU-ROTATED ORBITAL NODES RING */}
-          <div
-            ref={wheelRingRef}
-            className="absolute inset-0 will-change-transform pointer-events-none"
-          >
-            {events.map((night, idx) => {
-              const angleDeg = idx * stepDeg - 90;
-              const rad = (angleDeg * Math.PI) / 180;
-              const x = Math.cos(rad) * ORBIT_RADIUS_PX;
-              const y = Math.sin(rad) * ORBIT_RADIUS_PX;
-              const isFocused = idx === focusedIndex;
-              const { dow, md } = splitDateParts(night.label);
-              const nightTables = tablesByNight[night.id] || [];
-              const nightOpen = nightTables.filter((t) => t.status === 'available').length;
+          // Skip rendering orbs far outside the 3-orb window
+          if (absRel > 1.85) return null;
 
-              return (
-                <div
-                  key={night.id}
-                  style={{
-                    left: `calc(50% + ${x.toFixed(2)}px)`,
-                    top: `calc(50% + ${y.toFixed(2)}px)`,
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                  className="absolute w-[66px] h-[66px] pointer-events-auto"
-                >
-                  <div
-                    ref={(el) => {
-                      nodeInnerRefs.current[idx] = el;
-                    }}
-                    className="w-full h-full will-change-transform"
-                  >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (pointerDragRef.current?.moved) return;
-                        if (isFocused) {
-                          onOpenReservationModal(night.id);
-                        } else {
-                          snapToEventIndex(idx);
-                        }
-                      }}
-                      aria-label={`${night.label} — ${night.promoTitle} (${nightOpen} tables open)`}
-                      aria-pressed={isFocused}
-                      className={`group relative w-full h-full rounded-full flex flex-col items-center justify-center text-center transition-[border-color,box-shadow,background-color] duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
-                        isFocused
-                          ? 'bg-gradient-to-b from-[#2E165A] via-[#1B0D38] to-[#0E0720] border-2 border-amber-300/85 shadow-[0_0_24px_rgba(229,184,105,0.42),inset_0_1px_10px_rgba(255,255,255,0.2)] scale-105'
-                          : 'bg-[#110A22]/90 hover:bg-[#1A1033] border border-purple-400/30 shadow-[0_6px_20px_rgba(0,0,0,0.65)]'
-                      }`}
-                    >
-                      <span
-                        className={`text-[8.5px] font-extrabold tracking-[0.16em] leading-none ${
-                          isFocused ? 'text-amber-300' : 'text-purple-300/75'
-                        }`}
-                      >
-                        {dow}
-                      </span>
-                      <span className="font-display font-extrabold text-[12px] text-white leading-tight mt-0.5 tabular-nums">
-                        {md}
-                      </span>
-                      <span
-                        className={`text-[7.5px] font-bold uppercase tracking-wider mt-0.5 truncate max-w-[54px] ${
-                          isFocused ? 'text-purple-100/95' : 'text-purple-300/60'
-                        }`}
-                      >
-                        {nightOpen} OPEN
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          const translateX = rel * halfViewport;
+          const clampedDist = Math.min(1, absRel);
+          // Center orb = 248px (scale 1.0); Left/Right peeking edge orbs = ~146px (scale 0.59)
+          const scale = 1 - 0.41 * clampedDist;
+          const opacity =
+            absRel <= 1
+              ? 1 - 0.42 * absRel
+              : Math.max(0, 0.58 * (1 - (absRel - 1) / 0.75));
+          const centerContentOpacity = Math.max(0, 1 - absRel * 2.1);
+          const sideLabelOpacity = Math.max(0, Math.min(1, (absRel - 0.35) * 1.8));
+          const backdropBlurPx = (clampedDist * 2.2).toFixed(2);
 
-          {/* CENTER HERO EVENT ORB (TAP TO OPEN UNIFIED RESERVATION MODAL) */}
-          {activeEvent && (
+          const isCenterSelected = idx === activeIndex;
+          const isLeftEdge = rel < -0.15;
+          const isRightEdge = rel > 0.15;
+          const shortDate = formatShortEdgeDate(night.label);
+          const nightTables = tablesByNight[night.id] || [];
+          const nightOpenCount = nightTables.filter((t) => t.status === 'available').length;
+
+          return (
             <button
+              key={night.id}
               type="button"
-              data-center-orb="true"
-              onClick={() => onOpenReservationModal(activeEvent.id)}
-              aria-label={`Reserve a table for ${activeEvent.promoTitle} on ${activeEvent.label}`}
-              className="group relative z-10 w-[178px] h-[178px] rounded-full overflow-hidden flex flex-col items-center justify-center p-4 text-center cursor-pointer transition-transform duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 border border-purple-300/45 shadow-[0_0_50px_rgba(139,92,246,0.42),inset_0_1px_18px_rgba(255,255,255,0.18)]"
-              style={{
-                background: activeEvent.promoFallbackGradient,
+              onClick={() => {
+                if (performance.now() < suppressClickUntilRef.current) return;
+                if (isCenterSelected) {
+                  onOpenReservationModal(night.id);
+                } else {
+                  goToIndex(idx);
+                }
               }}
+              aria-label={
+                isCenterSelected
+                  ? `${night.promoTitle} on ${night.label} at ${night.doorsOpen} — Tap to reserve table`
+                  : `Switch to ${night.label} (${night.promoTitle})`
+              }
+              aria-current={isCenterSelected ? 'true' : undefined}
+              style={{
+                left: '50%',
+                top: '50%',
+                transform: `translate3d(calc(-50% + ${translateX.toFixed(1)}px), -50%, 0) scale(${scale.toFixed(4)})`,
+                opacity: Number(opacity.toFixed(3)),
+                zIndex: isCenterSelected ? 20 : 10,
+                background: night.promoFallbackGradient,
+              }}
+              className={`group absolute w-[248px] h-[248px] rounded-full overflow-hidden flex flex-col items-center justify-center text-center cursor-pointer will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
+                isDragging
+                  ? 'transition-none'
+                  : 'transition-[transform,opacity,box-shadow,border-color] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+              } ${
+                isCenterSelected
+                  ? 'border border-purple-300/50 shadow-[0_0_64px_rgba(139,92,246,0.42),inset_0_1px_22px_rgba(255,255,255,0.2)] active:scale-[0.97]'
+                  : 'border border-purple-400/30 shadow-[0_0_32px_rgba(0,0,0,0.85)] hover:border-purple-300/55'
+              }`}
             >
-              {/* Promo Backdrop Image Watermark + Midnight Scrim */}
+              {/* Promo Image Backdrop (Softly blurred when peeking on left/right edges) */}
               <img
-                src={activeEvent.promoImage}
+                src={night.promoImage}
                 alt=""
                 aria-hidden="true"
                 onError={(e) => {
                   (e.currentTarget as HTMLImageElement).style.display = 'none';
                 }}
-                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35 mix-blend-lighten transition-opacity duration-300"
+                style={{
+                  filter: Number(backdropBlurPx) > 0.1 ? `blur(${backdropBlurPx}px)` : undefined,
+                }}
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35 mix-blend-lighten"
               />
+
+              {/* Radial Midnight Vignette & Lower-Arc Scrim for Crisp Bottom Date Readout */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0"
                 style={{
                   background:
-                    'radial-gradient(circle at 50% 38%, rgba(16, 10, 32, 0.38) 0%, rgba(9, 5, 18, 0.86) 72%, rgba(7, 4, 15, 0.96) 100%)',
+                    'radial-gradient(circle at 50% 34%, rgba(16, 10, 32, 0.34) 0%, rgba(9, 5, 18, 0.86) 68%, rgba(6, 3, 13, 0.97) 100%)',
                 }}
               />
 
-              {/* Inner Double Ring */}
+              {/* Inner Architectural Hairline Ring */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-1.5 rounded-full border border-white/15 group-hover:border-amber-300/45 transition-colors"
+                className={`pointer-events-none absolute inset-2 rounded-full border transition-colors ${
+                  isCenterSelected
+                    ? 'border-white/15 group-hover:border-amber-300/45'
+                    : 'border-purple-300/15'
+                }`}
               />
 
-              {/* Focused Event Details */}
-              <div className="relative z-10 flex flex-col items-center justify-center space-y-1">
-                <span className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-amber-300/95 drop-shadow">
-                  {activeEvent.label} • {activeEvent.doorsOpen}
-                </span>
+              {/* ========================================================= */}
+              {/* CENTER SELECTED EVENT CONTENT (DATE ANCHORED AT BOTTOM)   */}
+              {/* ========================================================= */}
+              <div
+                aria-hidden={!isCenterSelected}
+                style={{ opacity: Number(centerContentOpacity.toFixed(3)) }}
+                className="relative z-10 w-full h-full px-5 pt-7 pb-5 flex flex-col items-center justify-between pointer-events-none"
+              >
+                {/* Top/Middle Focal Area: Event Title, Short Tagline & Architectural Reserve CTA */}
+                <div className="flex-1 flex flex-col items-center justify-center space-y-2">
+                  <h2
+                    style={{ textShadow: night.promoGlowCss }}
+                    className="font-display font-extrabold text-[22px] leading-[1.08] tracking-wide uppercase text-white"
+                  >
+                    {night.promoTitle}
+                  </h2>
 
-                <h2
-                  style={{ textShadow: activeEvent.promoGlowCss }}
-                  className="font-display font-extrabold text-[17px] leading-tight tracking-wide uppercase text-white px-1"
-                >
-                  {activeEvent.promoTitle}
-                </h2>
+                  <p className="text-[10px] font-medium leading-snug text-purple-100/80 line-clamp-2 max-w-[186px]">
+                    {night.promoSubtitle}
+                  </p>
 
-                <p className="text-[9px] font-medium leading-snug text-purple-100/80 line-clamp-2 max-w-[144px]">
-                  {activeEvent.promoSubtitle}
-                </p>
+                  <span className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-white/10 group-hover:bg-purple-500/35 border border-purple-300/45 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white shadow-[0_4px_16px_rgba(0,0,0,0.45)] transition-colors">
+                    <span>Reserve Table</span>
+                    <span aria-hidden="true">→</span>
+                  </span>
+                </div>
 
-                <span className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 group-hover:bg-purple-500/35 border border-purple-300/40 text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-white transition-colors">
-                  <span>Reserve Table</span>
-                  <span aria-hidden="true">→</span>
-                </span>
+                {/* Bottom Arc Anchor: Event Date, Door Time & Available Table Count */}
+                <div className="shrink-0 pt-2 border-t border-white/10 w-[164px] flex flex-col items-center">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300/95 tabular-nums drop-shadow">
+                    {night.label.toUpperCase()} • {night.doorsOpen}
+                  </span>
+                  <span className="text-[8.5px] font-bold uppercase tracking-[0.18em] text-purple-200/70 mt-0.5 tabular-nums">
+                    {nightOpenCount} Tables Available
+                  </span>
+                </div>
               </div>
+
+              {/* ========================================================= */}
+              {/* PEEKING EDGE ORB LABEL (POSITIONED ON VISIBLE INNER HALF) */}
+              {/* ========================================================= */}
+              {(isLeftEdge || isRightEdge) && (
+                <div
+                  aria-hidden={isCenterSelected}
+                  style={{ opacity: Number(sideLabelOpacity.toFixed(3)) }}
+                  className={`pointer-events-none absolute inset-y-0 z-20 flex flex-col justify-center ${
+                    isLeftEdge
+                      ? 'right-3 items-center text-center w-[108px]'
+                      : 'left-3 items-center text-center w-[108px]'
+                  }`}
+                >
+                  <span className="font-display font-extrabold text-[14px] uppercase tracking-[0.12em] text-amber-200/95 whitespace-nowrap tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                    {shortDate.inline}
+                  </span>
+                </div>
+              )}
             </button>
-          )}
-        </div>
+          );
+        })}
       </div>
 
-      {/* ARCHITECTURAL LOW-RADIUS FOOTER (ZERO PILL SHAPES) */}
-      <div className="shrink-0 w-full space-y-2">
+      {/* Subtle Low-Radius Event Position Indicator + Architectural Footer (Zero Pill Shapes) */}
+      <div className="shrink-0 px-4 w-full space-y-3">
+        {/* Minimal Rectangular Step Indicators */}
+        <div className="flex items-center justify-center gap-1.5" role="tablist" aria-label="Event nights">
+          {events.map((night, idx) => {
+            const active = idx === activeIndex;
+            return (
+              <button
+                key={night.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={`${night.label} — ${night.promoTitle}`}
+                onClick={() => goToIndex(idx)}
+                className={`h-1.5 rounded-xs transition-all duration-300 cursor-pointer ${
+                  active
+                    ? 'w-6 bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)]'
+                    : 'w-2 bg-purple-300/25 hover:bg-purple-300/50'
+                }`}
+              />
+            );
+          })}
+        </div>
+
         {activeBooking && (
           <button
             type="button"
@@ -457,7 +420,7 @@ export function EventOrbitLanding({
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] shrink-0" />
+                <span className="w-2 h-2 rounded-xs bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] shrink-0" />
                 <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-300">
                   Active Reservation • {activeBooking.dateLabel}
                 </span>
