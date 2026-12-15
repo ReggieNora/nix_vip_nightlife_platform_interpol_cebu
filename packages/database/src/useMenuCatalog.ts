@@ -38,6 +38,32 @@ export interface ToggleAvailabilityResult {
   error: string | null;
 }
 
+export function slugifyMenuKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function menuKeysMatch(
+  item: Pick<DrinkCatalogItem, 'id' | 'slug' | 'name'>,
+  row: { id?: string; slug?: string; name?: string }
+): boolean {
+  if (row.id && item.id && row.id === item.id) return true;
+  const itemSlug = slugifyMenuKey(item.slug);
+  const itemNameKey = slugifyMenuKey(item.name);
+  if (row.slug) {
+    const rowSlug = slugifyMenuKey(row.slug);
+    if (rowSlug && (rowSlug === itemSlug || rowSlug === itemNameKey)) return true;
+  }
+  if (row.name) {
+    const rowNameKey = slugifyMenuKey(row.name);
+    if (rowNameKey && (rowNameKey === itemSlug || rowNameKey === itemNameKey)) return true;
+  }
+  return false;
+}
+
 export function isItemOutOfStock(item: Pick<DrinkCatalogItem, 'is_available' | 'eighty_sixed'>): boolean {
   return item.is_available === false || item.eighty_sixed === true;
 }
@@ -110,10 +136,14 @@ function applyAvailabilityOverrides(
   overrides: Record<string, boolean>
 ): DrinkCatalogItem[] {
   return baseItems.map((item) => {
-    const hasOverride = Object.prototype.hasOwnProperty.call(overrides, item.slug);
-    const isAvailable = hasOverride
+    const nameKey = slugifyMenuKey(item.name);
+    const hasSlugOverride = Object.prototype.hasOwnProperty.call(overrides, item.slug);
+    const hasNameOverride = Object.prototype.hasOwnProperty.call(overrides, nameKey);
+    const isAvailable = hasSlugOverride
       ? overrides[item.slug]
-      : !isItemOutOfStock(item);
+      : hasNameOverride
+        ? overrides[nameKey]
+        : !isItemOutOfStock(item);
     return {
       ...item,
       is_available: isAvailable,
@@ -208,24 +238,39 @@ export function useLiveMenuCatalog(): {
 
         if (cancelled) return;
 
-        if (error || !Array.isArray(data) || data.length === 0) {
-          if (error) {
+        if (error) {
+          if (/does not exist|relation/i.test(error.message || '')) {
             remoteMenuUnavailable = true;
           }
           return;
         }
+        if (!Array.isArray(data) || data.length === 0) {
+          return;
+        }
 
         const remoteRows = (data as MenuItemRow[]).map(mapRowToCatalogItem);
-        const remoteBySlug = new Map(remoteRows.map((item) => [item.slug, item]));
 
-        // Merge remote Supabase rows onto the full Interpol catalog so partial tables
-        // (e.g., only a few 86'd rows upserted so far) never hide the rest of the menu.
+        // Merge remote Supabase rows onto the full Interpol catalog by BOTH slug and normalized name
+        const matchedRemoteSlugs = new Set<string>();
         const merged: DrinkCatalogItem[] = INTERPOL_MENU_CATALOG.map((fallbackItem) => {
-          const remote = remoteBySlug.get(fallbackItem.slug);
-          return remote ?? fallbackItem;
+          const remote = remoteRows.find((r) => menuKeysMatch(fallbackItem, r));
+          if (remote) {
+            matchedRemoteSlugs.add(remote.slug);
+            return {
+              ...fallbackItem,
+              id: remote.id ?? fallbackItem.id,
+              is_available: remote.is_available,
+              eighty_sixed: remote.eighty_sixed,
+              bottle_price: remote.bottle_price || fallbackItem.bottle_price,
+              unit_price_php: remote.unit_price_php || fallbackItem.unit_price_php,
+              shot_price: remote.shot_price ?? fallbackItem.shot_price,
+              imageUrl: remote.imageUrl || fallbackItem.imageUrl,
+            };
+          }
+          return fallbackItem;
         });
         for (const remoteItem of remoteRows) {
-          if (!FALLBACK_BY_SLUG.has(remoteItem.slug)) {
+          if (!matchedRemoteSlugs.has(remoteItem.slug)) {
             merged.push(remoteItem);
           }
         }
@@ -236,19 +281,29 @@ export function useLiveMenuCatalog(): {
 
         // Overlay authoritative Supabase availability states into local overrides
         const syncedOverrides: Record<string, boolean> = { ...readLocal86Overrides() };
-        for (const item of remoteRows) {
-          syncedOverrides[item.slug] = item.is_available !== false;
+        for (const item of merged) {
+          if (matchedRemoteSlugs.has(item.slug) || remoteRows.some((r) => menuKeysMatch(item, r))) {
+            const avail = !isItemOutOfStock(item);
+            syncedOverrides[item.slug] = avail;
+            syncedOverrides[slugifyMenuKey(item.name)] = avail;
+          }
         }
         setOverrides(syncedOverrides);
-        writeLocal86Overrides(syncedOverrides);
       } catch {
-        remoteMenuUnavailable = true;
+        // Ignore transient network errors; next poll/realtime will retry
       }
     };
 
     if (!remoteMenuUnavailable) {
       void fetchRemoteMenu();
     }
+
+    // Lightweight 4s poll fallback so cross-port / cross-device 86'd changes always propagate
+    const pollId = window.setInterval(() => {
+      if (!remoteMenuUnavailable && document.visibilityState !== 'hidden') {
+        void fetchRemoteMenu();
+      }
+    }, 4000);
 
     const uniqueChannelName = `nix_menu_items_86_${Date.now()}_${Math.random()
       .toString(36)
@@ -260,18 +315,15 @@ export function useLiveMenuCatalog(): {
         { event: '*', schema: 'public', table: 'menu_items' },
         (payload) => {
           const row = payload.new as Partial<MenuItemRow>;
-          if (!row?.slug && !row?.id) return;
+          if (!row?.slug && !row?.id && !row?.name) return;
           const nextAvail =
             row.eighty_sixed === true ? false : row.is_available !== false;
 
           setBaseItems((prev) => {
-            const exists = prev.some(
-              (it) =>
-                (row.slug && it.slug === row.slug) || (row.id && it.id === row.id)
-            );
+            const exists = prev.some((it) => menuKeysMatch(it, row));
             const next = exists
               ? prev.map((it) =>
-                  (row.slug && it.slug === row.slug) || (row.id && it.id === row.id)
+                  menuKeysMatch(it, row)
                     ? { ...it, is_available: nextAvail, eighty_sixed: !nextAvail }
                     : it
                 )
@@ -281,15 +333,20 @@ export function useLiveMenuCatalog(): {
             cachedRemoteMenu = next;
             return next;
           });
-          if (row.slug) {
-            setOverrides((prev) => ({ ...prev, [row.slug!]: nextAvail }));
-          }
+          setOverrides((prev) => {
+            const next = { ...prev };
+            if (row.slug) next[slugifyMenuKey(row.slug)] = nextAvail;
+            if (row.slug) next[row.slug] = nextAvail;
+            if (row.name) next[slugifyMenuKey(row.name)] = nextAvail;
+            return next;
+          });
         }
       )
       .subscribe();
 
     return () => {
       cancelled = true;
+      window.clearInterval(pollId);
       void supabase.removeChannel(channel);
     };
   }, []);
@@ -304,6 +361,7 @@ export function useLiveMenuCatalog(): {
     for (const item of items) {
       if (isItemOutOfStock(item)) {
         map[item.slug] = true;
+        map[slugifyMenuKey(item.name)] = true;
       }
     }
     return map;

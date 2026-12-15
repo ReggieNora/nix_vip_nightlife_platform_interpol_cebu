@@ -2904,11 +2904,14 @@ export function StaffFloorStage({
                         <button
                           type="button"
                           disabled={isOutOfStock}
+                          aria-disabled={isOutOfStock}
                           onClick={() => {
                             if (isOutOfStock) return;
                             onAdjustCart(activeCartKey, 1);
                           }}
-                          className="relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 active:scale-[0.98] disabled:cursor-not-allowed transition-transform"
+                          className={`relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 active:scale-[0.98] disabled:cursor-not-allowed transition-transform ${
+                            isOutOfStock ? 'pointer-events-none' : ''
+                          }`}
                         >
                           {/* Top-Left Bold White Title + Out-of-Stock / Cart Qty Badge */}
                           <div className="flex items-start justify-between gap-1">

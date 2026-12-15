@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { INTERPOL_INSTAPAY_RECEIVER } from '@nix/database';
+import {
+  INTERPOL_INSTAPAY_RECEIVER,
+  slugifyMenuKey,
+  useLiveMenuCatalog,
+} from '@nix/database';
 import { getPaymentMode } from '@/lib/env';
 import { BOTTLE_CATALOG, formatPHP } from '@/lib/mock-data';
 import { calculateCheckoutAmounts } from '@/lib/paymongo';
@@ -116,6 +120,23 @@ export function CheckoutOverlay({
     () => Object.values(bottleQty).reduce((sum, q) => sum + q, 0),
     [bottleQty]
   );
+  const { items: liveMenuItems } = useLiveMenuCatalog();
+
+  const liveOutOfStockKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of liveMenuItems) {
+      if (item.is_available === false || item.eighty_sixed === true) {
+        set.add(item.slug);
+        set.add(item.sku_id);
+        set.add(slugifyMenuKey(item.name));
+      }
+    }
+    return set;
+  }, [liveMenuItems]);
+
+  const isBottle86 = (bottle: { id: string; name: string }): boolean =>
+    liveOutOfStockKeys.has(bottle.id) ||
+    liveOutOfStockKeys.has(slugifyMenuKey(bottle.name));
 
   if (!open || !table) return null;
 
@@ -135,6 +156,8 @@ export function CheckoutOverlay({
   const secondsText = String(secondsLeft % 60).padStart(2, '0');
 
   const adjustBottle = (id: string, delta: number) => {
+    const target = BOTTLE_CATALOG.find((b) => b.id === id);
+    if (delta > 0 && target && isBottle86(target)) return;
     setBottleQty((prev) => ({
       ...prev,
       [id]: Math.max(0, (prev[id] ?? 0) + delta),
@@ -153,6 +176,16 @@ export function CheckoutOverlay({
     if (isManualQrMode && manualMethod === 'instapay_qr' && !isRefValid) {
       setRefError('Enter the last 6–12 digits of your InstaPay / GCash reference number.');
       document.getElementById(refInputId)?.focus();
+      return;
+    }
+
+    const blockedBottles = BOTTLE_CATALOG.filter(
+      (b) => (bottleQty[b.id] ?? 0) > 0 && isBottle86(b)
+    );
+    if (blockedBottles.length > 0) {
+      setValidationError(
+        `Remove 86'd items before ordering: ${blockedBottles.map((b) => b.name).join(', ')}`
+      );
       return;
     }
 
@@ -411,13 +444,17 @@ export function CheckoutOverlay({
             <div className="px-3 pb-3 pt-2 border-t border-purple-500/15 grid grid-cols-2 gap-2">
               {BOTTLE_CATALOG.map((b) => {
                 const qty = bottleQty[b.id] ?? 0;
+                const isOutOfStock = isBottle86(b);
                 return (
                   <div
                     key={b.id}
+                    aria-disabled={isOutOfStock}
                     className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[104px] flex flex-col justify-between transition-all ${
-                      qty > 0
-                        ? 'border-purple-400 bg-[#120B24] shadow-[0_0_16px_rgba(168,85,247,0.32)]'
-                        : 'border-purple-900/40'
+                      isOutOfStock
+                        ? 'opacity-45 grayscale border-rose-500/45'
+                        : qty > 0
+                          ? 'border-purple-400 bg-[#120B24] shadow-[0_0_16px_rgba(168,85,247,0.32)]'
+                          : 'border-purple-900/40'
                     }`}
                   >
                     {b.imageUrl && (
@@ -442,17 +479,34 @@ export function CheckoutOverlay({
 
                     <button
                       type="button"
-                      onClick={() => adjustBottle(b.id, 1)}
-                      className="relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2"
+                      disabled={isOutOfStock}
+                      aria-disabled={isOutOfStock}
+                      onClick={() => {
+                        if (isOutOfStock) return;
+                        adjustBottle(b.id, 1);
+                      }}
+                      className={`relative z-10 flex-1 w-full p-2.5 text-left flex flex-col justify-between gap-2 ${
+                        isOutOfStock ? 'pointer-events-none cursor-not-allowed' : ''
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-1">
-                        <span className="font-display font-bold text-[11.5px] leading-snug text-white max-w-[78%] drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
+                        <span
+                          className={`font-display font-bold text-[11.5px] leading-snug max-w-[78%] drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)] ${
+                            isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
+                          }`}
+                        >
                           {b.name}
                         </span>
-                        {qty > 0 && (
-                          <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-400 text-midnight font-extrabold text-[9.5px] flex items-center justify-center tabular-nums">
-                            {qty}
+                        {isOutOfStock ? (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/35 border border-rose-400/70 text-[8px] font-extrabold uppercase tracking-wider text-rose-100">
+                            86&apos;D
                           </span>
+                        ) : (
+                          qty > 0 && (
+                            <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-400 text-midnight font-extrabold text-[9.5px] flex items-center justify-center tabular-nums">
+                              {qty}
+                            </span>
+                          )
                         )}
                       </div>
                       <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">
