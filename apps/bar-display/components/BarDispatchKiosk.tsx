@@ -256,14 +256,6 @@ function shortenDrinkName(name: string): string {
     .trim();
 }
 
-function formatCompactTicketSummary(ticket: DrinkTicket): string {
-  if (!ticket.items.length) return 'VIP BAR ORDER';
-  const first = ticket.items[0];
-  const restQty = ticket.items.slice(1).reduce((sum, item) => sum + item.qty, 0);
-  const firstShort = shortenDrinkName(first.name).toUpperCase();
-  return restQty > 0 ? `${first.qty}× ${firstShort} +${restQty} MORE` : `${first.qty}× ${firstShort}`;
-}
-
 function isPendingOrderStatus(status: DrinkTicket['status']): boolean {
   return status === 'pending' || status === 'sent' || status === 'cached';
 }
@@ -1133,10 +1125,14 @@ export function BarDispatchKiosk() {
     showToast('Bar closed for the night — ready to reconcile');
   }, [closeBarNow, showToast]);
 
-  const focusedElapsedSec = focusedTicket
-    ? Math.max(0, Math.floor((nowMs - new Date(focusedTicket.created_at).getTime()) / 1000))
-    : 0;
   const focusedServerShort = focusedTicket ? formatServerShortName(focusedTicket.staff_name) : '';
+  const focusedTableName = focusedTicket
+    ? (
+        INTERPOL_VIP_TABLES.find((t) => t.code === focusedTicket.table_id)?.name ||
+        focusedTicket.table_id
+      ).toUpperCase()
+    : '';
+  const waitingQueueCount = Math.max(0, activeTickets.length - 1);
   const isFocusedPending = Boolean(focusedTicket && isPendingOrderStatus(focusedTicket.status));
   const isFocusedPreparing = Boolean(focusedTicket && isPreparingOrderStatus(focusedTicket.status));
   const isIncomingStrobeActive = unacknowledgedTickets.length > 0;
@@ -1628,7 +1624,7 @@ export function BarDispatchKiosk() {
                         </span>
                       </div>
 
-                      {/* High-Contrast Itemized Drinks List */}
+                      {/* High-Contrast Itemized Drinks List (Full Untruncated Names) */}
                       <ul className="mt-3.5 space-y-2">
                         {ticket.items.map((item, itemIdx) => (
                           <li
@@ -1638,34 +1634,25 @@ export function BarDispatchKiosk() {
                             <span className="shrink-0 font-display font-extrabold text-amber-300 tabular-nums">
                               {item.qty}×
                             </span>
-                            <span className="truncate">{shortenDrinkName(item.name)}</span>
+                            <span className="break-words">{item.name}</span>
                           </li>
                         ))}
                       </ul>
 
-                      {/* Notes + Step-Specific Double-Tap Footer */}
-                      <div className="mt-3.5 pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                        {ticket.notes ? (
-                          <span className="text-[11px] font-semibold text-amber-200/90 truncate">
-                            ★ {ticket.notes}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-purple-300/50">
-                            {isFocused
-                              ? isPending
-                                ? 'Ready to accept in Orb'
-                                : 'Pouring in Orb'
-                              : 'Tap to focus'}
-                          </span>
-                        )}
-                        <span
-                          className={`shrink-0 text-[10px] font-bold uppercase tracking-wider ${
-                            isPending ? 'text-amber-200/90' : 'text-purple-300/65'
-                          }`}
-                        >
-                          {isPending ? '2× Tap to Accept' : '2× Tap When Ready'}
-                        </span>
-                      </div>
+                      {/* Notes + Clean Active-Target Status Footer */}
+                      {(ticket.notes || !isFocused) && (
+                        <div className="mt-3.5 pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                          {ticket.notes ? (
+                            <span className="text-[11px] font-semibold text-amber-200/90 break-words">
+                              ★ {ticket.notes}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-300/55">
+                              Tap card to select
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
@@ -2246,34 +2233,32 @@ export function BarDispatchKiosk() {
                   </span>
                 </div>
               ) : isFocusedPending && focusedTicket ? (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-white/95 drop-shadow-sm">
-                    FOR {focusedServerShort.toUpperCase()}
+                <div className="relative z-10 flex flex-col items-center justify-center gap-2">
+                  <span className="font-display font-extrabold text-[34px] leading-none tracking-[0.16em] uppercase text-white drop-shadow-sm">
+                    ACCEPT
                   </span>
-                  <span className="font-display font-extrabold text-[27px] leading-none tracking-tight text-white drop-shadow-sm mt-0.5">
-                    ACCEPT • {focusedTicket.table_id}
+                  <span className="text-xs font-bold uppercase tracking-[0.2em] text-amber-200/90 drop-shadow-sm max-w-[200px] truncate">
+                    {focusedTableName}
                   </span>
-                  <span className="max-w-[204px] text-xs font-extrabold uppercase tracking-[0.12em] text-white/95 truncate drop-shadow-sm mt-1">
-                    {formatCompactTicketSummary(focusedTicket)}
-                  </span>
-                  <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-white/90 tabular-nums drop-shadow-sm">
-                    {formatElapsed(focusedElapsedSec)} ELAPSED
-                  </span>
+                  {waitingQueueCount > 0 && (
+                    <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white/[0.12] border border-white/20 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 tabular-nums">
+                      +{waitingQueueCount} WAITING
+                    </span>
+                  )}
                 </div>
               ) : focusedTicket ? (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-200/95 drop-shadow-sm">
-                    POURING • FOR {focusedServerShort.toUpperCase()}
+                <div className="relative z-10 flex flex-col items-center justify-center gap-2">
+                  <span className="font-display font-extrabold text-[34px] leading-none tracking-[0.16em] uppercase text-white drop-shadow-sm">
+                    READY
                   </span>
-                  <span className="font-display font-extrabold text-[28px] leading-none tracking-tight text-white drop-shadow-sm mt-0.5">
-                    READY • {focusedTicket.table_id}
+                  <span className="text-xs font-bold uppercase tracking-[0.2em] text-amber-200/90 drop-shadow-sm max-w-[200px] truncate">
+                    {focusedTableName}
                   </span>
-                  <span className="max-w-[204px] text-xs font-extrabold uppercase tracking-[0.12em] text-white/95 truncate drop-shadow-sm mt-1">
-                    {formatCompactTicketSummary(focusedTicket)}
-                  </span>
-                  <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-purple-100/90 tabular-nums drop-shadow-sm">
-                    {formatElapsed(focusedElapsedSec)} ELAPSED
-                  </span>
+                  {waitingQueueCount > 0 && (
+                    <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white/[0.12] border border-white/20 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 tabular-nums">
+                      +{waitingQueueCount} WAITING
+                    </span>
+                  )}
                 </div>
               ) : isHoldingLastCall ? (
                 <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
@@ -2333,23 +2318,9 @@ export function BarDispatchKiosk() {
                   </span>
                 </div>
               ) : (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-1.5">
-                  <svg
-                    className="w-8 h-8 text-purple-200/85"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    {showHistoryPanel ? (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    ) : (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    )}
-                  </svg>
-                  <span className="font-display font-extrabold text-lg tracking-[0.14em] text-white uppercase">
-                    BAR CAUGHT UP
+                <div className="relative z-10 flex flex-col items-center justify-center gap-2">
+                  <span className="font-display font-extrabold text-[30px] leading-none tracking-[0.2em] text-white uppercase">
+                    IDLE
                   </span>
                   <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-purple-200/70 tabular-nums">
                     {showHistoryPanel
@@ -2366,25 +2337,30 @@ export function BarDispatchKiosk() {
             </button>
           </div>
 
-            {/* Step-Specific Helper Text + Quick Close Bar Now Control */}
+            {/* Minimal Centered Helper Caption + Quick Close Bar Now Control */}
             <div className="mt-5 flex flex-col items-center gap-2 text-center">
-              <p className="text-[11px] font-semibold tracking-wide text-purple-200/70">
-                {isFocusedPending
-                  ? 'Tap orb or press Space to confirm receipt'
-                  : isFocusedPreparing
-                    ? 'Tap orb or press Space when ready for pickup'
-                    : showHistoryPanel
-                      ? 'Tap orb to close history & return to center'
-                      : isShiftLastCall
-                        ? `LAST CALL • ${lastCallCountdownLabel} remaining • Tap orb for completed tickets`
-                        : isShiftBarClosed
-                          ? 'Bar closed — tap orb to review & reconcile night'
-                          : isShiftReconciled
-                            ? 'Bar ledger locked — GM ready to export Master EOD CSV'
-                            : isClosingWindowUnlocked
-                              ? 'Tap orb for completed tickets • Hold Orb 2s for Last Call'
-                              : 'Tap orb for completed tickets'}
-              </p>
+              {isFocusedPending || isFocusedPreparing ? (
+                <p className="text-[11px] font-semibold tracking-wide text-purple-200/70 flex items-center justify-center gap-1.5">
+                  <span>Tap or press</span>
+                  <kbd className="px-1.5 py-0.5 rounded-md border border-purple-300/35 bg-white/[0.06] font-mono text-[10px] font-bold tracking-wider text-purple-100 shadow-[inset_0_-1px_0_rgba(255,255,255,0.12)]">
+                    SPACE
+                  </kbd>
+                </p>
+              ) : (
+                <p className="text-[11px] font-semibold tracking-wide text-purple-200/70">
+                  {showHistoryPanel
+                    ? 'Tap orb to close history & return to center'
+                    : isShiftLastCall
+                      ? `LAST CALL • ${lastCallCountdownLabel} remaining • Tap orb for completed tickets`
+                      : isShiftBarClosed
+                        ? 'Bar closed — tap orb to review & reconcile night'
+                        : isShiftReconciled
+                          ? 'Bar ledger locked — GM ready to export Master EOD CSV'
+                          : isClosingWindowUnlocked
+                            ? 'Tap orb for completed tickets • Hold Orb 2s for Last Call'
+                            : 'Tap orb for completed tickets'}
+                </p>
+              )}
 
               {isShiftLastCall && !isDispatchActive && (
                 <button
