@@ -516,21 +516,32 @@ export function StaffPosApp() {
 
   const activeTablePage = visiblePendingTablePages[0] || null;
 
-  // Trigger subtle chime + haptic pulse once when a new incoming table page arrives
+  // Trigger subtle chime + haptic pulse + live toast once when a new incoming table page arrives
   useEffect(() => {
     if (!staffName || visiblePendingTablePages.length === 0) return;
-    let hasNew = false;
+    let newestPage: TablePageRequest | null = null;
     for (const page of visiblePendingTablePages) {
       if (!seenTablePageIdsRef.current.has(page.id)) {
         seenTablePageIdsRef.current.add(page.id);
-        hasNew = true;
+        newestPage = page;
       }
     }
-    if (hasNew) {
+    if (newestPage) {
       playTablePagerChime(audioCtxRef);
       triggerTablePagerVibration();
+      const pageTableMeta = INTERPOL_VIP_TABLES.find(
+        (t) => t.code === newestPage.table_code
+      );
+      staffPush.triggerInAppAlert(
+        {
+          title: `Table ${pageTableMeta?.name || newestPage.table_code} Needs Assistance`,
+          body: `${newestPage.guest_name || 'VIP Guest'} requested ${newestPage.label}`,
+          accent: 'gold',
+        },
+        'urgent'
+      );
     }
-  }, [staffName, visiblePendingTablePages]);
+  }, [staffName, visiblePendingTablePages, staffPush]);
 
   // Sync approved comps & discounts to Supabase + pilot endpoint so guest-web Live Tab Summary stays live
   useEffect(() => {
@@ -772,6 +783,17 @@ export function StaffPosApp() {
       await markPickedUp(ticket.idempotency_key);
       setPickupAlertQueue((prev) => prev.filter((k) => k !== ticket.idempotency_key));
       showToast(`Picked up Booth ${ticket.table_id} — tap Mark Delivered at the table`, 'info');
+      const tableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === ticket.table_id);
+      const tableLabel = tableMeta?.name || ticket.table_id;
+      void sendPushNotification({
+        appType: 'guest',
+        tableId: ticket.table_id,
+        title: 'On the Way',
+        body: `Your server is heading to ${tableLabel} with your order.`,
+        tag: `order-way-${ticket.idempotency_key}`,
+        urgent: true,
+        accent: 'gold',
+      });
     } finally {
       setConfirmingPickup(false);
     }
@@ -783,6 +805,17 @@ export function StaffPosApp() {
     try {
       await markDelivered(ticket.idempotency_key);
       showToast(`Confirmed delivery to Booth ${ticket.table_id}!`, 'success');
+      const tableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === ticket.table_id);
+      const tableLabel = tableMeta?.name || ticket.table_id;
+      void sendPushNotification({
+        appType: 'guest',
+        tableId: ticket.table_id,
+        title: 'Served',
+        body: `Your order has been delivered to ${tableLabel}. Enjoy!`,
+        tag: `order-served-${ticket.idempotency_key}`,
+        urgent: true,
+        accent: 'emerald',
+      });
     } finally {
       setConfirmingPickup(false);
     }
@@ -1392,6 +1425,15 @@ export function StaffPosApp() {
           urgent: true,
           accent: 'gold',
         });
+        void sendPushNotification({
+          appType: 'guest',
+          tableId: activeTable.code,
+          title: 'Order Received',
+          body: `Your order for ${activeTable.name} has been confirmed.`,
+          tag: `order-confirmed-${created.idempotency_key}`,
+          urgent: true,
+          accent: 'violet',
+        });
       }
       return true;
     } finally {
@@ -1921,7 +1963,7 @@ export function StaffPosApp() {
                           className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-[#F7DC9E] hover:bg-[#E5B869]/15 transition-colors"
                         >
                           <span>
-                            {staffPush.isSubscribed ? 'Push Alerts Active' : 'Enable Push Alerts'}
+                            {staffPush.isSubscribed ? 'Live Alerts Enabled' : 'Enable Live Alerts'}
                           </span>
                           <span
                             className={`w-2 h-2 rounded-full ${
@@ -1934,12 +1976,12 @@ export function StaffPosApp() {
                           role="menuitem"
                           onClick={() => {
                             setHeaderMenuOpen(false);
-                            void staffPush.sendTestAlert();
+                            void staffPush.sendTestPush();
                           }}
                           className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
                         >
-                          <span>Test Alert</span>
-                          <span className="text-[10px] text-purple-300/75">Demo Chime</span>
+                          <span>Send Test Push</span>
+                          <span className="text-[10px] text-purple-300/75">APNs / Device</span>
                         </button>
                       </div>
 

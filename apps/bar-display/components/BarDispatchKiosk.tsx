@@ -665,6 +665,18 @@ export function BarDispatchKiosk() {
       }
 
       await markPreparing(ticket.idempotency_key);
+
+      const tableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === ticket.table_id);
+      const tableLabel = tableMeta?.name || ticket.table_id;
+      void sendPushNotification({
+        appType: 'guest',
+        tableId: ticket.table_id,
+        title: 'Being Prepared',
+        body: `The bar is preparing your drinks for ${tableLabel}.`,
+        tag: `order-prep-${ticket.idempotency_key}`,
+        urgent: true,
+        accent: 'gold',
+      });
     },
     [markPreparing, soundEnabled]
   );
@@ -705,6 +717,7 @@ export function BarDispatchKiosk() {
         appType: 'staff',
         staffId: ticket.staff_name,
         tableId: ticket.table_id,
+        fallbackToAllStaff: true,
         title: `Order Ready • ${ticket.table_id}`,
         body: `${itemSummary} ready at Service Well for ${serverShort}`,
         tag: `ready-staff-${ticket.idempotency_key}`,

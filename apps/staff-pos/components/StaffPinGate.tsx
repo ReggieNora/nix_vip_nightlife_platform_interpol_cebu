@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNixSplashActive } from '@nix/ui/splash';
+import { NixNotificationToast } from '@nix/ui/pwa';
+import { usePushNotifications } from '@nix/database';
 import { OWNER_DEMO_PIN, OWNER_VALID_PINS } from './OwnerPinModal';
 import {
   evaluateClockInEligibility,
@@ -129,6 +131,11 @@ export function StaffPinGate({
   const isSplashActive = useNixSplashActive();
   const [authStage, setAuthStage] = useState<AuthStage>('idle');
   const [activeStaffIndex, setActiveStaffIndex] = useState<number>(0);
+  const selectedStaffForPush = ORB_STAFF_PROFILES[activeStaffIndex] ?? ORB_STAFF_PROFILES[0];
+  const staffGatePush = usePushNotifications({
+    appType: 'staff',
+    staffId: selectedStaffForPush?.fullName ?? null,
+  });
   const [isDraggingOrbit, setIsDraggingOrbit] = useState(false);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, true>>({});
   const [pin, setPin] = useState('');
@@ -1148,7 +1155,33 @@ export function StaffPinGate({
           {/* Secondary Subtle Escape Links Centered Directly Along Vertical Centerline Below Orb */}
           {isClockInReady && (
             <div className="absolute inset-x-0 top-[calc(50%+120px)] z-30 flex justify-center">
-              <div className="flex flex-col items-center justify-center text-center mx-auto w-full gap-2 gm-kpi-fade">
+              <div className="flex flex-col items-center justify-center text-center mx-auto w-full gap-2.5 gm-kpi-fade">
+                <button
+                  type="button"
+                  onClick={() => void staffGatePush.enableNotifications()}
+                  disabled={staffGatePush.isSubscribing}
+                  className={`px-4 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition-all active:scale-95 flex items-center gap-2 ${
+                    staffGatePush.isSubscribed
+                      ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                      : 'border border-[#E5B869]/60 bg-[#161006]/90 text-[#F7DC9E] shadow-[0_0_18px_rgba(229,184,105,0.22)] hover:bg-[#E5B869]/20'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      staffGatePush.isSubscribed
+                        ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                        : 'bg-[#E5B869] animate-pulse'
+                    }`}
+                  />
+                  <span>
+                    {staffGatePush.isSubscribing
+                      ? 'Enabling Alerts…'
+                      : staffGatePush.isSubscribed
+                      ? 'Live Alerts Enabled'
+                      : 'Enable Live Alerts'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1314,6 +1347,10 @@ export function StaffPinGate({
           </div>
         </div>
       </div>
+      <NixNotificationToast
+        alert={staffGatePush.activeAlert}
+        onDismiss={staffGatePush.dismissAlert}
+      />
     </div>
   );
 }

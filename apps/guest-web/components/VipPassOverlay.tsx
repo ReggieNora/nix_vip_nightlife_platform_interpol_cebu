@@ -241,6 +241,8 @@ export function VipPassOverlay({
   const [slaDemoMode, setSlaDemoMode] = useState(false);
   const [slaForceOverflow, setSlaForceOverflow] = useState(false);
   const slaNotifiedOrderRef = useRef<string | null>(null);
+  const seenGuestTicketStagesRef = useRef<Record<string, string>>({});
+  const guestTicketsSeededRef = useRef(false);
   const guestPush = usePushNotifications({
     appType: 'guest',
     tableId: booking?.tableId ?? null,
@@ -761,6 +763,89 @@ export function VipPassOverlay({
     }
   }, [visibleDeliveredHistory.length, latestDeliveredId]);
 
+  // Foreground & non-installed iOS Safari Realtime fallback:
+  // Watch live Supabase ticket status transitions for this table and pop a gold/purple toast + chime
+  useEffect(() => {
+    if (!open || !booking || !isCheckedIn) {
+      guestTicketsSeededRef.current = false;
+      seenGuestTicketStagesRef.current = {};
+      return;
+    }
+
+    const toDeliveryStage = (
+      rawStatus: string | undefined
+    ): 'confirmed' | 'preparing' | 'on_the_way' | 'served' | null => {
+      const s = String(rawStatus || '').toLowerCase();
+      if (s === 'pending' || s === 'sent' || s === 'confirmed') return 'confirmed';
+      if (s === 'preparing' || s === 'making' || s === 'ready') return 'preparing';
+      if (s === 'picked_up' || s === 'on_the_way' || s === 'out_for_delivery') {
+        return 'on_the_way';
+      }
+      if (s === 'delivered' || s === 'served') return 'served';
+      return null;
+    };
+
+    if (!guestTicketsSeededRef.current) {
+      for (const t of unsettledTickets) {
+        const key = t.idempotency_key || t.id;
+        const stage = toDeliveryStage(t.status);
+        if (key && stage) {
+          seenGuestTicketStagesRef.current[key] = stage;
+        }
+      }
+      guestTicketsSeededRef.current = true;
+      return;
+    }
+
+    const tableLabel = booking.tableName || booking.tableId;
+    for (const t of unsettledTickets) {
+      const key = t.idempotency_key || t.id;
+      const nextStage = toDeliveryStage(t.status);
+      if (!key || !nextStage) continue;
+      const prevStage = seenGuestTicketStagesRef.current[key];
+      if (prevStage === nextStage) continue;
+      seenGuestTicketStagesRef.current[key] = nextStage;
+
+      if (nextStage === 'confirmed') {
+        guestPush.triggerInAppAlert(
+          {
+            title: 'Order Received',
+            body: `Your order for ${tableLabel} has been confirmed.`,
+            accent: 'violet',
+          },
+          'default'
+        );
+      } else if (nextStage === 'preparing') {
+        guestPush.triggerInAppAlert(
+          {
+            title: 'Being Prepared',
+            body: `The bar is preparing your drinks for ${tableLabel}.`,
+            accent: 'gold',
+          },
+          'default'
+        );
+      } else if (nextStage === 'on_the_way') {
+        guestPush.triggerInAppAlert(
+          {
+            title: 'On the Way',
+            body: `Your server is heading to ${tableLabel} with your order.`,
+            accent: 'gold',
+          },
+          'ready'
+        );
+      } else if (nextStage === 'served') {
+        guestPush.triggerInAppAlert(
+          {
+            title: 'Served',
+            body: `Your order has been delivered to ${tableLabel}. Enjoy!`,
+            accent: 'emerald',
+          },
+          'ready'
+        );
+      }
+    }
+  }, [open, booking, isCheckedIn, unsettledTickets, guestPush]);
+
   // Trigger push + in-app alert when an in-flight order crosses the SLA delay threshold
   useEffect(() => {
     if (!open || !booking || !isCheckedIn || !activeOrderTracker) {
@@ -1142,8 +1227,9 @@ export function VipPassOverlay({
         appType: 'staff',
         staffId: serverName,
         tableId: booking.tableId,
-        title: `${booking.tableName} • ${created.label}`,
-        body: `${booking.guestName} requested ${created.label} (${boothInfo.assignedServer.name})`,
+        fallbackToAllStaff: true,
+        title: `Table ${booking.tableName} Needs Assistance`,
+        body: `${booking.guestName} requested ${created.label}`,
         tag: `page-${booking.tableId}-${kind}`,
         urgent: true,
         accent: 'gold',

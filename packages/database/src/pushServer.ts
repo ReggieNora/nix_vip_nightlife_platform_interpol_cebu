@@ -9,6 +9,10 @@ export interface ServerPushRequestBody {
   appType?: PushAppType;
   staffId?: string | null;
   tableId?: string | null;
+  /** Optional direct PushSubscription endpoint (used by "Send Test Push") */
+  endpoint?: string | null;
+  /** When true (default for staff requests), falls back to all active floor staff if assigned server has 0 subscriptions */
+  fallbackToAllStaff?: boolean;
   title?: string;
   body?: string;
   url?: string;
@@ -21,17 +25,34 @@ interface PushSubscriptionRow {
   endpoint: string;
   p256dh: string;
   auth: string;
+  staff_id?: string | null;
+  table_id?: string | null;
+}
+
+export interface PushDeliveryError {
+  statusCode?: number;
+  message: string;
 }
 
 export interface ServerPushResult {
   ok: boolean;
   mode: 'web_push' | 'in_app_fallback';
   sent: number;
+  failed: number;
   pruned: number;
+  errors?: PushDeliveryError[];
   reason?: string;
 }
 
 let vapidConfigured = false;
+
+function resolveValidVapidSubject(): string {
+  const raw = (process.env.VAPID_SUBJECT || '').trim();
+  if (raw.startsWith('mailto:') || raw.startsWith('https://')) {
+    return raw;
+  }
+  return 'mailto:alerts@nixnightlife.com';
+}
 
 function ensureVapidConfigured(): boolean {
   if (vapidConfigured) return true;
@@ -41,9 +62,7 @@ function ensureVapidConfigured(): boolean {
     ''
   ).trim();
   const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = (
-    process.env.VAPID_SUBJECT || 'mailto:vip@interpolcebu.com'
-  ).trim();
+  const subject = resolveValidVapidSubject();
 
   if (!publicKey || !privateKey) {
     return false;
@@ -58,11 +77,14 @@ function ensureVapidConfigured(): boolean {
   }
 }
 
+function normalizeMatchToken(value: string | null | undefined): string {
+  return (value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 /**
- * Shared server-side Web Push dispatcher for Next.js App Router route handlers.
- * Queries `push_subscriptions` in Supabase, sends payloads via `web-push`,
- * prunes expired 404/410 subscriptions, and falls back gracefully when VAPID
- * or Supabase credentials are not configured.
+ * Shared server-side APNs & FCM compliant Web Push dispatcher.
+ * Queries `push_subscriptions` in Supabase, sends high-urgency payloads via `web-push`,
+ * prunes expired 404/410 subscriptions, and returns diagnostic error statuses.
  */
 export async function handleSendPushNotification(
   input: ServerPushRequestBody
@@ -76,6 +98,7 @@ export async function handleSendPushNotification(
       ok: true,
       mode: 'in_app_fallback',
       sent: 0,
+      failed: 0,
       pruned: 0,
       reason: 'invalid_app_type',
     };
@@ -86,6 +109,7 @@ export async function handleSendPushNotification(
       ok: true,
       mode: 'in_app_fallback',
       sent: 0,
+      failed: 0,
       pruned: 0,
       reason: 'vapid_keys_missing',
     };
@@ -98,47 +122,106 @@ export async function handleSendPushNotification(
       ok: true,
       mode: 'in_app_fallback',
       sent: 0,
+      failed: 0,
       pruned: 0,
       reason: 'supabase_unconfigured',
     };
   }
 
-  let query = supabase
-    .from('push_subscriptions')
-    .select('id, endpoint, p256dh, auth')
-    .eq('app_type', appType);
+  let rows: PushSubscriptionRow[] = [];
 
-  if (input.staffId) {
-    query = query.eq('staff_id', input.staffId);
-  }
-  if (input.tableId) {
-    query = query.eq('table_id', input.tableId);
+  // 1. Direct device endpoint targeting (e.g., "Send Test Push")
+  if (input.endpoint && input.endpoint.trim()) {
+    const { data, error } = await supabase
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth, staff_id, table_id')
+      .eq('endpoint', input.endpoint.trim());
+
+    if (error) {
+      return {
+        ok: false,
+        mode: 'web_push',
+        sent: 0,
+        failed: 0,
+        pruned: 0,
+        reason: `supabase_query_error: ${error.message}`,
+      };
+    }
+    rows = (data as PushSubscriptionRow[]) || [];
+  } else {
+    // 2. App-type targeting with normalized staffId / tableId matching
+    const { data, error } = await supabase
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth, staff_id, table_id')
+      .eq('app_type', appType);
+
+    if (error) {
+      return {
+        ok: false,
+        mode: 'web_push',
+        sent: 0,
+        failed: 0,
+        pruned: 0,
+        reason: `supabase_query_error: ${error.message}`,
+      };
+    }
+
+    const allRows = (data as PushSubscriptionRow[]) || [];
+    const targetStaffNorm = normalizeMatchToken(input.staffId);
+    const targetTableNorm = normalizeMatchToken(input.tableId);
+
+    if (appType === 'staff' && targetStaffNorm) {
+      const assigned = allRows.filter((row) => {
+        const rowStaffNorm = normalizeMatchToken(row.staff_id);
+        return (
+          rowStaffNorm &&
+          (rowStaffNorm === targetStaffNorm ||
+            rowStaffNorm.includes(targetStaffNorm) ||
+            targetStaffNorm.includes(rowStaffNorm))
+        );
+      });
+      if (assigned.length > 0) {
+        rows = assigned;
+      } else if (input.fallbackToAllStaff !== false) {
+        // Fallback to all active floor staff so patron assistance requests never go unheard
+        rows = allRows;
+      }
+    } else if (appType === 'guest' && targetTableNorm) {
+      rows = allRows.filter((row) => {
+        const rowTableNorm = normalizeMatchToken(row.table_id);
+        return rowTableNorm === targetTableNorm;
+      });
+    } else {
+      rows = allRows;
+    }
   }
 
-  const { data, error } = await query;
-  if (error || !data || data.length === 0) {
+  if (rows.length === 0) {
     return {
       ok: true,
       mode: 'web_push',
       sent: 0,
+      failed: 0,
       pruned: 0,
-      reason: error ? 'query_error' : 'no_subscribers',
+      reason: 'no_subscribers',
     };
   }
 
-  const rows = data as PushSubscriptionRow[];
   const payload = JSON.stringify({
     title,
     body,
-    url: input.url || '/',
     tag: input.tag || `nix-${appType}`,
+    url: input.url || '/',
+    tableId: input.tableId ?? null,
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     urgent: Boolean(input.urgent),
   });
 
   let sent = 0;
+  let failed = 0;
   const expiredIds: string[] = [];
+  const errors: PushDeliveryError[] = [];
 
   await Promise.all(
     rows.map(async (row) => {
@@ -152,14 +235,32 @@ export async function handleSendPushNotification(
             },
           },
           payload,
-          { TTL: 60 }
+          {
+            TTL: 60,
+            headers: {
+              Urgency: 'high',
+            },
+          }
         );
         sent += 1;
       } catch (err: unknown) {
-        const statusCode = (err as { statusCode?: number })?.statusCode;
+        failed += 1;
+        const pushErr = err as {
+          statusCode?: number;
+          body?: string;
+          message?: string;
+        };
+        const statusCode = pushErr?.statusCode;
         if (statusCode === 404 || statusCode === 410) {
           expiredIds.push(row.id);
         }
+        errors.push({
+          statusCode,
+          message:
+            pushErr?.body ||
+            pushErr?.message ||
+            'Unknown APNs/FCM push delivery error',
+        });
       }
     })
   );
@@ -169,9 +270,12 @@ export async function handleSendPushNotification(
   }
 
   return {
-    ok: true,
+    ok: sent > 0 || failed === 0,
     mode: 'web_push',
     sent,
+    failed,
     pruned: expiredIds.length,
+    errors: errors.length > 0 ? errors : undefined,
+    reason: failed > 0 && sent === 0 ? 'delivery_failed' : undefined,
   };
 }

@@ -134,7 +134,7 @@ export function InstallPwaBanner({
           </p>
           <p className="mt-0.5 text-[11px] leading-snug text-purple-100/80">
             {showIosGuide
-              ? 'Tap Share → Add to Home Screen for live table & order alerts'
+              ? 'On iPhone: tap Share → Add to Home Screen, then open the icon to receive lock-screen alerts.'
               : subtitle}
           </p>
         </div>

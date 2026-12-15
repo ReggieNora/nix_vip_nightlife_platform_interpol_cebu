@@ -145,9 +145,36 @@ export function NixHeader({
           )}
         </button>
 
-        {/* Quiet Top-Right Utility Menu (Checked-In VIP Concierge Mode) */}
+        {/* Quiet Top-Right Utility Controls (Checked-In VIP Concierge Mode) */}
         {appMode === 'guest' && showGuestMenu && (
-          <div ref={menuRef} className="absolute right-0 top-0 flex items-center z-20">
+          <div ref={menuRef} className="absolute right-0 top-0 flex items-center gap-1.5 z-20">
+            <button
+              type="button"
+              onClick={() => void push.enableNotifications()}
+              disabled={push.isSubscribing}
+              aria-label={push.isSubscribed ? 'Live alerts enabled' : 'Enable live alerts'}
+              className={`h-8 px-2.5 rounded-full text-[10px] font-bold tracking-wide transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap ${
+                push.isSubscribed
+                  ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/20'
+                  : 'border border-[#E5B869]/55 bg-[#161006]/90 text-[#F7DC9E] shadow-[0_0_14px_rgba(229,184,105,0.2)] hover:bg-[#E5B869]/20'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full ${
+                  push.isSubscribed
+                    ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]'
+                    : 'bg-[#E5B869] animate-pulse'
+                }`}
+              />
+              <span>
+                {push.isSubscribing
+                  ? 'Enabling…'
+                  : push.isSubscribed
+                  ? 'Alerts On'
+                  : 'Enable Live Alerts'}
+              </span>
+            </button>
             <button
               type="button"
               aria-label="VIP concierge menu"
@@ -237,7 +264,7 @@ export function NixHeader({
                   }}
                   className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-[#F7DC9E] hover:bg-[#E5B869]/15 transition-colors flex items-center justify-between gap-2"
                 >
-                  <span>{push.isSubscribed ? 'Alerts Active' : 'Enable Push Alerts'}</span>
+                  <span>{push.isSubscribed ? 'Live Alerts On' : 'Enable Live Alerts'}</span>
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
                       push.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
@@ -249,12 +276,12 @@ export function NixHeader({
                   role="menuitem"
                   onClick={() => {
                     setGuestMenuOpen(false);
-                    void push.sendTestAlert();
+                    void push.sendTestPush();
                   }}
                   className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-purple-200/90 hover:bg-purple-500/20 hover:text-white transition-colors flex items-center justify-between gap-2"
                 >
-                  <span>Test Alert</span>
-                  <span className="text-[10px] text-purple-300/70">Demo</span>
+                  <span>Send Test Push</span>
+                  <span className="text-[10px] text-purple-300/70">Verify</span>
                 </button>
               </div>
             )}
