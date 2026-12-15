@@ -1952,25 +1952,57 @@ export function StaffPosApp() {
                       )}
 
                       {/* 1. Connection & Sync Status + Push Alerts */}
-                      <div className="p-1.5 space-y-0.5 bg-midnight/35">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            void staffPush.enableNotifications();
-                          }}
-                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-[#F7DC9E] hover:bg-[#E5B869]/15 transition-colors"
-                        >
-                          <span>
-                            {staffPush.isSubscribed ? 'Live Alerts Enabled' : 'Enable Live Alerts'}
-                          </span>
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              staffPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
-                            }`}
-                          />
-                        </button>
+                      <div className="p-1.5 space-y-1 bg-midnight/35">
+                        <div className="px-2.5 py-2 rounded-xl bg-black/35 border border-purple-500/20 font-mono text-[10px] leading-relaxed space-y-0.5">
+                          <div className="flex items-center justify-between text-[9.5px] font-sans font-bold uppercase tracking-wider text-purple-300/80 mb-0.5">
+                            <span>Push Status</span>
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                staffPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
+                              }`}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-purple-300/75">Standalone:</span>
+                            <span
+                              className={
+                                staffPush.diagnostics.isStandalone
+                                  ? 'text-emerald-300 font-semibold'
+                                  : 'text-amber-300 font-semibold'
+                              }
+                            >
+                              {String(staffPush.diagnostics.isStandalone)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-purple-300/75">Permission:</span>
+                            <span
+                              className={
+                                staffPush.diagnostics.permission === 'granted'
+                                  ? 'text-emerald-300 font-semibold'
+                                  : staffPush.diagnostics.permission === 'denied'
+                                  ? 'text-rose-300 font-semibold'
+                                  : 'text-amber-300 font-semibold'
+                              }
+                            >
+                              {staffPush.diagnostics.permission}
+                            </span>
+                          </div>
+                          <div className="pt-0.5 border-t border-purple-500/15">
+                            <span className="text-purple-300/75 block">Endpoint:</span>
+                            <span
+                              className={`block break-all text-[9.5px] ${
+                                staffPush.diagnostics.lastError
+                                  ? 'text-rose-300'
+                                  : staffPush.diagnostics.endpoint
+                                  ? 'text-emerald-200'
+                                  : 'text-purple-200/70'
+                              }`}
+                            >
+                              {staffPush.diagnostics.endpointPreview}
+                            </span>
+                          </div>
+                        </div>
                         <button
                           type="button"
                           role="menuitem"
@@ -1978,10 +2010,10 @@ export function StaffPosApp() {
                             setHeaderMenuOpen(false);
                             void staffPush.sendTestPush();
                           }}
-                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
+                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-[#F7DC9E] bg-[#E5B869]/10 hover:bg-[#E5B869]/20 transition-colors"
                         >
                           <span>Send Test Push</span>
-                          <span className="text-[10px] text-purple-300/75">APNs / Device</span>
+                          <span className="text-[10px] text-[#F7DC9E]/80">APNs / HTTP</span>
                         </button>
                       </div>
 

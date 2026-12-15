@@ -33,8 +33,17 @@ export interface SendPushResponse {
   failed: number;
   pruned: number;
   mode: string;
+  statusCodes?: number[];
   reason?: string;
-  errors?: Array<{ statusCode?: number; message: string }>;
+  errors?: Array<{ statusCode?: number; body?: string; message: string }>;
+}
+
+export interface PushDiagnostics {
+  isStandalone: boolean;
+  permission: NotificationPermission | 'unsupported';
+  endpoint: string | null;
+  endpointPreview: string;
+  lastError: string | null;
 }
 
 export interface UsePushNotificationsOptions {
@@ -57,8 +66,9 @@ export const IOS_HOME_SCREEN_GUIDE_TEXT =
   'On iPhone: tap Share → Add to Home Screen, then open the icon to receive lock-screen alerts.';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const cleaned = base64String.trim().replace(/\s+/g, '');
+  const padding = '='.repeat((4 - (cleaned.length % 4)) % 4);
+  const base64 = (cleaned + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
   const buffer = new ArrayBuffer(rawData.length);
   const outputArray = new Uint8Array(buffer);
@@ -88,15 +98,18 @@ export function isIosDevice(): boolean {
   );
 }
 
+export function detectIsStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone
+  );
+}
+
 export function detectIosSafariUninstalled(): boolean {
   if (typeof window === 'undefined') return false;
   if (!isIosDevice()) return false;
-  const isStandalone =
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    Boolean(
-      (window.navigator as unknown as { standalone?: boolean }).standalone
-    );
-  return !isStandalone;
+  return !detectIsStandalone();
 }
 
 async function upsertSubscriptionToSupabase(
@@ -126,52 +139,77 @@ async function upsertSubscriptionToSupabase(
 
 async function ensureSwSubscriptionAndUpsert(
   options: RequestAndSubscribePushOptions
-): Promise<PushSubscription | null> {
+): Promise<{ subscription: PushSubscription | null; error: string | null }> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-    return null;
+    return { subscription: null, error: 'Service Worker unsupported' };
   }
 
-  const registration = await navigator.serviceWorker.register('/sw.js', {
-    scope: '/',
-  });
-  const readyReg = (await navigator.serviceWorker.ready) || registration;
-  if (!('pushManager' in readyReg)) {
-    return null;
-  }
-
-  let sub = await readyReg.pushManager.getSubscription();
-  const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  if (!sub && vapidKey) {
-    sub = await readyReg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapidKey),
+  try {
+    await navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
     });
-  }
+    const reg = await navigator.serviceWorker.ready;
+    if (!('pushManager' in reg)) {
+      return { subscription: null, error: 'PushManager unavailable (add to Home Screen on iOS)' };
+    }
 
-  if (sub) {
-    await upsertSubscriptionToSupabase(sub, options);
+    let sub = await reg.pushManager.getSubscription();
+    const vapidKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '')
+      .trim()
+      .replace(/\s+/g, '');
+
+    if (!sub) {
+      if (!vapidKey) {
+        return { subscription: null, error: 'Missing NEXT_PUBLIC_VAPID_PUBLIC_KEY' };
+      }
+      const applicationServerKey = urlBase64ToUint8Array(vapidKey);
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      });
+    }
+
+    if (sub) {
+      await upsertSubscriptionToSupabase(sub, options);
+    }
+    return { subscription: sub, error: null };
+  } catch (err) {
+    const message =
+      err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { subscription: null, error: message };
   }
-  return sub;
 }
 
 /**
  * Safe to attach directly to any Login / Clock In / Join Table button `onClick` handler.
  * Calls `Notification.requestPermission()` synchronously BEFORE any `await` so iOS WebKit
- * preserves the user-gesture token, then registers `/sw.js`, subscribes via PushManager,
- * and upserts the subscription with active `app_type`, `staff_id`, and `table_id`.
+ * preserves the user-gesture token, then awaits `navigator.serviceWorker.ready`, subscribes
+ * via PushManager with a properly trimmed Base64URL->Uint8Array key, and upserts to Supabase.
  */
 export function requestAndSubscribePush(
   options: RequestAndSubscribePushOptions
 ): Promise<{
   permission: NotificationPermission | 'unsupported';
   subscribed: boolean;
+  endpoint: string | null;
+  error: string | null;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return Promise.resolve({ permission: 'unsupported', subscribed: false });
+    return Promise.resolve({
+      permission: 'unsupported',
+      subscribed: false,
+      endpoint: null,
+      error: 'Notifications API unsupported',
+    });
   }
 
   if (detectIosSafariUninstalled()) {
-    return Promise.resolve({ permission: Notification.permission, subscribed: false });
+    return Promise.resolve({
+      permission: Notification.permission,
+      subscribed: false,
+      endpoint: null,
+      error: 'iOS requires Add to Home Screen',
+    });
   }
 
   // CRITICAL: Start Notification.requestPermission() synchronously inside the user gesture
@@ -184,18 +222,26 @@ export function requestAndSubscribePush(
   return permissionPromise
     .then(async (perm) => {
       if (perm !== 'granted') {
-        return { permission: perm, subscribed: false };
+        return {
+          permission: perm,
+          subscribed: false,
+          endpoint: null,
+          error: `Permission ${perm}`,
+        };
       }
-      try {
-        const sub = await ensureSwSubscriptionAndUpsert(options);
-        return { permission: perm, subscribed: Boolean(sub) };
-      } catch {
-        return { permission: perm, subscribed: false };
-      }
+      const { subscription, error } = await ensureSwSubscriptionAndUpsert(options);
+      return {
+        permission: perm,
+        subscribed: Boolean(subscription),
+        endpoint: subscription?.endpoint ?? null,
+        error,
+      };
     })
-    .catch(() => ({
+    .catch((err) => ({
       permission: Notification.permission,
       subscribed: false,
+      endpoint: null,
+      error: err instanceof Error ? err.message : String(err),
     }));
 }
 
@@ -295,6 +341,7 @@ export async function sendPushNotification(
       failed: Number(data.failed ?? 0),
       pruned: Number(data.pruned ?? 0),
       mode: data.mode ?? 'unknown',
+      statusCodes: Array.isArray(data.statusCodes) ? data.statusCodes : undefined,
       reason: data.reason,
       errors: data.errors,
     };
@@ -321,7 +368,10 @@ export function usePushNotifications({
   >('default');
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(false);
   const [isIosSafariUninstalled, setIsIosSafariUninstalled] = useState(false);
+  const [subscriptionEndpoint, setSubscriptionEndpoint] = useState<string | null>(null);
+  const [lastSubscribeError, setLastSubscribeError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [activeAlert, setActiveAlert] = useState<NixInAppAlert | null>(null);
   const dismissTimerRef = useRef<number | null>(null);
@@ -364,6 +414,7 @@ export function usePushNotifications({
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    setIsStandalone(detectIsStandalone());
     setIsIosSafariUninstalled(detectIosSafariUninstalled());
 
     if (!('Notification' in window)) {
@@ -378,13 +429,20 @@ export function usePushNotifications({
 
     if (currentPerm === 'granted') {
       ensureSwSubscriptionAndUpsert({ appType, staffId, tableId })
-        .then((sub) => {
-          if (!cancelled && sub) {
+        .then(({ subscription, error }) => {
+          if (cancelled) return;
+          if (subscription) {
             setIsSubscribed(true);
+            setSubscriptionEndpoint(subscription.endpoint);
+            setLastSubscribeError(null);
+          } else if (error) {
+            setLastSubscribeError(error);
           }
         })
-        .catch(() => {
-          // Ignore SW/PushManager errors
+        .catch((err) => {
+          if (!cancelled) {
+            setLastSubscribeError(err instanceof Error ? err.message : String(err));
+          }
         });
     } else if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
@@ -415,6 +473,12 @@ export function usePushNotifications({
       setPermission(res.permission);
       if (res.subscribed) {
         setIsSubscribed(true);
+      }
+      if (res.endpoint) {
+        setSubscriptionEndpoint(res.endpoint);
+        setLastSubscribeError(null);
+      } else if (res.error) {
+        setLastSubscribeError(res.error);
       }
     });
   }, [appType, staffId, tableId]);
@@ -473,6 +537,12 @@ export function usePushNotifications({
         setPermission(res.permission);
         if (res.subscribed) {
           setIsSubscribed(true);
+        }
+        if (res.endpoint) {
+          setSubscriptionEndpoint(res.endpoint);
+          setLastSubscribeError(null);
+        } else if (res.error) {
+          setLastSubscribeError(res.error);
         }
       });
       return promise;
@@ -580,16 +650,20 @@ export function usePushNotifications({
 
     let currentEndpoint: string | null = null;
     try {
-      const sub = await ensureSwSubscriptionAndUpsert({
+      const { subscription, error } = await ensureSwSubscriptionAndUpsert({
         appType,
         staffId,
         tableId,
       });
-      if (sub?.endpoint) {
-        currentEndpoint = sub.endpoint;
+      if (subscription?.endpoint) {
+        currentEndpoint = subscription.endpoint;
+        setSubscriptionEndpoint(subscription.endpoint);
+        setLastSubscribeError(null);
+      } else if (error) {
+        setLastSubscribeError(error);
       }
-    } catch {
-      // Proceed with fallback
+    } catch (err) {
+      setLastSubscribeError(err instanceof Error ? err.message : String(err));
     }
 
     const res = await sendPushNotification(
@@ -610,12 +684,13 @@ export function usePushNotifications({
     );
 
     if (res.mode === 'web_push' && res.sent > 0) {
+      const httpCode = res.statusCodes?.[0] ?? 201;
       triggerInAppAlert(
         {
-          title: `Test Push Delivered (${res.sent})`,
-          body: `APNs/FCM accepted push for ${appType}${
-            res.pruned > 0 ? ` • pruned ${res.pruned} stale token(s)` : ''
-          }.`,
+          title: `Test Push Sent (${res.sent}) • HTTP ${httpCode}`,
+          body: `APNs/FCM returned ${httpCode}${
+            res.failed > 0 ? ` • ${res.failed} failed` : ''
+          }${res.pruned > 0 ? ` • pruned ${res.pruned}` : ''}`,
           accent: 'emerald',
         },
         'ready'
@@ -625,11 +700,12 @@ export function usePushNotifications({
 
     if (res.errors && res.errors.length > 0) {
       const first = res.errors[0];
+      const detail = first.body || first.message;
       triggerInAppAlert(
         {
-          title: `Push Error ${first.statusCode ?? ''}`.trim(),
-          body: `${first.message}${
-            res.pruned > 0 ? ` (pruned ${res.pruned} expired token)` : ''
+          title: `APNs/Push Error ${first.statusCode ?? ''}`.trim(),
+          body: `${detail}${
+            res.pruned > 0 ? ` (pruned ${res.pruned} expired)` : ''
           }`,
           accent: 'rose',
         },
@@ -667,12 +743,26 @@ export function usePushNotifications({
     };
   }, []);
 
+  const diagnostics: PushDiagnostics = {
+    isStandalone,
+    permission,
+    endpoint: subscriptionEndpoint,
+    endpointPreview: subscriptionEndpoint
+      ? `${subscriptionEndpoint.slice(0, 28)}…`
+      : lastSubscribeError
+      ? lastSubscribeError
+      : 'None (not subscribed)',
+    lastError: lastSubscribeError,
+  };
+
   return {
     permission,
     isSupported: permission !== 'unsupported',
     isSubscribed,
     isSubscribing,
+    isStandalone,
     isIosSafariUninstalled,
+    diagnostics,
     statusMessage,
     activeAlert,
     requestAndSubscribePush: triggerRequestAndSubscribe,

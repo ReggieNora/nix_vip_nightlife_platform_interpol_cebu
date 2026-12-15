@@ -32,10 +32,14 @@ export function NixHeader({
 }: NixHeaderProps) {
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapTimeRef = useRef<number>(0);
+  const logoTapCountRef = useRef<number>(0);
+  const logoTapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const staffPinTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const isSplashActive = useNixSplashActive();
   const [holding, setHolding] = useState(false);
   const [guestMenuOpen, setGuestMenuOpen] = useState(false);
+  const [showPushDebugStrip, setShowPushDebugStrip] = useState(false);
   const push = usePushNotifications({ appType: 'guest' });
 
   useEffect(() => {
@@ -82,11 +86,40 @@ export function NixHeader({
 
   const handleClick = () => {
     const now = Date.now();
-    if (now - lastTapTimeRef.current < 450) {
-      cancelHold();
-      onTriggerStaffPin();
-    }
+    const isRapid = now - lastTapTimeRef.current < 650;
     lastTapTimeRef.current = now;
+
+    if (logoTapResetTimerRef.current) {
+      clearTimeout(logoTapResetTimerRef.current);
+    }
+    logoTapCountRef.current = isRapid ? logoTapCountRef.current + 1 : 1;
+
+    if (staffPinTapTimerRef.current) {
+      clearTimeout(staffPinTapTimerRef.current);
+      staffPinTapTimerRef.current = null;
+    }
+
+    if (logoTapCountRef.current >= 5) {
+      cancelHold();
+      logoTapCountRef.current = 0;
+      setShowPushDebugStrip((prev) => !prev);
+      return;
+    }
+
+    if (logoTapCountRef.current === 2) {
+      // Wait briefly so rapid 5-tap push debug doesn't accidentally open Staff PIN
+      staffPinTapTimerRef.current = setTimeout(() => {
+        if (logoTapCountRef.current === 2) {
+          cancelHold();
+          logoTapCountRef.current = 0;
+          onTriggerStaffPin();
+        }
+      }, 380);
+    }
+
+    logoTapResetTimerRef.current = setTimeout(() => {
+      logoTapCountRef.current = 0;
+    }, 2200);
   };
 
   const isConciergeHeader = appMode === 'guest' && hideDateTabs;
@@ -111,11 +144,6 @@ export function NixHeader({
           onPointerUp={cancelHold}
           onPointerLeave={cancelHold}
           onPointerCancel={cancelHold}
-          onDoubleClick={(e) => {
-            e.preventDefault();
-            cancelHold();
-            onTriggerStaffPin();
-          }}
           onClick={handleClick}
           className="relative z-10 flex flex-col items-center justify-center px-10 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
         >
@@ -283,6 +311,68 @@ export function NixHeader({
           </div>
         )}
       </div>
+
+      {/* Compact Tap-5-Times Push Diagnostic Strip (Patron Header Debug) */}
+      {showPushDebugStrip && (
+        <div className="mx-auto mt-1 mb-1 max-w-sm rounded-xl border border-[#E5B869]/40 bg-[#120A22]/95 px-3 py-2 font-mono text-[10px] leading-relaxed shadow-[0_10px_30px_rgba(0,0,0,0.75)] backdrop-blur-xl">
+          <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-purple-500/20 font-sans">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#F7DC9E]">
+              Push Status
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void push.sendTestPush()}
+                className="px-2 py-0.5 rounded-full bg-[#E5B869]/20 text-[9.5px] font-bold text-[#F7DC9E] hover:bg-[#E5B869]/30"
+              >
+                Send Test Push
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPushDebugStrip(false)}
+                aria-label="Close push status"
+                className="text-[11px] text-purple-300/75 hover:text-white px-1"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-purple-300/75">Standalone:</span>
+            <span className={push.diagnostics.isStandalone ? 'text-emerald-300' : 'text-amber-300'}>
+              {String(push.diagnostics.isStandalone)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-purple-300/75">Permission:</span>
+            <span
+              className={
+                push.diagnostics.permission === 'granted'
+                  ? 'text-emerald-300'
+                  : push.diagnostics.permission === 'denied'
+                  ? 'text-rose-300'
+                  : 'text-amber-300'
+              }
+            >
+              {push.diagnostics.permission}
+            </span>
+          </div>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-purple-300/75 shrink-0">Endpoint:</span>
+            <span
+              className={`text-right break-all ${
+                push.diagnostics.lastError
+                  ? 'text-rose-300'
+                  : push.diagnostics.endpoint
+                  ? 'text-emerald-200'
+                  : 'text-purple-200/70'
+              }`}
+            >
+              {push.diagnostics.endpointPreview}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Full-Width 3-Column Date Grid (Hidden while viewing an active My Pass screen) */}
       {appMode === 'guest' && !hideDateTabs && (

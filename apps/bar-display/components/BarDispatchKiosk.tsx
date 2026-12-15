@@ -1354,47 +1354,76 @@ export function BarDispatchKiosk() {
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      void barPush.enableNotifications();
-                    }}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#E5B869]/10 transition-colors"
-                  >
-                    <div>
-                      <span className="block text-xs font-bold text-[#F7DC9E]">
-                        {barPush.isSubscribed ? 'Push Alerts Active' : 'Enable Push Alerts'}
-                      </span>
-                      <span className="block text-[10px] text-purple-300/70">
-                        Device &amp; chime alerts for incoming VIP tickets
+                  <div className="px-4 py-2.5 bg-black/20 font-mono text-[10px] leading-relaxed space-y-0.5">
+                    <div className="flex items-center justify-between font-sans text-[9.5px] font-bold uppercase tracking-wider text-purple-300/80 mb-0.5">
+                      <span>Push Status</span>
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          barPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
+                        }`}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-purple-300/75">Standalone:</span>
+                      <span
+                        className={
+                          barPush.diagnostics.isStandalone
+                            ? 'text-emerald-300 font-semibold'
+                            : 'text-amber-300 font-semibold'
+                        }
+                      >
+                        {String(barPush.diagnostics.isStandalone)}
                       </span>
                     </div>
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        barPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
-                      }`}
-                    />
-                  </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-purple-300/75">Permission:</span>
+                      <span
+                        className={
+                          barPush.diagnostics.permission === 'granted'
+                            ? 'text-emerald-300 font-semibold'
+                            : barPush.diagnostics.permission === 'denied'
+                            ? 'text-rose-300 font-semibold'
+                            : 'text-amber-300 font-semibold'
+                        }
+                      >
+                        {barPush.diagnostics.permission}
+                      </span>
+                    </div>
+                    <div className="pt-0.5 border-t border-purple-500/15">
+                      <span className="text-purple-300/75 block">Endpoint:</span>
+                      <span
+                        className={`block break-all text-[9.5px] ${
+                          barPush.diagnostics.lastError
+                            ? 'text-rose-300'
+                            : barPush.diagnostics.endpoint
+                            ? 'text-emerald-200'
+                            : 'text-purple-200/70'
+                        }`}
+                      >
+                        {barPush.diagnostics.endpointPreview}
+                      </span>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
-                      void barPush.sendTestAlert();
+                      void barPush.sendTestPush();
                     }}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-purple-500/15 transition-colors"
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#E5B869]/10 transition-colors"
                   >
                     <div>
-                      <span className="block text-xs font-bold text-purple-100">Test Alert</span>
+                      <span className="block text-xs font-bold text-[#F7DC9E]">
+                        Send Test Push
+                      </span>
                       <span className="block text-[10px] text-purple-300/70">
-                        Preview bar chime &amp; notification banner
+                        Verify APNs / FCM delivery &amp; HTTP status
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-extrabold text-purple-200">
-                      Demo
+                    <span className="px-2 py-0.5 rounded-full bg-[#E5B869]/15 text-[10px] font-extrabold text-[#F7DC9E]">
+                      HTTP
                     </span>
                   </button>
 

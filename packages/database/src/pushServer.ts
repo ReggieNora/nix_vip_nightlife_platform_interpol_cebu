@@ -31,6 +31,7 @@ interface PushSubscriptionRow {
 
 export interface PushDeliveryError {
   statusCode?: number;
+  body?: string;
   message: string;
 }
 
@@ -40,6 +41,7 @@ export interface ServerPushResult {
   sent: number;
   failed: number;
   pruned: number;
+  statusCodes?: number[];
   errors?: PushDeliveryError[];
   reason?: string;
 }
@@ -60,8 +62,12 @@ function ensureVapidConfigured(): boolean {
     process.env.VAPID_PUBLIC_KEY ||
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
     ''
-  ).trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  )
+    .trim()
+    .replace(/\s+/g, '');
+  const privateKey = (process.env.VAPID_PRIVATE_KEY || '')
+    .trim()
+    .replace(/\s+/g, '');
   const subject = resolveValidVapidSubject();
 
   if (!publicKey || !privateKey) {
@@ -225,6 +231,7 @@ export async function handleSendPushNotification(
   let sent = 0;
   let failed = 0;
   const expiredIds: string[] = [];
+  const statusCodes: number[] = [];
   const errors: PushDeliveryError[] = [];
 
   await Promise.all(
@@ -247,6 +254,7 @@ export async function handleSendPushNotification(
           }
         );
         sent += 1;
+        statusCodes.push(response.statusCode);
         console.log(
           `[nix-push] delivered app_type=${appType} statusCode=${response.statusCode} endpoint=${row.endpoint.slice(0, 48)}...`
         );
@@ -258,8 +266,9 @@ export async function handleSendPushNotification(
           message?: string;
         };
         const statusCode = pushErr?.statusCode;
+        const errBody = typeof pushErr?.body === 'string' ? pushErr.body.trim() : undefined;
         const errMessage =
-          pushErr?.body ||
+          errBody ||
           pushErr?.message ||
           'Unknown APNs/FCM push delivery error';
         console.error(
@@ -270,6 +279,7 @@ export async function handleSendPushNotification(
         }
         errors.push({
           statusCode,
+          body: errBody,
           message: errMessage,
         });
       }
@@ -287,6 +297,7 @@ export async function handleSendPushNotification(
     sent,
     failed,
     pruned: expiredIds.length,
+    statusCodes: statusCodes.length > 0 ? statusCodes : undefined,
     errors: errors.length > 0 ? errors : undefined,
     reason: failed > 0 && sent === 0 ? 'delivery_failed' : undefined,
   };

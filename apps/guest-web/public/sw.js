@@ -67,13 +67,14 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = payload.title || 'Interpol Cebu • Nix';
+  const title = (typeof payload.title === 'string' && payload.title.trim()) || 'Interpol Cebu • Nix';
+  const body =
+    (typeof payload.body === 'string' && payload.body.trim()) ||
+    'New live update from your VIP station.';
   const options = {
-    body: payload.body || 'New live update from your VIP station.',
+    body,
     icon: '/icon-192x192.png',
     badge: '/icon-192x192.png',
-    tag: payload.tag || 'nix-alert',
-    renotify: true,
     data: {
       url: payload.url || '/',
     },

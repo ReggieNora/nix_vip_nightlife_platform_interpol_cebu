@@ -67,13 +67,14 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = payload.title || 'Nix Bar • Interpol Cebu';
+  const title = (typeof payload.title === 'string' && payload.title.trim()) || 'Nix Bar • Interpol Cebu';
+  const body =
+    (typeof payload.body === 'string' && payload.body.trim()) ||
+    'New VIP drink ticket in the service well.';
   const options = {
-    body: payload.body || 'New VIP drink ticket in the service well.',
+    body,
     icon: '/icon-192x192.png',
     badge: '/icon-192x192.png',
-    tag: payload.tag || 'nix-bar-alert',
-    renotify: true,
     data: {
       url: payload.url || '/',
     },
