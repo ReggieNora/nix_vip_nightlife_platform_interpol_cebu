@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useNixSplashActive } from '@nix/ui/splash';
+import { NixNotificationToast } from '@nix/ui/pwa';
+import { usePushNotifications } from '@nix/database';
 import { EVENT_NIGHTS } from '@/lib/mock-data';
 import type { AppMode } from '@/lib/types';
 
@@ -34,6 +36,7 @@ export function NixHeader({
   const isSplashActive = useNixSplashActive();
   const [holding, setHolding] = useState(false);
   const [guestMenuOpen, setGuestMenuOpen] = useState(false);
+  const push = usePushNotifications({ appType: 'guest' });
 
   useEffect(() => {
     if (!showGuestMenu) {
@@ -224,6 +227,35 @@ export function NixHeader({
                     <span>Reset Demo</span>
                   </button>
                 )}
+                <div className="my-0.5 h-px bg-purple-500/20" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setGuestMenuOpen(false);
+                    void push.enableNotifications();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-[#F7DC9E] hover:bg-[#E5B869]/15 transition-colors flex items-center justify-between gap-2"
+                >
+                  <span>{push.isSubscribed ? 'Alerts Active' : 'Enable Push Alerts'}</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      push.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
+                    }`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setGuestMenuOpen(false);
+                    void push.sendTestAlert();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-purple-200/90 hover:bg-purple-500/20 hover:text-white transition-colors flex items-center justify-between gap-2"
+                >
+                  <span>Test Alert</span>
+                  <span className="text-[10px] text-purple-300/70">Demo</span>
+                </button>
               </div>
             )}
           </div>
@@ -282,6 +314,7 @@ export function NixHeader({
           })}
         </div>
       )}
+      <NixNotificationToast alert={push.activeAlert} onDismiss={push.dismissAlert} />
     </header>
   );
 }

@@ -7,10 +7,12 @@ import {
   INTERPOL_FLOOR_SERVERS,
   MENU_CATEGORIES,
   normalizeBoothCode,
+  sendPushNotification,
   TABLE_PAGE_COOLDOWN_SECONDS,
   useFloorAssignments,
   useLiveMenuCatalog,
   useLiveTickets,
+  usePushNotifications,
   useServerRatings,
   useTablePages,
   useVenueShift,
@@ -18,6 +20,7 @@ import {
   type DrinkCatalogCategory,
   type TablePageKind,
 } from '@nix/database';
+import { NixNotificationToast } from '@nix/ui/pwa';
 import { formatPHP } from '@/lib/mock-data';
 import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 
@@ -237,6 +240,11 @@ export function VipPassOverlay({
   const [sendingKind, setSendingKind] = useState<TablePageKind | null>(null);
   const [slaDemoMode, setSlaDemoMode] = useState(false);
   const [slaForceOverflow, setSlaForceOverflow] = useState(false);
+  const slaNotifiedOrderRef = useRef<string | null>(null);
+  const guestPush = usePushNotifications({
+    appType: 'guest',
+    tableId: booking?.tableId ?? null,
+  });
   const [drawerPanelTab, setDrawerPanelTab] = useState<'tab' | 'menu'>('tab');
   const [flipBarBeat, setFlipBarBeat] = useState<'tab' | 'consumable'>('tab');
   const [flipBarPaused, setFlipBarPaused] = useState(false);
@@ -753,6 +761,59 @@ export function VipPassOverlay({
     }
   }, [visibleDeliveredHistory.length, latestDeliveredId]);
 
+  // Trigger push + in-app alert when an in-flight order crosses the SLA delay threshold
+  useEffect(() => {
+    if (!open || !booking || !isCheckedIn || !activeOrderTracker) {
+      if (!activeOrderTracker) {
+        slaNotifiedOrderRef.current = null;
+      }
+      return;
+    }
+    const isStillPouring =
+      activeOrderTracker.stageIndex === 0 || activeOrderTracker.stageIndex === 1;
+    if (!isStillPouring) return;
+
+    const elapsedSec = Math.max(0, Math.floor((nowMs - activeOrderTracker.createdAtMs) / 1000));
+    const thresholdSec = slaDemoMode
+      ? ORDER_PREP_SLA_DEMO_SECONDS
+      : ORDER_PREP_SLA_SECONDS;
+    const isDelayed = slaForceOverflow || elapsedSec >= thresholdSec;
+    const orderFingerprint = activeOrderTracker.ticketKeys.join('|');
+
+    if (isDelayed && slaNotifiedOrderRef.current !== orderFingerprint) {
+      slaNotifiedOrderRef.current = orderFingerprint;
+      const serverName = boothInfo?.assignedServer.name ?? 'your server';
+      guestPush.triggerInAppAlert(
+        {
+          title: 'Sorry for the Wait',
+          body: `Your order is taking longer than usual — we alerted ${serverName} to check on it.`,
+          accent: 'gold',
+        },
+        'urgent'
+      );
+      void sendPushNotification({
+        appType: 'staff',
+        staffId: boothInfo?.assignedServer.name ?? null,
+        tableId: booking.tableId,
+        title: `SLA Delay • ${booking.tableName}`,
+        body: `${activeOrderTracker.summaryLabel} exceeded prep SLA — please check bar.`,
+        tag: `sla-${booking.tableId}`,
+        urgent: true,
+        accent: 'rose',
+      });
+    }
+  }, [
+    open,
+    booking,
+    isCheckedIn,
+    activeOrderTracker,
+    nowMs,
+    slaDemoMode,
+    slaForceOverflow,
+    boothInfo?.assignedServer.name,
+    guestPush,
+  ]);
+
   // Briefly flash "Delivered ✓" (~1.5s), then smoothly decay into the compact muted bottom history strip
   useEffect(() => {
     if (!open || !booking || !isCheckedIn) return;
@@ -1076,6 +1137,17 @@ export function VipPassOverlay({
           : `Sent "${created.label}" to ${serverName}`,
         'success'
       );
+
+      void sendPushNotification({
+        appType: 'staff',
+        staffId: serverName,
+        tableId: booking.tableId,
+        title: `${booking.tableName} • ${created.label}`,
+        body: `${booking.guestName} requested ${created.label} (${boothInfo.assignedServer.name})`,
+        tag: `page-${booking.tableId}-${kind}`,
+        urgent: true,
+        accent: 'gold',
+      });
     } finally {
       setSendingKind(null);
     }
@@ -3592,6 +3664,10 @@ export function VipPassOverlay({
           </div>
         </div>
       )}
+      <NixNotificationToast
+        alert={guestPush.activeAlert}
+        onDismiss={guestPush.dismissAlert}
+      />
     </div>
   );
 }

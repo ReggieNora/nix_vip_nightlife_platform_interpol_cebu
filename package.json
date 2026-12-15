@@ -17,7 +17,11 @@
     "dev:bar": "turbo dev --filter=@nix/bar-display"
   },
   "devDependencies": {
+    "@types/web-push": "^3.6.4",
     "turbo": "^2.5.0",
     "typescript": "^5.8.2"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
   }
 }

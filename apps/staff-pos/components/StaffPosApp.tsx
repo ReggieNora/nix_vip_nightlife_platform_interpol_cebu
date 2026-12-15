@@ -12,10 +12,12 @@ import {
   parseCartSkuKey,
   resolveCartLineItem,
   resolveFloorServer,
+  sendPushNotification,
   syncPilotApprovedComps,
   useFloorAssignments,
   useLiveMenuCatalog,
   useLiveTickets,
+  usePushNotifications,
   useServerRatings,
   useTablePages,
   useVenueShift,
@@ -26,6 +28,7 @@ import {
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { useNixSplashActive } from '@nix/ui/splash';
+import { NixNotificationToast } from '@nix/ui/pwa';
 import { CompDiscountModal } from './CompDiscountModal';
 import {
   COMP_REQUESTS_STORAGE_KEY,
@@ -462,6 +465,11 @@ export function StaffPosApp() {
     venueId: INTERPOL_CEBU_BRAND.venueId,
     pollIntervalMs: 2500,
     enabled: Boolean(staffName),
+  });
+
+  const staffPush = usePushNotifications({
+    appType: 'staff',
+    staffId: staffName || null,
   });
 
   const {
@@ -1368,6 +1376,22 @@ export function StaffPosApp() {
         );
       } else {
         showToast(`Dispatched ${activeTable.code} order to Bar Kiosk!`, 'success');
+        const firstItem = cartItems[0];
+        const summary =
+          cartItems.length > 1 && firstItem
+            ? `${firstItem.qty}× ${firstItem.name} +${cartItems.length - 1} more`
+            : firstItem
+            ? `${firstItem.qty}× ${firstItem.name}`
+            : 'New VIP bottle order';
+        void sendPushNotification({
+          appType: 'bar',
+          tableId: activeTable.code,
+          title: `New VIP Ticket • ${activeTable.code}`,
+          body: `${summary} (by ${staffName || 'Server'})`,
+          tag: `bar-order-${activeTable.code}`,
+          urgent: true,
+          accent: 'gold',
+        });
       }
       return true;
     } finally {
@@ -1884,6 +1908,40 @@ export function StaffPosApp() {
                           </button>
                         </div>
                       )}
+
+                      {/* 1. Connection & Sync Status + Push Alerts */}
+                      <div className="p-1.5 space-y-0.5 bg-midnight/35">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            void staffPush.enableNotifications();
+                          }}
+                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-[#F7DC9E] hover:bg-[#E5B869]/15 transition-colors"
+                        >
+                          <span>
+                            {staffPush.isSubscribed ? 'Push Alerts Active' : 'Enable Push Alerts'}
+                          </span>
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              staffPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            void staffPush.sendTestAlert();
+                          }}
+                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
+                        >
+                          <span>Test Alert</span>
+                          <span className="text-[10px] text-purple-300/75">Demo Chime</span>
+                        </button>
+                      </div>
 
                       {/* 1. Connection & Sync Status */}
                       <div className="p-3 space-y-2 bg-midnight/45">
@@ -2761,6 +2819,11 @@ export function StaffPosApp() {
       <ShiftClockOutSummaryModal
         summary={clockOutSummary}
         onDone={() => setClockOutSummary(null)}
+      />
+
+      <NixNotificationToast
+        alert={staffPush.activeAlert}
+        onDismiss={staffPush.dismissAlert}
       />
     </>
   );

@@ -7,13 +7,16 @@ import {
   INTERPOL_VIP_TABLES,
   isSpiritBottleCategory,
   readLocalApprovedComps,
+  sendPushNotification,
   useLiveTickets,
+  usePushNotifications,
   useVenueShift,
   VIP_DRINK_CATALOG,
   type DrinkTicket,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { useNixSplashActive } from '@nix/ui/splash';
+import { NixNotificationToast } from '@nix/ui/pwa';
 import { BarLastCallModal } from './BarLastCallModal';
 import { BarReconcileModal, type BarEodSummary } from './BarReconcileModal';
 import { RecentlyClearedDrawer } from './RecentlyClearedDrawer';
@@ -371,6 +374,7 @@ function playBumpConfirmTone(audioCtxRef: React.MutableRefObject<AudioContext | 
 
 export function BarDispatchKiosk() {
   const isSplashActive = useNixSplashActive();
+  const barPush = usePushNotifications({ appType: 'bar' });
   const {
     tickets,
     supabaseSyncStatus,
@@ -688,6 +692,34 @@ export function BarDispatchKiosk() {
       }
 
       await markReady(ticket.idempotency_key);
+
+      const firstItem = ticket.items[0];
+      const itemSummary =
+        ticket.items.length > 1 && firstItem
+          ? `${firstItem.qty}× ${firstItem.name} +${ticket.items.length - 1} more`
+          : firstItem
+          ? `${firstItem.qty}× ${firstItem.name}`
+          : 'VIP drink order';
+
+      void sendPushNotification({
+        appType: 'staff',
+        staffId: ticket.staff_name,
+        tableId: ticket.table_id,
+        title: `Order Ready • ${ticket.table_id}`,
+        body: `${itemSummary} ready at Service Well for ${serverShort}`,
+        tag: `ready-staff-${ticket.idempotency_key}`,
+        urgent: true,
+        accent: 'emerald',
+      });
+
+      void sendPushNotification({
+        appType: 'guest',
+        tableId: ticket.table_id,
+        title: `Drinks Ready • ${ticket.table_id}`,
+        body: `${itemSummary} is ready and heading to your booth.`,
+        tag: `ready-guest-${ticket.idempotency_key}`,
+        accent: 'emerald',
+      });
     },
     [activeTickets, markReady, soundEnabled]
   );
@@ -1305,6 +1337,50 @@ export function BarDispatchKiosk() {
                     </div>
                     <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-extrabold text-purple-200 tabular-nums">
                       {recentlyBumpedTickets.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      void barPush.enableNotifications();
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#E5B869]/10 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-[#F7DC9E]">
+                        {barPush.isSubscribed ? 'Push Alerts Active' : 'Enable Push Alerts'}
+                      </span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        Device &amp; chime alerts for incoming VIP tickets
+                      </span>
+                    </div>
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        barPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
+                      }`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      void barPush.sendTestAlert();
+                    }}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-purple-500/15 transition-colors"
+                  >
+                    <div>
+                      <span className="block text-xs font-bold text-purple-100">Test Alert</span>
+                      <span className="block text-[10px] text-purple-300/70">
+                        Preview bar chime &amp; notification banner
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-extrabold text-purple-200">
+                      Demo
                     </span>
                   </button>
 
@@ -2386,6 +2462,11 @@ export function BarDispatchKiosk() {
         closingLabel={closingWindow.closingLabel}
         onClose={() => setLastCallModalOpen(false)}
         onActivateLastCall={handleActivateLastCallConfirm}
+      />
+
+      <NixNotificationToast
+        alert={barPush.activeAlert}
+        onDismiss={barPush.dismissAlert}
       />
     </main>
   );

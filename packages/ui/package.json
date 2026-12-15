@@ -6,7 +6,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./splash": "./src/NixSplashIntro.tsx"
+    "./splash": "./src/NixSplashIntro.tsx",
+    "./pwa": "./src/InstallPwaBanner.tsx"
   },
   "peerDependencies": {
     "react": "^19.0.0"
