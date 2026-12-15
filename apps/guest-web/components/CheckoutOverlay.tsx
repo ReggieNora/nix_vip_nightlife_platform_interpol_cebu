@@ -451,7 +451,7 @@ export function CheckoutOverlay({
                     aria-disabled={isOutOfStock}
                     className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[104px] flex flex-col justify-between transition-all ${
                       isOutOfStock
-                        ? 'opacity-45 grayscale border-rose-500/45'
+                        ? 'opacity-50 grayscale border-white/15'
                         : qty > 0
                           ? 'border-purple-400 bg-[#120B24] shadow-[0_0_16px_rgba(168,85,247,0.32)]'
                           : 'border-purple-900/40'
@@ -477,6 +477,24 @@ export function CheckoutOverlay({
                       </>
                     )}
 
+                    {isOutOfStock && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 right-0 w-[60%] z-20 flex items-center justify-center"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          className="w-10 h-10 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                        </svg>
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       disabled={isOutOfStock}
@@ -490,23 +508,13 @@ export function CheckoutOverlay({
                       }`}
                     >
                       <div className="flex items-start justify-between gap-1">
-                        <span
-                          className={`font-display font-bold text-[11.5px] leading-snug max-w-[78%] drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)] ${
-                            isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
-                          }`}
-                        >
+                        <span className="font-display font-bold text-[11.5px] leading-snug max-w-[78%] drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)] text-white">
                           {b.name}
                         </span>
-                        {isOutOfStock ? (
-                          <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/35 border border-rose-400/70 text-[8px] font-extrabold uppercase tracking-wider text-rose-100">
-                            86&apos;D
+                        {!isOutOfStock && qty > 0 && (
+                          <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-400 text-midnight font-extrabold text-[9.5px] flex items-center justify-center tabular-nums">
+                            {qty}
                           </span>
-                        ) : (
-                          qty > 0 && (
-                            <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-400 text-midnight font-extrabold text-[9.5px] flex items-center justify-center tabular-nums">
-                              {qty}
-                            </span>
-                          )
                         )}
                       </div>
                       <span className="font-display font-extrabold text-xs text-white tabular-nums drop-shadow-[0_1px_6px_rgba(5,3,10,0.95)]">

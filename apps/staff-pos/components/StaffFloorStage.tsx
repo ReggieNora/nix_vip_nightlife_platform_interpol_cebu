@@ -2859,7 +2859,7 @@ export function StaffFloorStage({
                           hasVariants || hasShot ? 'min-h-[126px]' : 'min-h-[108px]'
                         } ${
                           isOutOfStock
-                            ? 'border-rose-500/40 opacity-65'
+                            ? 'border-white/15 grayscale opacity-50'
                             : totalItemQty > 0
                               ? isFocusedOwners
                                 ? 'border-[#E5B869] bg-[#1A1308]'
@@ -2885,7 +2885,7 @@ export function StaffFloorStage({
                               }
                               className={`pointer-events-none select-none absolute inset-y-0 right-0 h-full w-[62%] object-contain object-right-bottom mix-blend-lighten transition-transform duration-300 ease-out ${
                                 isOutOfStock
-                                  ? 'opacity-30 grayscale'
+                                  ? 'opacity-70 grayscale'
                                   : 'opacity-95 group-hover:scale-105'
                               }`}
                             />
@@ -2893,12 +2893,30 @@ export function StaffFloorStage({
                               aria-hidden="true"
                               className="pointer-events-none absolute inset-0"
                               style={{
-                                background: isOutOfStock
-                                  ? 'linear-gradient(105deg, rgba(16, 6, 18, 0.94) 38%, rgba(16, 6, 18, 0.72) 100%)'
-                                  : 'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.56) 62%, rgba(7, 4, 14, 0.12) 100%)',
+                                background:
+                                  'linear-gradient(105deg, rgba(7, 4, 14, 0.95) 34%, rgba(7, 4, 14, 0.56) 62%, rgba(7, 4, 14, 0.12) 100%)',
                               }}
                             />
                           </>
+                        )}
+
+                        {/* Clean Circle-Cross-Out Overlay Centered Over Bottle Image */}
+                        {isOutOfStock && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 right-0 w-[62%] z-20 flex items-center justify-center"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              strokeWidth="2.25"
+                              strokeLinecap="round"
+                              className="w-10 h-10 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                            >
+                              <circle cx="12" cy="12" r="9" />
+                              <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                            </svg>
+                          </div>
                         )}
 
                         <button
@@ -2913,52 +2931,36 @@ export function StaffFloorStage({
                             isOutOfStock ? 'pointer-events-none' : ''
                           }`}
                         >
-                          {/* Top-Left Bold White Title + Out-of-Stock / Cart Qty Badge */}
+                          {/* Top-Left Bold White Title + Cart Qty Badge */}
                           <div className="flex items-start justify-between gap-1">
-                            <span
-                              className={`font-display font-bold text-[12px] leading-snug drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)] max-w-[78%] ${
-                                isOutOfStock ? 'text-rose-200/80 line-through' : 'text-white'
-                              }`}
-                            >
+                            <span className="font-display font-bold text-[12px] leading-snug drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)] max-w-[78%] text-white">
                               {item.shortName}
                             </span>
-                            {isOutOfStock ? (
-                              <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/30 border border-rose-400/70 text-[8.5px] font-extrabold uppercase tracking-wider text-rose-100">
-                                86&apos;D / OUT OF STOCK
+                            {!isOutOfStock && totalItemQty > 0 && (
+                              <span
+                                className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow ${
+                                  isFocusedOwners
+                                    ? 'bg-[#E5B869] text-[#140D04]'
+                                    : 'bg-purple-400 text-midnight'
+                                }`}
+                              >
+                                {totalItemQty}
                               </span>
-                            ) : (
-                              totalItemQty > 0 && (
-                                <span
-                                  className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full font-extrabold text-[10px] flex items-center justify-center tabular-nums shadow ${
-                                    isFocusedOwners
-                                      ? 'bg-[#E5B869] text-[#140D04]'
-                                      : 'bg-purple-400 text-midnight'
-                                  }`}
-                                >
-                                  {totalItemQty}
-                                </span>
-                              )
                             )}
                           </div>
 
                           {/* Bottom-Left Bold White ₱ Price */}
                           <div className="flex items-end justify-between gap-1">
-                            {isOutOfStock ? (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-600/90 border border-rose-300/60 text-[8.5px] font-extrabold uppercase text-white">
-                                86&apos;D / SOLD OUT
+                            <div className="flex flex-col">
+                              <span className="font-display font-extrabold text-[13px] text-white tabular-nums drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)]">
+                                {formatPhpCurrency(displayPrice)}
                               </span>
-                            ) : (
-                              <div className="flex flex-col">
-                                <span className="font-display font-extrabold text-[13px] text-white tabular-nums drop-shadow-[0_1px_8px_rgba(5,3,10,0.98)]">
-                                  {formatPhpCurrency(displayPrice)}
+                              {hasShot && (
+                                <span className="text-[9px] font-semibold text-purple-300/80 leading-none mt-0.5">
+                                  {serveMode === 'shot' ? 'Per Shot' : 'Full Bottle'}
                                 </span>
-                                {hasShot && (
-                                  <span className="text-[9px] font-semibold text-purple-300/80 leading-none mt-0.5">
-                                    {serveMode === 'shot' ? 'Per Shot' : 'Full Bottle'}
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                              )}
+                            </div>
                           </div>
                         </button>
 

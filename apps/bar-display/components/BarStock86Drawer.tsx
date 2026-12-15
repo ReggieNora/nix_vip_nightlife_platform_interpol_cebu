@@ -175,7 +175,7 @@ export function BarStock86Drawer({
                     }}
                     className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[118px] text-left flex flex-col justify-between p-3 transition-all active:scale-[0.98] ${
                       is86
-                        ? 'opacity-55 grayscale border-rose-400/60 shadow-[0_0_18px_rgba(244,63,94,0.16)]'
+                        ? 'opacity-50 grayscale border-white/15 hover:border-white/30'
                         : 'border-purple-900/50 hover:border-purple-400/55'
                     }`}
                   >
@@ -203,20 +203,31 @@ export function BarStock86Drawer({
                       </>
                     )}
 
-                    {/* Top Row: Title + 86'D / IN STOCK Status Badge */}
-                    <div className="relative z-10 flex items-start justify-between gap-2">
-                      <span
-                        className={`font-display font-bold text-xs leading-snug max-w-[74%] ${
-                          is86 ? 'text-rose-100 line-through' : 'text-white'
-                        }`}
+                    {/* Clean Circle-Cross-Out Overlay Centered Over Bottle Image */}
+                    {is86 && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 right-0 w-[58%] z-20 flex items-center justify-center"
                       >
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          className="w-11 h-11 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                        </svg>
+                      </div>
+                    )}
+
+                    {/* Top Row: Clean Legible Title */}
+                    <div className="relative z-10 flex items-start justify-between gap-2">
+                      <span className="font-display font-bold text-xs leading-snug max-w-[74%] text-white">
                         {item.shortName || item.name}
                       </span>
-                      {is86 ? (
-                        <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/35 border border-rose-400/75 text-[9px] font-extrabold uppercase tracking-wider text-rose-100">
-                          86&apos;D
-                        </span>
-                      ) : (
+                      {!is86 && (
                         <span className="shrink-0 w-2 h-2 mt-1 rounded-full bg-emerald-400/80" />
                       )}
                     </div>
@@ -226,11 +237,7 @@ export function BarStock86Drawer({
                       <span className="font-display font-extrabold text-sm text-white tabular-nums">
                         {formatPhpCurrency(item.bottle_price)}
                       </span>
-                      <span
-                        className={`text-[9.5px] font-bold uppercase tracking-wider ${
-                          is86 ? 'text-rose-200' : 'text-purple-300/65 group-hover:text-purple-100'
-                        }`}
-                      >
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300/65 group-hover:text-purple-100">
                         {is86 ? 'Tap to Restock' : 'Tap to 86'}
                       </span>
                     </div>

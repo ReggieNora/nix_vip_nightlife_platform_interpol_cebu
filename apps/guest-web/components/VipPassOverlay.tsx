@@ -3233,16 +3233,28 @@ export function VipPassOverlay({
                             }}
                             className={`group relative overflow-hidden rounded-2xl border bg-[#07040E] min-h-[108px] flex flex-col justify-between p-2.5 ${
                               isSoldOut
-                                ? 'opacity-45 grayscale border-rose-500/45 pointer-events-none select-none'
+                                ? 'opacity-50 grayscale border-white/15 pointer-events-none select-none'
                                 : isOwnersTable
                                   ? 'border-[#E5B869]/25'
                                   : 'border-purple-900/40'
                             }`}
                           >
                             {isSoldOut && (
-                              <span className="absolute top-2 right-2 z-20 px-1.5 py-0.5 rounded-md bg-rose-500/30 border border-rose-400/70 text-[8.5px] font-extrabold uppercase tracking-wider text-rose-100">
-                                86&apos;D / OUT OF STOCK
-                              </span>
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 right-0 w-[62%] z-20 flex items-center justify-center"
+                              >
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  strokeWidth="2.25"
+                                  strokeLinecap="round"
+                                  className="w-10 h-10 stroke-white/70 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]"
+                                >
+                                  <circle cx="12" cy="12" r="9" />
+                                  <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                                </svg>
+                              </div>
                             )}
                             {item.imageUrl && (
                               <>
