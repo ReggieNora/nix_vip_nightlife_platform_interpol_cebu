@@ -400,6 +400,11 @@ export function StaffPosApp() {
   const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [superAdminMode, setSuperAdminMode] = useState<'master' | 'sandbox'>('master');
+  const [activeUserRole, setActiveUserRole] = useState<
+    'super_admin' | 'owner' | 'gm' | 'staff'
+  >('owner');
+  const [terminalLocked, setTerminalLocked] = useState(false);
+  const [shiftIgnited, setShiftIgnited] = useState(false);
   const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
   const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>('interpol-cebu');
   const [teamModalOpen, setTeamModalOpen] = useState(false);
@@ -455,6 +460,7 @@ export function StaffPosApp() {
     updateVenueLogoUrl,
     saveVenueTables,
     addVenueMember,
+    updateMemberPin,
     removeVenueMember,
   } = useMultiTenantPlatform({ enabled: true });
 
@@ -478,7 +484,9 @@ export function StaffPosApp() {
 
       if (isSuperAdminEmail(cleanEmail)) {
         setIsSuperAdmin(true);
+        setActiveUserRole('super_admin');
         setSuperAdminMode('master');
+        setTerminalLocked(false);
         setOwnerUnlocked(true);
         setStaffName('Nix Master');
         setActiveTab('owner');
@@ -487,15 +495,32 @@ export function StaffPosApp() {
       }
 
       setIsSuperAdmin(false);
-      const matchedVenue = tenantVenues.find(
+      // Check if email matches an Owner venue or a GM venue_member
+      const matchedOwnerVenue = tenantVenues.find(
         (v) => !v.is_demo && v.owner_email?.toLowerCase() === cleanEmail
       );
-      if (!matchedVenue || !matchedVenue.onboarding_completed) {
+      const matchedGmMember = tenantMembers.find(
+        (m) =>
+          m.active !== false &&
+          (m.role === 'gm' || m.role === 'manager') &&
+          m.email.toLowerCase() === cleanEmail
+      );
+      const matchedVenue =
+        matchedOwnerVenue ||
+        (matchedGmMember
+          ? tenantVenues.find((v) => v.id === matchedGmMember.venue_id)
+          : undefined);
+
+      if (!matchedVenue || (!matchedVenue.onboarding_completed && matchedOwnerVenue)) {
+        setActiveUserRole('owner');
         setShowOnboardingWizard(true);
       } else {
+        const resolvedRole = matchedOwnerVenue ? 'owner' : 'gm';
+        setActiveUserRole(resolvedRole);
         setActiveTenantVenueId(matchedVenue.id);
+        setTerminalLocked(false);
         setOwnerUnlocked(true);
-        setStaffName(matchedVenue.name);
+        setStaffName(matchedGmMember ? matchedGmMember.full_name : matchedVenue.name);
         setActiveTab('owner');
         setShowOnboardingWizard(false);
       }
@@ -1850,8 +1875,16 @@ export function StaffPosApp() {
           <StaffPinGate
             key={pinGateResetNonce}
             resetNonce={pinGateResetNonce}
+            terminalLocked={terminalLocked}
+            activeVenueName={activeTenantVenue?.name || 'Interpol'}
+            activeVenueLogoUrl={activeTenantVenue?.logo_url ?? null}
+            isDemoVenue={isDemoVenue}
+            venueMembers={tenantMembers.filter((m) => m.venue_id === scopedVenueId)}
             attendanceRecords={attendanceRecords}
             onOrbClockIn={handleOrbClockIn}
+            onResetMemberPin={(memberId, nextPin) =>
+              updateMemberPin(memberId, scopedVenueId, nextPin)
+            }
             onUnlock={(name, options) => {
               unlockStaffAudio(audioCtxRef);
               initializedTicketsRef.current = false;
@@ -1859,8 +1892,11 @@ export function StaffPosApp() {
               alertedReadyKeysRef.current.clear();
               setPickupAlertQueue([]);
               setClockOutSummary(null);
+              setTerminalLocked(false);
               setStaffName(name);
-              if (options?.isOwner) {
+              const resolvedRole = options?.role || (options?.isOwner ? 'owner' : 'staff');
+              setActiveUserRole(resolvedRole);
+              if (options?.isOwner || resolvedRole === 'owner' || resolvedRole === 'gm') {
                 setOwnerUnlocked(true);
                 setClockModalOpen(false);
                 setWelcomeModalOpen(false);
@@ -2438,12 +2474,13 @@ export function StaffPosApp() {
                         </div>
                       )}
 
-                      {/* 3. Switch Staff / Lock Screen */}
+                      {/* 3. Mid-Shift Terminal Lock (Numeric Staff/GM PIN Pad — No OAuth Re-Prompt) */}
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
                           setHeaderMenuOpen(false);
+                          setTerminalLocked(true);
                           setStaffName(null);
                           setPinGateResetNonce((n) => n + 1);
                           setOwnerUnlocked(false);
@@ -2457,13 +2494,13 @@ export function StaffPosApp() {
                       >
                         <div>
                           <span className="block text-xs font-bold text-white">
-                            Lock / Switch Staff
+                            Lock Terminal
                           </span>
                           <span className="block text-[10px] text-purple-300/75">
-                            Marco • Ken • Elena • Bea • Owner
+                            PIN unlock for Owner, GM &amp; Staff
                           </span>
                         </div>
-                        <span className="text-[10px] font-bold text-purple-300">Lock</span>
+                        <span className="text-[10px] font-bold text-purple-300">PIN</span>
                       </button>
 
                       {/* 4. Reset Demo */}
@@ -2506,6 +2543,9 @@ export function StaffPosApp() {
                           }
                           setOauthUserEmail(null);
                           setIsSuperAdmin(false);
+                          setTerminalLocked(false);
+                          setActiveUserRole('owner');
+                          setShiftIgnited(false);
                           setSuperAdminMode('master');
                           setOwnerUnlocked(false);
                           setOwnerPinModalOpen(false);
@@ -3127,6 +3167,12 @@ export function StaffPosApp() {
                 barReconciledBy={venueShift.reconciled_by}
                 isDemoVenue={isDemoVenue}
                 venueMembers={tenantMembers.filter((m) => m.venue_id === scopedVenueId)}
+                userRole={activeUserRole}
+                shiftIgnited={isDemoVenue ? true : shiftIgnited}
+                onIgniteShift={() => {
+                  setShiftIgnited(true);
+                  showToast('Shift Ignited — Tonight’s VIP service is live!', 'success');
+                }}
                 isSuperAdmin={isSuperAdmin}
                 superAdminEmail={oauthUserEmail}
                 onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
@@ -3463,14 +3509,15 @@ export function StaffPosApp() {
                 >
                   <option value="server">Server</option>
                   <option value="bartender">Bartender</option>
-                  <option value="manager">Manager</option>
+                  <option value="manager">Door Host / Manager</option>
+                  <option value="gm">GM</option>
                 </select>
                 <input
                   type="text"
-                  maxLength={4}
+                  maxLength={6}
                   value={newTeamPin}
                   onChange={(e) => setNewTeamPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder="PIN"
+                  placeholder="4–6 digit PIN"
                   className="px-2 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white font-mono"
                 />
               </div>

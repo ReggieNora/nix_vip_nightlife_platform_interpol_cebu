@@ -20,6 +20,14 @@ interface SuperAdminTenantsPanelProps {
     feeRateBps: number,
     setupFeePhp: number
   ) => Promise<void>;
+  onProvisionVenue: (params: {
+    name: string;
+    ownerEmail: string;
+    city: string;
+    timezone: string;
+    feeRateBps: number;
+    setupFeePhp: number;
+  }) => Promise<VenueRecord>;
   onDeleteTenant: (venueId: string) => Promise<void>;
   onToast: (message: string, tone?: 'info' | 'success' | 'warn') => void;
 }
@@ -38,9 +46,18 @@ export function SuperAdminTenantsPanel({
   onToggleFeatureFlag,
   onUpdateVenueStatus,
   onUpdateVenuePricing,
+  onProvisionVenue,
   onDeleteTenant,
   onToast,
 }: SuperAdminTenantsPanelProps) {
+  const [provisionOpen, setProvisionOpen] = useState(false);
+  const [provName, setProvName] = useState('');
+  const [provOwnerEmail, setProvOwnerEmail] = useState('');
+  const [provCity, setProvCity] = useState('Cebu City');
+  const [provTimezone, setProvTimezone] = useState('Asia/Manila');
+  const [provFeeBps, setProvFeeBps] = useState('250');
+  const [provSetupFee, setProvSetupFee] = useState('0');
+  const [provisioning, setProvisioning] = useState(false);
   const [transferTargetVenueId, setTransferTargetVenueId] = useState<string | null>(null);
   const [newOwnerEmail, setNewOwnerEmail] = useState('');
   const [pricingVenueId, setPricingVenueId] = useState<string | null>(null);
@@ -79,7 +96,7 @@ export function SuperAdminTenantsPanel({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
             Master Control • Tenants
@@ -88,7 +105,124 @@ export function SuperAdminTenantsPanel({
             Onboarded Clubs &amp; Demo Sandbox ({visibleVenues.length})
           </h3>
         </div>
+        <button
+          type="button"
+          onClick={() => setProvisionOpen((prev) => !prev)}
+          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
+        >
+          {provisionOpen ? 'Close' : '+ Provision New Venue'}
+        </button>
       </div>
+
+      {provisionOpen && (
+        <div className="rounded-xl bg-[#161108]/95 border border-[#E5B869]/55 p-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F7DC9E]">
+              White-Glove Tenant Provisioning
+            </span>
+            <span className="text-[9.5px] text-[#C8B99E]">₱0 Blank • NIX Default</span>
+          </div>
+
+          <input
+            type="text"
+            value={provName}
+            onChange={(e) => setProvName(e.target.value)}
+            placeholder="Club / Venue Name (e.g. Tinyclub Cebu)"
+            className="w-full px-2.5 py-2 rounded-lg bg-[#080412] border border-[#E5B869]/35 text-xs text-white"
+          />
+          <input
+            type="email"
+            value={provOwnerEmail}
+            onChange={(e) => setProvOwnerEmail(e.target.value)}
+            placeholder="Owner Google Email (e.g. owner@tinyclub.ph)"
+            className="w-full px-2.5 py-2 rounded-lg bg-[#080412] border border-[#E5B869]/35 text-xs text-white"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={provCity}
+              onChange={(e) => setProvCity(e.target.value)}
+              placeholder="City"
+              className="px-2.5 py-1.5 rounded-lg bg-[#080412] border border-purple-400/25 text-xs text-white"
+            />
+            <input
+              type="text"
+              value={provTimezone}
+              onChange={(e) => setProvTimezone(e.target.value)}
+              placeholder="Timezone"
+              className="px-2.5 py-1.5 rounded-lg bg-[#080412] border border-purple-400/25 text-xs text-white"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <span className="text-[8.5px] uppercase text-purple-300/75 block mb-0.5">
+                Platform Fee (bps)
+              </span>
+              <input
+                type="number"
+                min="0"
+                max="5000"
+                value={provFeeBps}
+                onChange={(e) => setProvFeeBps(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#080412] border border-purple-400/25 text-xs text-white tabular-nums"
+              />
+            </div>
+            <div>
+              <span className="text-[8.5px] uppercase text-purple-300/75 block mb-0.5">
+                Setup Fee (₱)
+              </span>
+              <input
+                type="number"
+                min="0"
+                value={provSetupFee}
+                onChange={(e) => setProvSetupFee(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#080412] border border-purple-400/25 text-xs text-white tabular-nums"
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={provisioning || !provName.trim() || !provOwnerEmail.trim()}
+            onClick={async () => {
+              setProvisioning(true);
+              try {
+                const bps = Math.max(0, Number(provFeeBps) || 250);
+                const setup = Math.max(0, Number(provSetupFee) || 0);
+                const created = await onProvisionVenue({
+                  name: provName.trim(),
+                  ownerEmail: provOwnerEmail.trim(),
+                  city: provCity.trim() || 'Cebu City',
+                  timezone: provTimezone.trim() || 'Asia/Manila',
+                  feeRateBps: bps,
+                  setupFeePhp: setup,
+                });
+                void handleServerAdminAction(
+                  created.id,
+                  {
+                    action: 'provision_venue',
+                    name: created.name,
+                    city: created.city,
+                    timezone: created.timezone,
+                    ownerEmail: created.owner_email,
+                    feeRateBps: bps,
+                    setupFeePhp: setup,
+                  },
+                  `Provisioned ${created.name} for ${created.owner_email}`
+                );
+                setProvName('');
+                setProvOwnerEmail('');
+                setProvisionOpen(false);
+              } finally {
+                setProvisioning(false);
+              }
+            }}
+            className="w-full py-2.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-400 text-[#04140D] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+          >
+            {provisioning ? 'Provisioning Venue…' : 'Create & Link Owner Email ✓'}
+          </button>
+        </div>
+      )}
 
       <div className="space-y-2.5">
         {visibleVenues.map((venue) => {

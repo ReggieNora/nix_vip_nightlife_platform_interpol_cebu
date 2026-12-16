@@ -14,6 +14,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       actorEmail?: string;
       action:
+        | 'provision_venue'
         | 'set_status'
         | 'toggle_flag'
         | 'transfer_owner'
@@ -21,6 +22,10 @@ export async function POST(request: Request) {
         | 'update_pricing'
         | 'delete_tenant';
       venueId: string;
+      name?: string;
+      city?: string;
+      timezone?: string;
+      ownerEmail?: string;
       status?: VenueStatus;
       featureFlags?: VenueFeatureFlags;
       newOwnerEmail?: string;
@@ -42,6 +47,34 @@ export async function POST(request: Request) {
     }
 
     const nowIso = new Date().toISOString();
+
+    if (body.action === 'provision_venue' && body.name && body.ownerEmail) {
+      const cleanEmail = body.ownerEmail.trim().toLowerCase();
+      const venueRow = {
+        id: body.venueId,
+        name: body.name.trim(),
+        slug: body.venueId,
+        city: (body.city || 'Cebu City').trim(),
+        timezone: (body.timezone || 'Asia/Manila').trim(),
+        is_demo: false,
+        onboarding_completed: false,
+        status: 'active',
+        fee_rate_bps: Math.max(0, Number(body.feeRateBps ?? 250)),
+        setup_fee_php: Math.max(0, Number(body.setupFeePhp ?? 0)),
+        owner_email: cleanEmail,
+        logo_url: null,
+        updated_at: nowIso,
+      };
+      await supabase.from('venues').upsert(venueRow, { onConflict: 'id' });
+      await supabase.from('venue_members').insert({
+        venue_id: body.venueId,
+        email: cleanEmail,
+        full_name: `${body.name.trim()} Owner`,
+        role: 'owner',
+        active: true,
+      });
+      return NextResponse.json({ ok: true, action: 'provision_venue', venue: venueRow });
+    }
 
     if (body.action === 'set_status' && body.status) {
       await supabase
