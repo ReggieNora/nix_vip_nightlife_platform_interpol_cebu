@@ -37,7 +37,6 @@ export function NixMasterConsole({
     toggleVenueFeatureFlag,
     updateVenueStatus,
     updateVenuePricing,
-    provisionNewVenue,
     deleteTenantVenue,
   } = useMultiTenantPlatform({ enabled: true });
 
@@ -203,7 +202,6 @@ export function NixMasterConsole({
             onToggleFeatureFlag={toggleVenueFeatureFlag}
             onUpdateVenueStatus={updateVenueStatus}
             onUpdateVenuePricing={updateVenuePricing}
-            onProvisionVenue={provisionNewVenue}
             onDeleteTenant={deleteTenantVenue}
             onToast={onToast}
           />

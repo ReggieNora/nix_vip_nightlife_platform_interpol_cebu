@@ -37,9 +37,6 @@ interface GmCommandDeckProps {
   barReconciledBy?: string | null;
   isDemoVenue?: boolean;
   venueMembers?: VenueMemberRecord[];
-  userRole?: 'super_admin' | 'owner' | 'gm' | 'staff';
-  shiftIgnited?: boolean;
-  onIgniteShift?: () => void;
   isSuperAdmin?: boolean;
   superAdminEmail?: string | null;
   onFinalizeMasterEodCsv?: () => void;
@@ -119,9 +116,6 @@ export function GmCommandDeck({
   barReconciledBy,
   isDemoVenue = true,
   venueMembers = [],
-  userRole = 'owner',
-  shiftIgnited = true,
-  onIgniteShift,
   isSuperAdmin = false,
   superAdminEmail = null,
   onFinalizeMasterEodCsv,
@@ -137,7 +131,6 @@ export function GmCommandDeck({
     toggleVenueFeatureFlag,
     updateVenueStatus,
     updateVenuePricing,
-    provisionNewVenue,
     deleteTenantVenue,
   } = useMultiTenantPlatform({ enabled: isSuperAdmin });
   const [superAdminScope, setSuperAdminScope] = useState<'platform' | 'sandbox'>('platform');
@@ -397,32 +390,7 @@ export function GmCommandDeck({
     };
   }, [compRequests]);
 
-  const isFinancialOwner = userRole === 'owner' || userRole === 'super_admin';
-
   const ownerKpiSlides = useMemo(() => {
-    if (!isFinancialOwner) {
-      return [
-        {
-          id: 'gm_floor',
-          eyebrow: 'VIP FLOOR STATUS',
-          value: `${activeBoothCount} / ${gmBooths.length}`,
-          sublabel: shiftIgnited ? 'SERVICE ACTIVE • LIVE FLOOR' : 'PRE-SERVICE • RUN IGNITION',
-        },
-        {
-          id: 'gm_comps',
-          eyebrow: 'COMP APPROVALS',
-          value: String(compRequests.filter((r) => r.status === 'pending').length),
-          sublabel: `${approvedCompsCount} APPROVED TONIGHT`,
-        },
-        {
-          id: 'gm_staff',
-          eyebrow: 'ON-SHIFT ROSTER',
-          value: `${activeServerProfiles.length}`,
-          sublabel: 'ACTIVE FLOOR OPERATORS',
-        },
-      ];
-    }
-
     if (isSuperAdmin && superAdminScope === 'platform') {
       return [
         {
@@ -480,13 +448,9 @@ export function GmCommandDeck({
     ];
   }, [
     activeBoothCount,
-    activeServerProfiles.length,
     approvedCompsCount,
     approvedCompsTotalPhp,
     avgBoothSpendPhp,
-    compRequests,
-    gmBooths.length,
-    isFinancialOwner,
     isSuperAdmin,
     nightTotalVolumePhp,
     nixFeeSplitPhp,
@@ -498,7 +462,6 @@ export function GmCommandDeck({
     platformSummary.totalPlatformEarningsPhp,
     platformSummary.totalSetupFeesPhp,
     platformSummary.totalTenantsCount,
-    shiftIgnited,
     superAdminScope,
   ]);
 
@@ -853,27 +816,6 @@ export function GmCommandDeck({
         aria-hidden={drawerSnap === 'expanded' && !isDragging}
         className="absolute inset-x-0 top-0 bottom-[128px] z-10 flex flex-col items-center justify-center px-4 bg-transparent"
       >
-        {/* UNIFIED SHIFT IGNITION BANNER (OWNER & GM) */}
-        {!shiftIgnited && onIgniteShift && (
-          <div className="absolute inset-x-4 top-2 z-30 rounded-xl bg-[#161108]/95 border border-[#E5B869]/65 px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-[0_10px_30px_rgba(0,0,0,0.75)]">
-            <div className="min-w-0">
-              <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#E5B869] block">
-                Pre-Service Readiness
-              </span>
-              <span className="text-xs font-bold text-white truncate block">
-                {activeServerProfiles.length} staff • {gmBooths.length} booths ready
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onIgniteShift}
-              className="shrink-0 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
-            >
-              Ignite Shift ✓
-            </button>
-          </div>
-        )}
-
         {/* FIXED-HEIGHT STAGE VIEWPORT (LOCKS TOGGLE PILL TO IDENTICAL COORDINATES) */}
         <div className="relative w-full h-[308px] min-h-[308px] flex items-center justify-center">
           {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
@@ -1717,7 +1659,6 @@ export function GmCommandDeck({
                 onToggleFeatureFlag={toggleVenueFeatureFlag}
                 onUpdateVenueStatus={updateVenueStatus}
                 onUpdateVenuePricing={updateVenuePricing}
-                onProvisionVenue={provisionNewVenue}
                 onDeleteTenant={deleteTenantVenue}
                 onToast={onToast}
               />
@@ -1889,11 +1830,9 @@ export function GmCommandDeck({
                     </div>
 
                     <div className="text-right shrink-0 tabular-nums">
-                      {isFinancialOwner && (
-                        <span className="font-display font-extrabold text-sm text-white block">
-                          {formatPhpCurrency(salesPhp)}
-                        </span>
-                      )}
+                      <span className="font-display font-extrabold text-sm text-white block">
+                        {formatPhpCurrency(salesPhp)}
+                      </span>
                       <span className="text-[10px] font-semibold text-emerald-300/90 block mt-0.5">
                         {closedBoothsCount} closed tonight
                       </span>

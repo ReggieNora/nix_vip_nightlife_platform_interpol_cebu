@@ -48,13 +48,7 @@ export interface VenueTableDraft {
   status: 'available' | 'held' | 'booked' | 'seated';
 }
 
-export type VenueMemberRole =
-  | 'super_admin'
-  | 'owner'
-  | 'gm'
-  | 'manager'
-  | 'server'
-  | 'bartender';
+export type VenueMemberRole = 'super_admin' | 'owner' | 'manager' | 'server' | 'bartender';
 
 export interface VenueMemberRecord {
   id: string;
@@ -64,41 +58,9 @@ export interface VenueMemberRecord {
   full_name: string;
   role: VenueMemberRole;
   pin_code?: string | null;
-  pin_hash?: string | null;
   active: boolean;
   is_super_admin?: boolean;
   created_at?: string;
-}
-
-export async function hashStaffPin(pin: string, venueId = 'interpol-cebu'): Promise<string> {
-  const normalized = `${venueId}:${pin.trim()}`;
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const encoded = new TextEncoder().encode(normalized);
-    const digest = await crypto.subtle.digest('SHA-256', encoded);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  // Synchronous fallback hash when subtle crypto is unavailable
-  let h = 2166136261;
-  for (let i = 0; i < normalized.length; i += 1) {
-    h ^= normalized.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return `fnv1a_${(h >>> 0).toString(16)}`;
-}
-
-export async function verifyMemberPin(
-  pin: string,
-  member: VenueMemberRecord
-): Promise<boolean> {
-  const clean = pin.trim();
-  if (!clean) return false;
-  if (member.pin_hash) {
-    const candidateHash = await hashStaffPin(clean, member.venue_id);
-    if (candidateHash === member.pin_hash) return true;
-  }
-  return Boolean(member.pin_code && member.pin_code === clean);
 }
 
 export type PlatformLedgerEntryType = 'reservation_fee' | 'order_fee' | 'setup_fee';
@@ -494,7 +456,6 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
               full_name: String(r.full_name),
               role: (r.role as VenueMemberRole) || 'server',
               pin_code: r.pin_code ? String(r.pin_code) : null,
-              pin_hash: r.pin_hash ? String(r.pin_hash) : null,
               active: r.active !== false,
               is_super_admin: Boolean(r.is_super_admin),
               created_at: r.created_at ? String(r.created_at) : undefined,
@@ -805,13 +766,8 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
 
   const addVenueMember = useCallback(
     async (member: Omit<VenueMemberRecord, 'id' | 'created_at'>): Promise<VenueMemberRecord> => {
-      const computedHash =
-        member.pin_hash ||
-        (member.pin_code ? await hashStaffPin(member.pin_code, member.venue_id) : null);
-
       const created: VenueMemberRecord = {
         ...member,
-        pin_hash: computedHash,
         id:
           typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
             ? crypto.randomUUID()
@@ -838,100 +794,6 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
       return created;
     },
     []
-  );
-
-  const updateMemberPin = useCallback(
-    async (memberId: string, venueId: string, nextPin: string) => {
-      const cleanPin = nextPin.replace(/\D/g, '').slice(0, 6);
-      if (cleanPin.length < 4) return;
-      const nextHash = await hashStaffPin(cleanPin, venueId);
-      setMembers((prev) => {
-        const next = prev.map((m) =>
-          m.id === memberId ? { ...m, pin_code: cleanPin, pin_hash: nextHash } : m
-        );
-        const local = readLocalTenantStore();
-        writeLocalTenantStore({ ...local, members: next });
-        return next;
-      });
-      const supabase = createNixSupabaseClient();
-      if (supabase) {
-        try {
-          await supabase
-            .from('venue_members')
-            .update({ pin_code: cleanPin, pin_hash: nextHash })
-            .eq('id', memberId);
-        } catch {
-          // Ignore
-        }
-      }
-    },
-    []
-  );
-
-  const provisionNewVenue = useCallback(
-    async (params: {
-      name: string;
-      ownerEmail: string;
-      city: string;
-      timezone: string;
-      feeRateBps: number;
-      setupFeePhp: number;
-    }): Promise<VenueRecord> => {
-      const nowIso = new Date().toISOString();
-      const baseSlug = params.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '');
-      const cleanSlug = baseSlug || `club-${Date.now().toString(36)}`;
-      const cleanOwnerEmail = params.ownerEmail.trim().toLowerCase();
-
-      const record: VenueRecord = {
-        id: cleanSlug,
-        name: params.name.trim(),
-        slug: cleanSlug,
-        city: params.city.trim() || 'Cebu City',
-        timezone: params.timezone.trim() || 'Asia/Manila',
-        is_demo: false,
-        onboarding_completed: false,
-        status: 'active',
-        fee_rate_bps: Math.max(0, params.feeRateBps || 250),
-        setup_fee_php: Math.max(0, params.setupFeePhp || 0),
-        feature_flags: { ...DEFAULT_FEATURE_FLAGS },
-        owner_email: cleanOwnerEmail,
-        logo_url: null,
-        created_at: nowIso,
-        updated_at: nowIso,
-      };
-
-      setVenues((prev) => {
-        const next = [...prev.filter((v) => v.id !== record.id), record];
-        const local = readLocalTenantStore();
-        writeLocalTenantStore({ ...local, venues: next });
-        return next;
-      });
-
-      const supabase = createNixSupabaseClient();
-      if (supabase) {
-        try {
-          await supabase.from('venues').upsert(record, { onConflict: 'id' });
-        } catch {
-          // Local already persisted
-        }
-      }
-
-      // Pre-link Owner's Google email in venue_members (role = 'owner')
-      await addVenueMember({
-        venue_id: record.id,
-        email: cleanOwnerEmail,
-        full_name: `${record.name} Owner`,
-        role: 'owner',
-        pin_code: '8888',
-        active: true,
-      });
-
-      return record;
-    },
-    [addVenueMember]
   );
 
   const removeVenueMember = useCallback(async (memberId: string) => {
@@ -992,9 +854,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     saveVenueTables,
     deleteTenantVenue,
     createOrUpdateBlankTenantVenue,
-    provisionNewVenue,
     addVenueMember,
-    updateMemberPin,
     removeVenueMember,
   };
 }
