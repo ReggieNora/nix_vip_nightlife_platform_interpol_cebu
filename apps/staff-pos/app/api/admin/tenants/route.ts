@@ -1,0 +1,111 @@
+import { NextResponse } from 'next/server';
+import {
+  createNixSupabaseAdminClient,
+  createNixSupabaseClient,
+  isSuperAdminEmail,
+  type VenueFeatureFlags,
+  type VenueStatus,
+} from '@nix/database';
+
+export const runtime = 'nodejs';
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as {
+      actorEmail?: string;
+      action: 'set_status' | 'toggle_flag' | 'transfer_owner' | 'force_reauth';
+      venueId: string;
+      status?: VenueStatus;
+      featureFlags?: VenueFeatureFlags;
+      newOwnerEmail?: string;
+    };
+
+    const actorEmail = (body.actorEmail || '').trim().toLowerCase();
+    if (actorEmail && !isSuperAdminEmail(actorEmail)) {
+      return NextResponse.json(
+        { ok: false, error: 'Unauthorized: Super-Admin privileges required.' },
+        { status: 403 }
+      );
+    }
+
+    const supabase = createNixSupabaseAdminClient() ?? createNixSupabaseClient();
+    if (!supabase) {
+      return NextResponse.json({ ok: true, mode: 'local_demo' });
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (body.action === 'set_status' && body.status) {
+      await supabase
+        .from('venues')
+        .update({ status: body.status, updated_at: nowIso })
+        .eq('id', body.venueId);
+      return NextResponse.json({ ok: true, action: 'set_status', status: body.status });
+    }
+
+    if (body.action === 'toggle_flag' && body.featureFlags) {
+      await supabase
+        .from('venues')
+        .update({ feature_flags: body.featureFlags, updated_at: nowIso })
+        .eq('id', body.venueId);
+      return NextResponse.json({ ok: true, action: 'toggle_flag' });
+    }
+
+    if (body.action === 'transfer_owner' && body.newOwnerEmail) {
+      const cleanEmail = body.newOwnerEmail.trim().toLowerCase();
+      await supabase
+        .from('venues')
+        .update({ owner_email: cleanEmail, updated_at: nowIso })
+        .eq('id', body.venueId);
+
+      // Update venue_members owner record if present
+      await supabase
+        .from('venue_members')
+        .update({ email: cleanEmail, updated_at: nowIso })
+        .eq('venue_id', body.venueId)
+        .eq('role', 'owner');
+
+      return NextResponse.json({
+        ok: true,
+        action: 'transfer_owner',
+        ownerEmail: cleanEmail,
+      });
+    }
+
+    if (body.action === 'force_reauth') {
+      const adminClient = createNixSupabaseAdminClient();
+      let invalidatedSessions = 0;
+
+      if (adminClient) {
+        const { data: members } = await adminClient
+          .from('venue_members')
+          .select('user_id')
+          .eq('venue_id', body.venueId)
+          .not('user_id', 'is', null);
+
+        for (const m of members || []) {
+          if (m.user_id) {
+            try {
+              await adminClient.auth.admin.signOut(String(m.user_id));
+              invalidatedSessions += 1;
+            } catch {
+              // Ignore individual signOut failure
+            }
+          }
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        action: 'force_reauth',
+        invalidatedSessions,
+      });
+    }
+
+    return NextResponse.json({ ok: false, error: 'Unsupported admin action.' }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Tenant admin request failed';
+    console.error('[staff-pos/api/admin/tenants] error:', message);
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}

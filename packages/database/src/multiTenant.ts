@@ -1,0 +1,519 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createNixSupabaseClient } from './client';
+
+export type VenueStatus = 'active' | 'suspended' | 'revoked';
+
+export interface VenueFeatureFlags {
+  wallet_passes: boolean;
+  live_payments: boolean;
+  bar_kds: boolean;
+  staff_push: boolean;
+}
+
+export const DEFAULT_FEATURE_FLAGS: VenueFeatureFlags = {
+  wallet_passes: true,
+  live_payments: true,
+  bar_kds: true,
+  staff_push: true,
+};
+
+export interface VenueRecord {
+  id: string;
+  name: string;
+  slug: string;
+  city: string;
+  timezone: string;
+  is_demo: boolean;
+  onboarding_completed: boolean;
+  status: VenueStatus;
+  fee_rate_bps: number;
+  setup_fee_php: number;
+  feature_flags: VenueFeatureFlags;
+  owner_email: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export type VenueMemberRole = 'super_admin' | 'owner' | 'manager' | 'server' | 'bartender';
+
+export interface VenueMemberRecord {
+  id: string;
+  venue_id: string;
+  user_id?: string | null;
+  email: string;
+  full_name: string;
+  role: VenueMemberRole;
+  pin_code?: string | null;
+  active: boolean;
+  is_super_admin?: boolean;
+  created_at?: string;
+}
+
+export type PlatformLedgerEntryType = 'reservation_fee' | 'order_fee' | 'setup_fee';
+
+export interface PlatformLedgerEntry {
+  id: string;
+  venue_id: string;
+  venue_name: string;
+  entry_type: PlatformLedgerEntryType;
+  gross_amount_php: number;
+  nix_fee_php: number;
+  fee_rate_bps: number;
+  reference_id?: string | null;
+  is_demo: boolean;
+  created_at: string;
+}
+
+export type QrSessionStatus = 'confirmed' | 'checked_in' | 'seated' | 'completed';
+
+const TENANT_STORAGE_KEY = 'nix_multi_tenant_store_v1';
+const TENANT_LOCAL_EVENT = 'nix:multi_tenant:updated';
+
+export function getSuperAdminEmails(): string[] {
+  const raw =
+    (typeof process !== 'undefined' &&
+      (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAILS)) ||
+    '';
+  return raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function isSuperAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  const allowList = getSuperAdminEmails();
+  return allowList.includes(normalized);
+}
+
+export function generateDynamicQrToken(venueSlug = 'interpol-cebu', tableCode = 'VIP'): string {
+  const prefix = venueSlug
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 4)
+    .toUpperCase() || 'NIX';
+  const tableTag = tableCode
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 4)
+    .toUpperCase() || 'VIP';
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
+      : Math.random().toString(36).slice(2, 12).toUpperCase();
+  return `NIX-${prefix}-${tableTag}-${rand}`;
+}
+
+const SEED_VENUES: VenueRecord[] = [
+  {
+    id: 'interpol-cebu',
+    name: 'Interpol Cebu (Demo Sandbox)',
+    slug: 'interpol-cebu',
+    city: 'Cebu City',
+    timezone: 'Asia/Manila',
+    is_demo: true,
+    onboarding_completed: true,
+    status: 'active',
+    fee_rate_bps: 250,
+    setup_fee_php: 0,
+    feature_flags: { ...DEFAULT_FEATURE_FLAGS },
+    owner_email: null,
+    created_at: new Date().toISOString(),
+  },
+];
+
+const SEED_MEMBERS: VenueMemberRecord[] = [
+  {
+    id: 'mem-marco',
+    venue_id: 'interpol-cebu',
+    email: 'marco@interpolcebu.ph',
+    full_name: 'Marco Reyes',
+    role: 'server',
+    pin_code: '1234',
+    active: true,
+  },
+  {
+    id: 'mem-ken',
+    venue_id: 'interpol-cebu',
+    email: 'ken@interpolcebu.ph',
+    full_name: 'Ken Lim',
+    role: 'server',
+    pin_code: '1234',
+    active: true,
+  },
+  {
+    id: 'mem-elena',
+    venue_id: 'interpol-cebu',
+    email: 'elena@interpolcebu.ph',
+    full_name: 'Elena Velasco',
+    role: 'server',
+    pin_code: '1234',
+    active: true,
+  },
+  {
+    id: 'mem-bea',
+    venue_id: 'interpol-cebu',
+    email: 'bea@interpolcebu.ph',
+    full_name: 'Bea Chua',
+    role: 'bartender',
+    pin_code: '1234',
+    active: true,
+  },
+];
+
+interface LocalTenantStore {
+  venues: VenueRecord[];
+  members: VenueMemberRecord[];
+  ledger: PlatformLedgerEntry[];
+}
+
+function readLocalTenantStore(): LocalTenantStore {
+  const fallback: LocalTenantStore = {
+    venues: SEED_VENUES,
+    members: SEED_MEMBERS,
+    ledger: [],
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(TENANT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<LocalTenantStore>;
+    return {
+      venues: Array.isArray(parsed.venues) && parsed.venues.length > 0 ? parsed.venues : SEED_VENUES,
+      members: Array.isArray(parsed.members) ? parsed.members : SEED_MEMBERS,
+      ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalTenantStore(next: LocalTenantStore): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TENANT_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(TENANT_LOCAL_EVENT));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
+  const enabled = options?.enabled !== false;
+  const [venues, setVenues] = useState<VenueRecord[]>(() => SEED_VENUES);
+  const [members, setMembers] = useState<VenueMemberRecord[]>(() => SEED_MEMBERS);
+  const [ledger, setLedger] = useState<PlatformLedgerEntry[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  const syncFromLocal = useCallback(() => {
+    const local = readLocalTenantStore();
+    setVenues(local.venues);
+    setMembers(local.members);
+    setLedger(local.ledger);
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    syncFromLocal();
+
+    const handleLocal = () => syncFromLocal();
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === TENANT_STORAGE_KEY) syncFromLocal();
+    };
+    window.addEventListener(TENANT_LOCAL_EVENT, handleLocal);
+    window.addEventListener('storage', handleStorage);
+
+    const supabase = createNixSupabaseClient();
+    let cancelled = false;
+
+    const loadRemote = async () => {
+      if (!supabase || cancelled) return;
+      try {
+        const [vRes, mRes, lRes] = await Promise.all([
+          supabase.from('venues').select('*').order('created_at', { ascending: true }),
+          supabase.from('venue_members').select('*').order('created_at', { ascending: true }),
+          supabase.from('platform_ledger').select('*').order('created_at', { ascending: false }).limit(200),
+        ]);
+
+        if (!cancelled && !vRes.error && Array.isArray(vRes.data) && vRes.data.length > 0) {
+          const mappedVenues: VenueRecord[] = vRes.data.map((r) => ({
+            id: String(r.id),
+            name: String(r.name),
+            slug: String(r.slug || r.id),
+            city: String(r.city || 'Cebu City'),
+            timezone: String(r.timezone || 'Asia/Manila'),
+            is_demo: Boolean(r.is_demo),
+            onboarding_completed: Boolean(r.onboarding_completed),
+            status: (r.status as VenueStatus) || 'active',
+            fee_rate_bps: Number(r.fee_rate_bps ?? 250),
+            setup_fee_php: Number(r.setup_fee_php ?? 0),
+            feature_flags: {
+              ...DEFAULT_FEATURE_FLAGS,
+              ...((r.feature_flags as Partial<VenueFeatureFlags>) || {}),
+            },
+            owner_email: r.owner_email ? String(r.owner_email) : null,
+            created_at: String(r.created_at || new Date().toISOString()),
+          }));
+          setVenues(mappedVenues);
+        }
+
+        if (!cancelled && !mRes.error && Array.isArray(mRes.data)) {
+          setMembers(
+            mRes.data.map((r) => ({
+              id: String(r.id),
+              venue_id: String(r.venue_id),
+              user_id: r.user_id ? String(r.user_id) : null,
+              email: String(r.email),
+              full_name: String(r.full_name),
+              role: (r.role as VenueMemberRole) || 'server',
+              pin_code: r.pin_code ? String(r.pin_code) : null,
+              active: r.active !== false,
+              is_super_admin: Boolean(r.is_super_admin),
+              created_at: r.created_at ? String(r.created_at) : undefined,
+            }))
+          );
+        }
+
+        if (!cancelled && !lRes.error && Array.isArray(lRes.data)) {
+          setLedger(
+            lRes.data.map((r) => ({
+              id: String(r.id),
+              venue_id: String(r.venue_id),
+              venue_name: String(r.venue_name || r.venue_id),
+              entry_type: (r.entry_type as PlatformLedgerEntryType) || 'order_fee',
+              gross_amount_php: Number(r.gross_amount_php ?? 0),
+              nix_fee_php: Number(r.nix_fee_php ?? 0),
+              fee_rate_bps: Number(r.fee_rate_bps ?? 250),
+              reference_id: r.reference_id ? String(r.reference_id) : null,
+              is_demo: Boolean(r.is_demo),
+              created_at: String(r.created_at || new Date().toISOString()),
+            }))
+          );
+        }
+      } catch {
+        // Optional multi-tenant tables not yet migrated — local store remains active
+      }
+    };
+
+    void loadRemote();
+
+    const channelName = `nix_multi_tenant_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const channel = supabase
+      ? supabase
+          .channel(channelName)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'venues' }, () => {
+            void loadRemote();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'venue_members' }, () => {
+            void loadRemote();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_ledger' }, () => {
+            void loadRemote();
+          })
+          .subscribe()
+      : null;
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TENANT_LOCAL_EVENT, handleLocal);
+      window.removeEventListener('storage', handleStorage);
+      if (supabase && channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [enabled, syncFromLocal]);
+
+  const toggleVenueFeatureFlag = useCallback(
+    async (venueId: string, flagKey: keyof VenueFeatureFlags) => {
+      let nextFlags: VenueFeatureFlags = { ...DEFAULT_FEATURE_FLAGS };
+      setVenues((prev) => {
+        const next = prev.map((v) => {
+          if (v.id !== venueId) return v;
+          nextFlags = { ...v.feature_flags, [flagKey]: !v.feature_flags[flagKey] };
+          return { ...v, feature_flags: nextFlags, updated_at: new Date().toISOString() };
+        });
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, venues: next });
+        return next;
+      });
+
+      const supabase = createNixSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase
+            .from('venues')
+            .update({ feature_flags: nextFlags, updated_at: new Date().toISOString() })
+            .eq('id', venueId);
+        } catch {
+          // Ignore if remote table is not yet migrated
+        }
+      }
+    },
+    []
+  );
+
+  const updateVenueStatus = useCallback(async (venueId: string, status: VenueStatus) => {
+    const nowIso = new Date().toISOString();
+    setVenues((prev) => {
+      const next = prev.map((v) =>
+        v.id === venueId ? { ...v, status, updated_at: nowIso } : v
+      );
+      const local = readLocalTenantStore();
+      writeLocalTenantStore({ ...local, venues: next });
+      return next;
+    });
+
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('venues').update({ status, updated_at: nowIso }).eq('id', venueId);
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  const createOrUpdateBlankTenantVenue = useCallback(
+    async (params: {
+      ownerEmail: string;
+      name: string;
+      slug: string;
+      city: string;
+      timezone: string;
+      onboardingCompleted?: boolean;
+    }): Promise<VenueRecord> => {
+      const nowIso = new Date().toISOString();
+      const cleanSlug = params.slug
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/(^-|-$)/g, '') || `venue-${Date.now()}`;
+
+      const record: VenueRecord = {
+        id: cleanSlug,
+        name: params.name.trim(),
+        slug: cleanSlug,
+        city: params.city.trim() || 'Cebu City',
+        timezone: params.timezone.trim() || 'Asia/Manila',
+        is_demo: false,
+        onboarding_completed: Boolean(params.onboardingCompleted),
+        status: 'active',
+        fee_rate_bps: 250,
+        setup_fee_php: 0,
+        feature_flags: { ...DEFAULT_FEATURE_FLAGS },
+        owner_email: params.ownerEmail.trim().toLowerCase(),
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      setVenues((prev) => {
+        const filtered = prev.filter((v) => v.id !== record.id);
+        const next = [...filtered, record];
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, venues: next });
+        return next;
+      });
+
+      const supabase = createNixSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase.from('venues').upsert(record, { onConflict: 'id' });
+        } catch {
+          // Ignore
+        }
+      }
+
+      return record;
+    },
+    []
+  );
+
+  const addVenueMember = useCallback(
+    async (member: Omit<VenueMemberRecord, 'id' | 'created_at'>): Promise<VenueMemberRecord> => {
+      const created: VenueMemberRecord = {
+        ...member,
+        id:
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        created_at: new Date().toISOString(),
+      };
+
+      setMembers((prev) => {
+        const next = [...prev, created];
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, members: next });
+        return next;
+      });
+
+      const supabase = createNixSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase.from('venue_members').insert(created);
+        } catch {
+          // Ignore
+        }
+      }
+
+      return created;
+    },
+    []
+  );
+
+  const removeVenueMember = useCallback(async (memberId: string) => {
+    setMembers((prev) => {
+      const next = prev.filter((m) => m.id !== memberId);
+      const local = readLocalTenantStore();
+      writeLocalTenantStore({ ...local, members: next });
+      return next;
+    });
+
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('venue_members').delete().eq('id', memberId);
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  // Cumulative platform earnings across all active non-demo tenants
+  const platformSummary = useMemo(() => {
+    const nonDemoVenues = venues.filter((v) => !v.is_demo);
+    const nonDemoLedger = ledger.filter((e) => !e.is_demo);
+    const totalFeeCutPhp = nonDemoLedger
+      .filter((e) => e.entry_type !== 'setup_fee')
+      .reduce((sum, e) => sum + e.nix_fee_php, 0);
+    const totalSetupFeesPhp =
+      nonDemoLedger
+        .filter((e) => e.entry_type === 'setup_fee')
+        .reduce((sum, e) => sum + e.nix_fee_php, 0) +
+      nonDemoVenues.reduce((sum, v) => sum + (v.setup_fee_php || 0), 0);
+    const totalGrossVolumePhp = nonDemoLedger.reduce((sum, e) => sum + e.gross_amount_php, 0);
+
+    return {
+      activeTenantsCount: nonDemoVenues.filter((v) => v.status === 'active').length,
+      totalTenantsCount: nonDemoVenues.length,
+      totalPlatformEarningsPhp: totalFeeCutPhp + totalSetupFeesPhp,
+      totalFeeCutPhp,
+      totalSetupFeesPhp,
+      totalGrossVolumePhp,
+    };
+  }, [ledger, venues]);
+
+  return {
+    venues,
+    members,
+    ledger,
+    hydrated,
+    platformSummary,
+    toggleVenueFeatureFlag,
+    updateVenueStatus,
+    createOrUpdateBlankTenantVenue,
+    addVenueMember,
+    removeVenueMember,
+  };
+}

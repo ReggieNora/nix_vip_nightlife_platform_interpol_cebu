@@ -33,9 +33,11 @@ export async function POST(request: Request) {
     const forceMode =
       body.forceMode === 'valid' || body.forceMode === 'duplicate' ? body.forceMode : undefined;
 
-    // Accept either a raw INT-CEB-XXXX code or a QR JSON/URL payload containing INT-CEB-XXXX
+    // Accept either a raw INT-CEB-XXXX code, a dynamic NIX-... qr_token, or a QR URL/JSON payload
     const codeMatch = rawCode.toUpperCase().match(/INT-CEB-\d{4}/);
+    const tokenMatch = rawCode.toUpperCase().match(/NIX-[A-Z0-9-]+/);
     const passCode = codeMatch ? codeMatch[0] : rawCode.toUpperCase();
+    const qrToken = tokenMatch ? tokenMatch[0] : null;
 
     if (!passCode) {
       return NextResponse.json(
@@ -50,21 +52,40 @@ export async function POST(request: Request) {
 
     if (supabase && !forceMode) {
       try {
-        const { data: booking, error } = await supabase
-          .from('bookings')
-          .select('*')
-          .eq('venue_id', venueId)
-          .eq('pass_code', passCode)
-          .maybeSingle();
+        let booking: Record<string, unknown> | null = null;
+        let error: { code?: string; message?: string } | null = null;
+
+        if (qrToken) {
+          const byToken = await supabase
+            .from('bookings')
+            .select('*')
+            .eq('venue_id', venueId)
+            .eq('qr_token', qrToken)
+            .maybeSingle();
+          booking = (byToken.data as Record<string, unknown> | null) ?? null;
+          error = byToken.error;
+        }
+
+        if (!booking) {
+          const byPass = await supabase
+            .from('bookings')
+            .select('*')
+            .eq('venue_id', venueId)
+            .eq('pass_code', passCode)
+            .maybeSingle();
+          booking = (byPass.data as Record<string, unknown> | null) ?? null;
+          error = byPass.error;
+        }
 
         if (!error && booking) {
           const nextScanCount = Number(booking.scan_count ?? 0) + 1;
+          const bookingId = String(booking.id);
 
           if (booking.checked_in_at) {
             await supabase
               .from('bookings')
               .update({ scan_count: nextScanCount })
-              .eq('id', booking.id);
+              .eq('id', bookingId);
 
             return NextResponse.json({
               status: 'duplicate',
@@ -79,27 +100,52 @@ export async function POST(request: Request) {
           }
 
           const nowIso = new Date().toISOString();
+          // Resolve active server from venue_members if available
+          let assignedMemberId: string | null = null;
+          let memberServerName = '';
+          try {
+            const { data: activeServerRow } = await supabase
+              .from('venue_members')
+              .select('id, full_name')
+              .eq('venue_id', venueId)
+              .eq('role', 'server')
+              .eq('active', true)
+              .limit(1)
+              .maybeSingle();
+            if (activeServerRow) {
+              assignedMemberId = String(activeServerRow.id);
+              memberServerName = String(activeServerRow.full_name || '').split(' ')[0];
+            }
+          } catch {
+            // Optional venue_members table
+          }
+
           const resolvedServer =
             requestedServer ||
+            memberServerName ||
             (typeof booking.server_name === 'string' && booking.server_name.trim()
               ? booking.server_name.trim()
-              : resolveDefaultServerForTable(booking.table_code || booking.table_name));
+              : resolveDefaultServerForTable(
+                  String(booking.table_code || booking.table_name || '')
+                ));
 
           const extendedUpdate = await supabase
             .from('bookings')
             .update({
+              status: 'checked_in',
               checked_in_at: nowIso,
               scan_count: nextScanCount,
+              assigned_server_id: assignedMemberId,
               server_name: resolvedServer,
               welcome_acknowledged: false,
             })
-            .eq('id', booking.id);
+            .eq('id', bookingId);
 
           if (extendedUpdate.error) {
             await supabase
               .from('bookings')
               .update({ checked_in_at: nowIso, scan_count: nextScanCount })
-              .eq('id', booking.id);
+              .eq('id', bookingId);
           }
 
           if (booking.table_id) {

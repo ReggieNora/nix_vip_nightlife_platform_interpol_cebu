@@ -606,7 +606,9 @@ export function VipPassOverlay({
   }, [booking, isCheckedIn, open, sessionOrderCount, venueId]);
 
   const isWelcomeAcknowledged = Boolean(
-    booking?.welcomeAcknowledged ||
+    booking?.status === 'seated' ||
+      booking?.seatedAt ||
+      booking?.welcomeAcknowledged ||
       booking?.serverScannedAt ||
       booking?.firstOrderAt ||
       welcomeSync?.welcomeAcknowledged ||

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNixSplashActive } from '@nix/ui/splash';
 import { NixNotificationToast } from '@nix/ui/pwa';
-import { usePushNotifications } from '@nix/database';
+import { createNixSupabaseClient, usePushNotifications } from '@nix/database';
 import { OWNER_DEMO_PIN, OWNER_VALID_PINS } from './OwnerPinModal';
 import {
   evaluateClockInEligibility,
@@ -1338,6 +1338,39 @@ export function StaffPinGate({
               ⌫
             </button>
           </div>
+
+          {/* Google OAuth Sign-In for Master Super-Admin & Club Owners */}
+          {activeProfile.isOwner && (
+            <button
+              type="button"
+              tabIndex={authStage === 'pin' ? 0 : -1}
+              onClick={async () => {
+                const supabase = createNixSupabaseClient();
+                if (!supabase) {
+                  setPinError('Configure Supabase Auth to enable Google OAuth.');
+                  return;
+                }
+                const { error } = await supabase.auth.signInWithOAuth({
+                  provider: 'google',
+                  options: {
+                    redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+                  },
+                });
+                if (error) {
+                  setPinError(error.message);
+                }
+              }}
+              className="mt-2 w-full py-3 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-amber-300/35 text-xs font-display font-bold text-white flex items-center justify-center gap-2.5 transition-all cursor-pointer"
+            >
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#EA4335"
+                  d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+                />
+              </svg>
+              <span>Continue with Google (Owner / Master)</span>
+            </button>
+          )}
         </div>
       </div>
       <NixNotificationToast

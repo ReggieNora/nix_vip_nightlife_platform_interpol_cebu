@@ -10,6 +10,7 @@ import {
   INTERPOL_MEZZANINE_VIP_BOOTHS,
   normalizeBoothCode,
   resolveFloorServer,
+  useMultiTenantPlatform,
   type DrinkTicket,
   type FloorServerKey,
   type FloorServerProfile,
@@ -20,6 +21,7 @@ import {
 import type { CompDiscountRequest } from './compRequests';
 import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
 import type { StaffBoothViewModel } from './StaffFloorStage';
+import { SuperAdminTenantsPanel } from './SuperAdminTenantsPanel';
 
 interface GmCommandDeckProps {
   tablesWithLiveSpend: StaffBoothViewModel[];
@@ -32,6 +34,8 @@ interface GmCommandDeckProps {
   pendingCompCount: number;
   shiftStatus?: VenueShiftStatus;
   barReconciledBy?: string | null;
+  isSuperAdmin?: boolean;
+  superAdminEmail?: string | null;
   onFinalizeMasterEodCsv?: () => void;
   onAssignBooth: (boothCode: string, serverKey: FloorServerKey) => Promise<void>;
   onAssignSection: (boothCodes: string[], serverKey: FloorServerKey) => Promise<void>;
@@ -40,7 +44,7 @@ interface GmCommandDeckProps {
 }
 
 type GmStageMode = 'volume' | 'map';
-type GmDrawerTab = 'assignments' | 'ratings';
+type GmDrawerTab = 'assignments' | 'ratings' | 'tenants';
 type AssignmentTarget =
   | { kind: 'booth'; code: string; label: string }
   | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
@@ -107,12 +111,22 @@ export function GmCommandDeck({
   pendingCompCount,
   shiftStatus = 'OPEN',
   barReconciledBy,
+  isSuperAdmin = false,
+  superAdminEmail = null,
   onFinalizeMasterEodCsv,
   onAssignBooth,
   onAssignSection,
   onOpenLegacyOps,
   onToast,
 }: GmCommandDeckProps) {
+  const {
+    venues: platformVenues,
+    ledger: platformLedger,
+    platformSummary,
+    toggleVenueFeatureFlag,
+    updateVenueStatus,
+  } = useMultiTenantPlatform({ enabled: isSuperAdmin });
+  const [superAdminScope, setSuperAdminScope] = useState<'platform' | 'sandbox'>('platform');
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageMode, setStageMode] = useState<GmStageMode>('volume');
   const [kpiIndex, setKpiIndex] = useState<number>(0);
@@ -319,11 +333,34 @@ export function GmCommandDeck({
     };
   }, [compRequests]);
 
-  const ownerKpiSlides = useMemo(
-    () => [
+  const ownerKpiSlides = useMemo(() => {
+    if (isSuperAdmin && superAdminScope === 'platform') {
+      return [
+        {
+          id: 'platform_earnings',
+          eyebrow: 'NIX PLATFORM EARNINGS',
+          value: formatPhpCurrency(platformSummary.totalPlatformEarningsPhp),
+          sublabel: `${platformSummary.activeTenantsCount} ACTIVE NON-DEMO CLUBS`,
+        },
+        {
+          id: 'platform_cuts',
+          eyebrow: 'LIVE FEE CUTS',
+          value: formatPhpCurrency(platformSummary.totalFeeCutPhp),
+          sublabel: `ON ${formatPhpCurrency(platformSummary.totalGrossVolumePhp)} GROSS`,
+        },
+        {
+          id: 'setup_fees',
+          eyebrow: 'ONBOARDING & SETUP FEES',
+          value: formatPhpCurrency(platformSummary.totalSetupFeesPhp),
+          sublabel: `${platformSummary.totalTenantsCount} TOTAL TENANTS`,
+        },
+      ];
+    }
+
+    return [
       {
         id: 'volume',
-        eyebrow: "TONIGHT'S VOLUME",
+        eyebrow: isSuperAdmin ? 'SANDBOX VOLUME' : "TONIGHT'S VOLUME",
         value: formatPhpCurrency(nightTotalVolumePhp),
         sublabel: `${activeBoothCount} / ${INTERPOL_GM_BOOTH_CODES.length} BOOTHS ACTIVE`,
       },
@@ -351,18 +388,25 @@ export function GmCommandDeck({
         value: formatPhpCurrency(nixFeeSplitPhp),
         sublabel: 'NET PARTNER SHARE',
       },
-    ],
-    [
-      activeBoothCount,
-      approvedCompsCount,
-      approvedCompsTotalPhp,
-      avgBoothSpendPhp,
-      nightTotalVolumePhp,
-      nixFeeSplitPhp,
-      openBoothCount,
-      openTabBalancePhp,
-    ]
-  );
+    ];
+  }, [
+    activeBoothCount,
+    approvedCompsCount,
+    approvedCompsTotalPhp,
+    avgBoothSpendPhp,
+    isSuperAdmin,
+    nightTotalVolumePhp,
+    nixFeeSplitPhp,
+    openBoothCount,
+    openTabBalancePhp,
+    platformSummary.activeTenantsCount,
+    platformSummary.totalFeeCutPhp,
+    platformSummary.totalGrossVolumePhp,
+    platformSummary.totalPlatformEarningsPhp,
+    platformSummary.totalSetupFeesPhp,
+    platformSummary.totalTenantsCount,
+    superAdminScope,
+  ]);
 
   const activeKpiSlide = ownerKpiSlides[kpiIndex] ?? ownerKpiSlides[0];
 
@@ -1466,8 +1510,43 @@ export function GmCommandDeck({
           }`}
         >
           {/* Compact Top Tab Toggle */}
-          <div className="shrink-0 px-4 pt-2 pb-2.5 flex items-center gap-2">
-            <div className="flex-1 grid grid-cols-2 p-1 rounded-2xl bg-midnight/90 border border-purple-500/20">
+          <div className="shrink-0 px-4 pt-2 pb-2.5 flex flex-col gap-2">
+            {isSuperAdmin && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-amber-500/10 border border-amber-300/35">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSuperAdminScope('platform');
+                    setKpiIndex(0);
+                  }}
+                  className={`py-1 px-2 rounded-lg text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                    superAdminScope === 'platform'
+                      ? 'bg-amber-400 text-[#140D04]'
+                      : 'text-amber-200/80 hover:text-white'
+                  }`}
+                >
+                  Platform Earnings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSuperAdminScope('sandbox');
+                    setKpiIndex(0);
+                  }}
+                  className={`py-1 px-2 rounded-lg text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                    superAdminScope === 'sandbox'
+                      ? 'bg-purple-600 text-white'
+                      : 'text-purple-200/80 hover:text-white'
+                  }`}
+                >
+                  Demo Sandbox
+                </button>
+              </div>
+            )}
+
+            <div
+              className={`flex-1 grid ${isSuperAdmin ? 'grid-cols-3' : 'grid-cols-2'} p-1 rounded-2xl bg-midnight/90 border border-purple-500/20`}
+            >
               <button
                 type="button"
                 onClick={() => setDrawerTab('assignments')}
@@ -1493,8 +1572,37 @@ export function GmCommandDeck({
               >
                 Staff &amp; Ratings
               </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssignBrushServerKey(null);
+                    setDrawerTab('tenants');
+                  }}
+                  className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
+                    drawerTab === 'tenants'
+                      ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
+                      : 'text-purple-200/75 hover:text-white'
+                  }`}
+                >
+                  Tenants
+                </button>
+              )}
             </div>
           </div>
+
+          {drawerTab === 'tenants' && isSuperAdmin && (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5">
+              <SuperAdminTenantsPanel
+                actorEmail={superAdminEmail || ''}
+                venues={platformVenues}
+                ledger={platformLedger}
+                onToggleFeatureFlag={toggleVenueFeatureFlag}
+                onUpdateVenueStatus={updateVenueStatus}
+                onToast={onToast}
+              />
+            </div>
+          )}
 
           {/* --------------------------------------------------------------- */}
           {/* TAB 1: FLOOR ASSIGNMENTS (ONE-TAP PAINT BRUSH OR PICKER)        */}

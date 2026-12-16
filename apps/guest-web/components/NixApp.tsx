@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { generateDynamicQrToken } from '@nix/database';
 import { EVENT_NIGHTS, formatPHP, generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
 import { isBookingCheckedIn, useNixStore } from '@/lib/store';
 import type { AppMode, ConfirmedBooking, FloorplanTable, ToastItem } from '@/lib/types';
@@ -195,6 +196,7 @@ export function NixApp() {
         const manualBooking: ConfirmedBooking = {
           id: `manual-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
           passCode,
+          qrToken: generateDynamicQrToken(store.venueId, table.id),
           venueId: store.venueId,
           eventNightSlug: selectedDate,
           dateLabel: currentNight.label,
@@ -331,6 +333,9 @@ export function NixApp() {
 
       const confirmed: ConfirmedBooking = {
         ...(data.booking as ConfirmedBooking),
+        qrToken:
+          (data.booking as ConfirmedBooking).qrToken ||
+          generateDynamicQrToken(store.venueId, pendingCheckoutTable.id),
         arrivalWindow: pendingCheckoutForm.arrivalWindow,
         welcomeAcknowledged: false,
       };

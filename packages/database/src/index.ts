@@ -10,3 +10,4 @@ export * from './paymentReceipts';
 export * from './venueShift';
 export * from './pushNotifications';
 export * from './tableWelcomeSession';
+export * from './multiTenant';

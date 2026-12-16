@@ -475,6 +475,7 @@ export function UnifiedReservationModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           passCode: passBooking.passCode,
+          qrToken: passBooking.qrToken || passBooking.passCode,
           tableName: passBooking.tableName,
           tableCode: passBooking.tableId,
           guestName: passBooking.guestName,
@@ -524,6 +525,7 @@ export function UnifiedReservationModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           passCode: passBooking.passCode,
+          qrToken: passBooking.qrToken || passBooking.passCode,
           tableName: passBooking.tableName,
           tableCode: passBooking.tableId,
           guestName: passBooking.guestName,
@@ -1287,7 +1289,7 @@ export function UnifiedReservationModal({
                     <div className="flex flex-col items-center justify-center py-2">
                       <div className="p-3 rounded-xl bg-white shadow-[0_10px_30px_rgba(0,0,0,0.65)]">
                         <QRCodeSVG
-                          value={passBooking.passCode}
+                          value={passBooking.qrToken || passBooking.passCode}
                           size={168}
                           level="H"
                           includeMargin={false}
@@ -1298,7 +1300,7 @@ export function UnifiedReservationModal({
                       {/* Hidden Canvas QR used for crisp PNG export */}
                       <div ref={hiddenQrCanvasWrapRef} className="hidden" aria-hidden="true">
                         <QRCodeCanvas
-                          value={passBooking.passCode}
+                          value={passBooking.qrToken || passBooking.passCode}
                           size={360}
                           level="H"
                           includeMargin={false}

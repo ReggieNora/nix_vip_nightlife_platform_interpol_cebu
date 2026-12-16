@@ -172,6 +172,7 @@ function mapSupabaseBookingRow(
   return {
     id: String(row.id || existing?.id || `booking-${row.pass_code}`),
     passCode: String(row.pass_code || existing?.passCode || ''),
+    qrToken: row.qr_token ? String(row.qr_token) : existing?.qrToken ?? null,
     venueId: String(row.venue_id || existing?.venueId || 'interpol-cebu'),
     eventNightSlug,
     dateLabel: existing?.dateLabel || night.label,
@@ -194,19 +195,32 @@ function mapSupabaseBookingRow(
     paymentReference: row.payment_reference
       ? String(row.payment_reference)
       : existing?.paymentReference ?? null,
-    status: checkedInAt ? 'checked_in' : existing?.status || 'paid',
+    status: row.seated_at
+      ? 'seated'
+      : checkedInAt
+        ? 'checked_in'
+        : existing?.status || 'confirmed',
     checkedInAt,
+    assignedServerId: row.assigned_server_id
+      ? String(row.assigned_server_id)
+      : existing?.assignedServerId ?? null,
     serverName: row.server_name ? String(row.server_name) : existing?.serverName ?? null,
     serverScannedAt: row.server_scanned_at
       ? String(row.server_scanned_at)
       : existing?.serverScannedAt ?? null,
+    seatedAt: row.seated_at ? String(row.seated_at) : existing?.seatedAt ?? null,
     firstOrderAt: row.first_order_at
       ? String(row.first_order_at)
       : existing?.firstOrderAt ?? null,
     welcomeAcknowledged:
       typeof row.welcome_acknowledged === 'boolean'
         ? row.welcome_acknowledged
-        : Boolean(row.server_scanned_at || row.first_order_at || existing?.welcomeAcknowledged),
+        : Boolean(
+            row.seated_at ||
+              row.server_scanned_at ||
+              row.first_order_at ||
+              existing?.welcomeAcknowledged
+          ),
     scanCount: Number(row.scan_count ?? existing?.scanCount ?? (checkedInAt ? 1 : 0)),
     createdAt: String(row.created_at || existing?.createdAt || new Date().toISOString()),
     splitShares: existing?.splitShares ?? [],
@@ -772,6 +786,7 @@ export function useNixStore(selectedDate: string) {
           void (async () => {
             const rowPayload: Record<string, unknown> = {
               pass_code: booking.passCode,
+              qr_token: booking.qrToken ?? booking.passCode,
               venue_id: booking.venueId,
               event_night_slug: booking.eventNightSlug,
               table_code: booking.tableId,
@@ -788,9 +803,11 @@ export function useNixStore(selectedDate: string) {
               preordered_bottles: booking.preorderedBottles,
               payment_method: booking.paymentMethod ?? 'instapay_qr',
               payment_reference: booking.paymentReference ?? null,
-              status: booking.status ?? 'paid',
+              status: booking.status ?? 'confirmed',
               checked_in_at: booking.checkedInAt ?? null,
+              assigned_server_id: booking.assignedServerId ?? null,
               server_name: booking.serverName ?? null,
+              seated_at: booking.seatedAt ?? null,
               welcome_acknowledged: Boolean(booking.welcomeAcknowledged),
               scan_count: booking.scanCount ?? 0,
             };

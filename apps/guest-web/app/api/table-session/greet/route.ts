@@ -16,7 +16,9 @@ export async function POST(request: Request) {
     const venueId = (body.venueId || getVenueId()).trim();
     const rawPass = (body.passCode || '').trim();
     const codeMatch = rawPass.toUpperCase().match(/INT-CEB-\d{4}/);
+    const tokenMatch = rawPass.toUpperCase().match(/NIX-[A-Z0-9-]+/);
     const passCode = codeMatch ? codeMatch[0] : rawPass.toUpperCase();
+    const qrToken = tokenMatch ? tokenMatch[0] : null;
     const tableCode = (body.tableCode || '').trim();
     const serverName = (body.serverName || 'Marco').trim();
     const nowIso = new Date().toISOString();
@@ -25,11 +27,19 @@ export async function POST(request: Request) {
     if (supabase) {
       try {
         const updatePayload: Record<string, unknown> = {
+          status: 'seated',
+          seated_at: nowIso,
           server_name: serverName,
           server_scanned_at: nowIso,
           welcome_acknowledged: true,
         };
-        if (passCode) {
+        if (qrToken) {
+          await supabase
+            .from('bookings')
+            .update(updatePayload)
+            .eq('venue_id', venueId)
+            .eq('qr_token', qrToken);
+        } else if (passCode) {
           await supabase
             .from('bookings')
             .update(updatePayload)

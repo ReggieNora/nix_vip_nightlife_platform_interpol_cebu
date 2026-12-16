@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canStaffSeeTablePage,
   clearTablePagesPilotState,
+  createNixSupabaseClient,
   formatPhpCurrency,
   getAssignedServerForBooth,
   INTERPOL_PROMOTERS,
   INTERPOL_VIP_TABLES,
   isSpiritBottleCategory,
+  isSuperAdminEmail,
   parseCartSkuKey,
   resolveCartLineItem,
   resolveFloorServer,
@@ -17,6 +19,7 @@ import {
   useFloorAssignments,
   useLiveMenuCatalog,
   useLiveTickets,
+  useMultiTenantPlatform,
   usePushNotifications,
   useServerRatings,
   useTablePages,
@@ -25,6 +28,7 @@ import {
   type DrinkTicket,
   type DrinkTicketItem,
   type TablePageRequest,
+  type VenueMemberRole,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { useNixSplashActive } from '@nix/ui/splash';
@@ -48,6 +52,7 @@ import {
 } from './CustomerTabModal';
 import { GmCommandDeck } from './GmCommandDeck';
 import { OwnerDashboard } from './OwnerDashboard';
+import { OwnerOnboardingWizard } from './OwnerOnboardingWizard';
 import { OwnerPinModal } from './OwnerPinModal';
 import { ShiftClockModal } from './ShiftClockModal';
 import {
@@ -389,6 +394,15 @@ export function StaffPosApp() {
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
+  const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
+  const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>('interpol-cebu');
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamEmail, setNewTeamEmail] = useState('');
+  const [newTeamRole, setNewTeamRole] = useState<VenueMemberRole>('server');
+  const [newTeamPin, setNewTeamPin] = useState('1234');
   const [ownerPinModalOpen, setOwnerPinModalOpen] = useState(false);
   const [zReadOpen, setZReadOpen] = useState(false);
   const [outOfStockSkus, setOutOfStockSkus] = useState<Record<string, true>>({});
@@ -424,6 +438,66 @@ export function StaffPosApp() {
   const previousStatusesRef = useRef<Map<string, DrinkTicket['status']>>(new Map());
   const alertedReadyKeysRef = useRef<Set<string>>(new Set());
   const initializedTicketsRef = useRef(false);
+
+  const {
+    venues: tenantVenues,
+    members: tenantMembers,
+    createOrUpdateBlankTenantVenue,
+    addVenueMember,
+    removeVenueMember,
+  } = useMultiTenantPlatform({ enabled: true });
+
+  const activeTenantVenue = useMemo(
+    () => tenantVenues.find((v) => v.id === activeTenantVenueId) || tenantVenues[0] || null,
+    [activeTenantVenueId, tenantVenues]
+  );
+
+  // Google OAuth session listener for Master Super-Admin & Blank-Slate Club Owners
+  useEffect(() => {
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+
+    const applyOAuthEmail = (email: string | null | undefined) => {
+      const cleanEmail = (email || '').trim().toLowerCase();
+      if (!cleanEmail) return;
+      setOauthUserEmail(cleanEmail);
+
+      if (isSuperAdminEmail(cleanEmail)) {
+        setIsSuperAdmin(true);
+        setOwnerUnlocked(true);
+        setStaffName('Nix Master');
+        setActiveTab('owner');
+        setShowOnboardingWizard(false);
+        return;
+      }
+
+      setIsSuperAdmin(false);
+      const matchedVenue = tenantVenues.find(
+        (v) => !v.is_demo && v.owner_email?.toLowerCase() === cleanEmail
+      );
+      if (!matchedVenue || !matchedVenue.onboarding_completed) {
+        setShowOnboardingWizard(true);
+      } else {
+        setActiveTenantVenueId(matchedVenue.id);
+        setOwnerUnlocked(true);
+        setStaffName(matchedVenue.name);
+        setActiveTab('owner');
+        setShowOnboardingWizard(false);
+      }
+    };
+
+    void supabase.auth.getSession().then(({ data }) => {
+      applyOAuthEmail(data.session?.user?.email);
+    });
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
+      applyOAuthEmail(session?.user?.email);
+    });
+
+    return () => {
+      authSub.subscription.unsubscribe();
+    };
+  }, [tenantVenues]);
 
   const {
     tickets,
@@ -1948,6 +2022,20 @@ export function StaffPosApp() {
                           role="menuitem"
                           onClick={() => {
                             setHeaderMenuOpen(false);
+                            setTeamModalOpen(true);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-white/5 transition-colors"
+                        >
+                          <span>Settings → Team</span>
+                          <span className="text-[10px] text-purple-300/75">
+                            {tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
                             if (!ownerUnlocked) {
                               setOwnerPinModalOpen(true);
                               return;
@@ -2857,6 +2945,8 @@ export function StaffPosApp() {
                 pendingCompCount={pendingCompRequestsCount}
                 shiftStatus={venueShift.shift_status}
                 barReconciledBy={venueShift.reconciled_by}
+                isSuperAdmin={isSuperAdmin}
+                superAdminEmail={oauthUserEmail}
                 onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
                 onAssignBooth={handleAssignFloorBooth}
                 onAssignSection={handleAssignFloorSection}
@@ -2987,6 +3077,163 @@ export function StaffPosApp() {
           </>
         )}
       </main>
+
+      {/* SUSPENDED / REVOKED TENANT LOCKOUT */}
+      {activeTenantVenue &&
+        !activeTenantVenue.is_demo &&
+        (activeTenantVenue.status === 'suspended' || activeTenantVenue.status === 'revoked') && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-6 bg-[#07040F]/95 backdrop-blur-2xl text-center">
+            <div className="max-w-[360px] rounded-xl bg-[#160B1E] border border-rose-500/45 p-6 space-y-3">
+              <span className="px-2.5 py-1 rounded bg-rose-500/20 border border-rose-400/45 text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+                Account {activeTenantVenue.status}
+              </span>
+              <h2 className="font-display font-extrabold text-lg text-white">
+                {activeTenantVenue.name} Access Paused
+              </h2>
+              <p className="text-xs text-purple-200/75 leading-relaxed">
+                This venue account is currently {activeTenantVenue.status}. Contact Nix Platform Support to restore access.
+              </p>
+            </div>
+          </div>
+        )}
+
+      {/* BLANK-SLATE GOOGLE OAUTH OWNER ONBOARDING WIZARD */}
+      {showOnboardingWizard && oauthUserEmail && (
+        <OwnerOnboardingWizard
+          ownerEmail={oauthUserEmail}
+          onComplete={async ({ venue, staffRoster }) => {
+            const created = await createOrUpdateBlankTenantVenue(venue);
+            for (const member of staffRoster) {
+              await addVenueMember({ ...member, venue_id: created.id });
+            }
+            setActiveTenantVenueId(created.id);
+            setShowOnboardingWizard(false);
+            setOwnerUnlocked(true);
+            setStaffName(created.name);
+            setActiveTab('owner');
+            showToast(`${created.name} launched! Starting at ₱0 revenue.`, 'success');
+            return created;
+          }}
+          onSignOut={async () => {
+            const supabase = createNixSupabaseClient();
+            if (supabase) await supabase.auth.signOut();
+            setOauthUserEmail(null);
+            setShowOnboardingWizard(false);
+          }}
+        />
+      )}
+
+      {/* SETTINGS -> TEAM ROSTER MODAL */}
+      {teamModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Settings Team Roster"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          onClick={() => setTeamModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[380px] max-h-[82dvh] rounded-xl bg-[#120A24] border border-purple-400/35 p-4 flex flex-col gap-3 overflow-hidden"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-amber-300 block">
+                  Settings • Team Roster
+                </span>
+                <h3 className="font-display font-extrabold text-sm text-white">
+                  {activeTenantVenue?.name || 'Venue Staff'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTeamModalOpen(false)}
+                className="w-7 h-7 rounded-lg bg-white/10 text-xs font-bold text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-[#080412] border border-purple-400/25 space-y-2">
+              <input
+                type="text"
+                value={newTeamName}
+                onChange={(e) => setNewTeamName(e.target.value)}
+                placeholder="Staff Full Name"
+                className="w-full px-2.5 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white"
+              />
+              <div className="grid grid-cols-2 gap-1.5">
+                <select
+                  value={newTeamRole}
+                  onChange={(e) => setNewTeamRole(e.target.value as VenueMemberRole)}
+                  className="px-2 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white"
+                >
+                  <option value="server">Server</option>
+                  <option value="bartender">Bartender</option>
+                  <option value="manager">Manager</option>
+                </select>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={newTeamPin}
+                  onChange={(e) => setNewTeamPin(e.target.value.replace(/\D/g, ''))}
+                  placeholder="PIN"
+                  className="px-2 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white font-mono"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!newTeamName.trim()) return;
+                  await addVenueMember({
+                    venue_id: activeTenantVenueId,
+                    email:
+                      newTeamEmail.trim() ||
+                      `${newTeamName.trim().toLowerCase().replace(/\s+/g, '.')}@nix.vip`,
+                    full_name: newTeamName.trim(),
+                    role: newTeamRole,
+                    pin_code: newTeamPin || '1234',
+                    active: true,
+                  });
+                  setNewTeamName('');
+                  setNewTeamEmail('');
+                  showToast('Team member added.', 'success');
+                }}
+                className="w-full py-1.5 rounded-md bg-purple-600/40 border border-purple-400/45 text-xs font-bold text-white cursor-pointer"
+              >
+                + Add Team Member
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll space-y-1.5">
+              {tenantMembers
+                .filter((m) => m.venue_id === activeTenantVenueId)
+                .map((m) => (
+                  <div
+                    key={m.id}
+                    className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-white truncate">{m.full_name}</p>
+                      <p className="text-[10px] text-purple-300/75 uppercase tracking-wider">
+                        {m.role} • PIN {m.pin_code || '1234'}
+                      </p>
+                    </div>
+                    {m.role !== 'owner' && (
+                      <button
+                        type="button"
+                        onClick={() => void removeVenueMember(m.id)}
+                        className="px-2 py-1 rounded bg-rose-500/15 border border-rose-400/35 text-[10px] font-bold text-rose-200 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CENTERED SHIFT COMPLETE SUMMARY MODAL (OVERLAYS LOCKED PIN SCREEN ON CLOCK OUT) */}
       <ShiftClockOutSummaryModal

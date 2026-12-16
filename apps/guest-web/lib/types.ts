@@ -65,6 +65,7 @@ export interface SplitShare {
 export interface ConfirmedBooking {
   id: string;
   passCode: string; // INT-CEB-XXXX
+  qrToken?: string | null;
   venueId: string;
   eventNightSlug: string;
   dateLabel: string;
@@ -84,10 +85,12 @@ export interface ConfirmedBooking {
   paymentMethod?: 'instapay_qr' | 'pay_at_door' | 'gcash';
   paymentReference?: string | null;
   paymentBadge?: 'PENDING VERIFICATION' | 'PAY AT DOOR' | 'ESCROW PAID' | 'PAID';
-  status?: 'paid' | 'pending_checkin' | 'checked_in';
+  status?: 'confirmed' | 'paid' | 'pending_checkin' | 'checked_in' | 'seated' | 'completed';
   checkedInAt?: string | null;
+  assignedServerId?: string | null;
   serverName?: string | null;
   serverScannedAt?: string | null;
+  seatedAt?: string | null;
   firstOrderAt?: string | null;
   welcomeAcknowledged?: boolean;
   scanCount: number;
