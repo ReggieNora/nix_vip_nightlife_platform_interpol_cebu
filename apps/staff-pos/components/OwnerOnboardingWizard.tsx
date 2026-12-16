@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   formatPhpCurrency,
   type VenueMemberRecord,
@@ -60,46 +60,57 @@ const STARTER_MENU: DraftMenuItem[] = [
   { name: 'Moët & Chandon Brut', category: 'champagne', pricePhp: 8500 },
 ];
 
+const STEP_META: Record<1 | 2 | 3 | 4, { title: string; subtitle: string }> = {
+  1: { title: 'Venue Profile', subtitle: 'Name, city & local timezone' },
+  2: { title: 'VIP Tables', subtitle: 'Booth capacity & minimums' },
+  3: { title: 'Bottle Menu', subtitle: 'Signature pours & pricing' },
+  4: { title: 'Staff Roster', subtitle: 'Servers, bar & door hosts' },
+};
+
+const PROGRESS_RING_RADIUS = 58;
+const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS;
+
 export function OwnerOnboardingWizard({
   ownerEmail,
   initialVenueName = '',
   onComplete,
   onSignOut,
 }: OwnerOnboardingWizardProps) {
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  // Slide 0 = Center Welcome Orb; Slides 1..4 = Docked Top Progress Orb
+  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [submitting, setSubmitting] = useState(false);
 
-  // Step 1: Venue Profile
+  // Slide 1: Venue Profile (Slug auto-generated silently in background)
   const [venueName, setVenueName] = useState(initialVenueName);
-  const [venueSlug, setVenueSlug] = useState('');
   const [city, setCity] = useState('Cebu City');
   const [timezone, setTimezone] = useState('Asia/Manila');
 
-  // Step 2: Floorplan & Tables
+  // Slide 2: VIP Tables
   const [booths, setBooths] = useState<DraftBooth[]>([]);
   const [newBoothName, setNewBoothName] = useState('');
   const [newBoothCap, setNewBoothCap] = useState(8);
   const [newBoothMin, setNewBoothMin] = useState(8000);
 
-  // Step 3: Menu & Pricing
+  // Slide 3: Bottle Menu
   const [menuItems, setMenuItems] = useState<DraftMenuItem[]>([]);
   const [newDrinkName, setNewDrinkName] = useState('');
   const [newDrinkCat, setNewDrinkCat] = useState('whisky');
   const [newDrinkPrice, setNewDrinkPrice] = useState(3500);
 
-  // Step 4: Staff Roster
+  // Slide 4: Staff Roster
   const [staffRoster, setStaffRoster] = useState<DraftStaffMember[]>([]);
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<VenueMemberRole>('server');
   const [newStaffPin, setNewStaffPin] = useState('1234');
 
-  const derivedSlug =
-    venueSlug.trim() ||
-    venueName
+  const autoSlug = useMemo(() => {
+    const base = venueName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
+    return base || `club-${Date.now().toString(36)}`;
+  }, [venueName]);
 
   const handleFinish = async () => {
     if (!venueName.trim() || submitting) return;
@@ -109,9 +120,9 @@ export function OwnerOnboardingWizard({
         venue: {
           ownerEmail,
           name: venueName.trim(),
-          slug: derivedSlug || `club-${Date.now()}`,
-          city,
-          timezone,
+          slug: autoSlug,
+          city: city.trim() || 'Cebu City',
+          timezone: timezone.trim() || 'Asia/Manila',
           onboardingCompleted: true,
         },
         booths,
@@ -138,370 +149,455 @@ export function OwnerOnboardingWizard({
     }
   };
 
+  const isWelcome = step === 0;
+  const activeStepMeta = step !== 0 ? STEP_META[step] : null;
+  const progressFraction = step > 0 ? step / 4 : 0;
+  const progressOffset = PROGRESS_RING_CIRCUMFERENCE * (1 - progressFraction);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#07040F]/95 backdrop-blur-2xl">
-      <div className="w-full max-w-[420px] h-[min(92dvh,740px)] rounded-xl bg-gradient-to-b from-[#150C2A] via-[#0C0619] to-[#07040F] border border-amber-300/35 shadow-[0_24px_80px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="shrink-0 p-4 border-b border-purple-500/20 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="text-[9.5px] font-extrabold uppercase tracking-[0.22em] text-amber-300">
-                Nix Venue Onboarding • Blank Tenant
-              </span>
-              <h2 className="font-display font-extrabold text-base text-white">
-                Set Up Your Nightclub
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="px-2.5 py-1 rounded-md bg-white/[0.06] border border-white/15 text-[10px] font-bold text-purple-200 cursor-pointer"
+    <div className="fixed inset-0 z-50 h-[100dvh] w-full bg-[#07040F] flex flex-col items-center overflow-hidden select-none">
+      {/* Ambient Obsidian-Violet Radial Backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 36%, rgba(124, 58, 237, 0.22) 0%, rgba(46, 16, 101, 0.14) 38%, rgba(7, 4, 15, 0.98) 78%)',
+        }}
+      />
+
+      {/* Subtle Top-Right Sign Out Link */}
+      <div className="relative z-30 w-full max-w-[430px] shrink-0 px-5 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between">
+        <span className="text-[10px] font-bold tracking-[0.22em] uppercase text-purple-300/60">
+          Nix Onboarding
+        </span>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-purple-200/75 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+        >
+          Sign Out
+        </button>
+      </div>
+
+      {/* =================================================================== */}
+      {/* MORPHING HERO ORB: CENTER WELCOME (STEP 0) -> DOCKED TOP (1..4)    */}
+      {/* =================================================================== */}
+      <div
+        className={`relative z-20 w-full max-w-[430px] flex flex-col items-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isWelcome ? 'flex-1 justify-center' : 'shrink-0 pt-2 pb-3 justify-start'
+        }`}
+      >
+        <div className="relative flex items-center justify-center">
+          {/* Ambient Breathing Halo */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isWelcome
+                ? 'w-[280px] h-[280px] bg-[radial-gradient(circle,rgba(168,85,247,0.3)_0%,rgba(229,184,105,0.08)_48%,transparent_72%)] blur-md animate-pulse'
+                : 'w-[152px] h-[152px] bg-[radial-gradient(circle,rgba(229,184,105,0.22)_0%,rgba(139,92,246,0.12)_52%,transparent_74%)] blur-sm'
+            }`}
+          />
+
+          {/* Docked Radial Progress Ring (Steps 1–4) */}
+          {!isWelcome && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 132 132"
+              className="pointer-events-none absolute w-[132px] h-[132px] -rotate-90"
             >
-              Sign Out
-            </button>
-          </div>
+              <circle
+                cx="66"
+                cy="66"
+                r={PROGRESS_RING_RADIUS}
+                fill="none"
+                stroke="rgba(168, 85, 247, 0.22)"
+                strokeWidth="3"
+              />
+              <circle
+                cx="66"
+                cy="66"
+                r={PROGRESS_RING_RADIUS}
+                fill="none"
+                stroke="#E5B869"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={PROGRESS_RING_CIRCUMFERENCE}
+                strokeDashoffset={progressOffset}
+                className="transition-[stroke-dashoffset] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              />
+            </svg>
+          )}
 
-          <div className="grid grid-cols-4 gap-1.5">
-            {[
-              { n: 1, label: 'Profile' },
-              { n: 2, label: 'Tables' },
-              { n: 3, label: 'Menu' },
-              { n: 4, label: 'Team' },
-            ].map((item) => (
-              <div
-                key={item.n}
-                className={`py-1 px-2 rounded-md border text-[9.5px] font-extrabold uppercase tracking-wider text-center ${
-                  step === item.n
-                    ? 'bg-amber-500/20 border-amber-300/65 text-amber-200'
-                    : step > item.n
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : 'bg-white/[0.03] border-white/10 text-purple-300/45'
-                }`}
-              >
-                0{item.n} {item.label}
+          {/* Core Interactive Orb */}
+          <button
+            type="button"
+            onClick={() => {
+              if (isWelcome) setStep(1);
+            }}
+            aria-label={isWelcome ? 'Welcome! Tap to Begin Venue Onboarding' : activeStepMeta?.title}
+            className={`relative rounded-full overflow-hidden flex flex-col items-center justify-center text-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isWelcome
+                ? 'w-[224px] h-[224px] px-6 cursor-pointer active:scale-95 border border-purple-300/45 shadow-[0_0_64px_rgba(139,92,246,0.42),inset_0_2px_22px_rgba(255,255,255,0.22)] hover:brightness-110'
+                : 'w-[118px] h-[118px] px-3 cursor-default border border-amber-300/40 shadow-[0_0_32px_rgba(229,184,105,0.24),inset_0_1px_14px_rgba(255,255,255,0.16)]'
+            }`}
+            style={{
+              background: isWelcome
+                ? 'radial-gradient(circle at 50% 28%, rgba(91, 33, 182, 0.92) 0%, rgba(28, 13, 56, 0.96) 64%, rgba(10, 5, 22, 0.99) 100%)'
+                : 'radial-gradient(circle at 50% 28%, rgba(58, 34, 96, 0.92) 0%, rgba(18, 10, 36, 0.96) 68%, rgba(9, 5, 19, 0.99) 100%)',
+            }}
+          >
+            {/* Inner Hairline Ring */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-1.5 rounded-full border border-white/15"
+            />
+
+            {isWelcome ? (
+              <div className="relative z-10 flex flex-col items-center space-y-2">
+                <h1 className="font-display font-extrabold text-[28px] tracking-wide text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
+                  Welcome!
+                </h1>
+                <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-200/90">
+                  Tap to Begin
+                </span>
               </div>
-            ))}
-          </div>
+            ) : (
+              <div className="relative z-10 flex flex-col items-center space-y-0.5">
+                <span className="text-[8.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300/95 tabular-nums">
+                  Step {step} of 4
+                </span>
+                <span className="font-display font-extrabold text-[12.5px] leading-tight text-white">
+                  {activeStepMeta?.title}
+                </span>
+              </div>
+            )}
+          </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-4 space-y-3.5">
-          {step === 1 && (
-            <div className="space-y-3">
-              <p className="text-xs text-purple-200/80">
-                Signed in as <strong className="text-white">{ownerEmail}</strong>. Configure your venue profile to initialize an isolated tenant starting at ₱0.
-              </p>
+        {!isWelcome && activeStepMeta && (
+          <p className="mt-2 text-[11px] font-medium text-purple-200/65 text-center">
+            {activeStepMeta.subtitle}
+          </p>
+        )}
+      </div>
 
-              <div className="space-y-1">
-                <label className="text-[10px] font-extrabold uppercase tracking-wider text-purple-200/85 block">
-                  Club / Venue Name
-                </label>
-                <input
-                  type="text"
-                  value={venueName}
-                  onChange={(e) => setVenueName(e.target.value)}
-                  placeholder="e.g. Club Solaris Manila"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#080412] border border-purple-400/35 text-sm text-white"
-                />
-              </div>
+      {/* =================================================================== */}
+      {/* FULL-BLEED FOCUSED SLIDES (STEPS 1–4) DIRECTLY BENEATH DOCKED ORB  */}
+      {/* =================================================================== */}
+      {!isWelcome && (
+        <div className="relative z-20 flex-1 min-h-0 w-full max-w-[430px] flex flex-col overflow-hidden px-5">
+          <div className="flex-1 min-h-0 overflow-y-auto thin-scroll flex flex-col justify-center py-2">
+            {/* SLIDE 1: VENUE PROFILE (AUTO-GENERATED SLUG) */}
+            {step === 1 && (
+              <div className="w-full space-y-4">
+                <p className="text-xs text-purple-200/75 text-center">
+                  Signed in as <strong className="text-white">{ownerEmail}</strong>
+                </p>
 
-              <div className="space-y-1">
-                <label className="text-[10px] font-extrabold uppercase tracking-wider text-purple-200/85 block">
-                  URL Slug
-                </label>
-                <input
-                  type="text"
-                  value={venueSlug}
-                  onChange={(e) => setVenueSlug(e.target.value)}
-                  placeholder={derivedSlug || 'club-solaris-manila'}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#080412] border border-purple-400/35 text-sm font-mono text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-extrabold uppercase tracking-wider text-purple-200/85 block">
-                    City
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-200/80 block">
+                    Club / Venue Name
                   </label>
                   <input
                     type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#080412] border border-purple-400/35 text-xs text-white"
+                    value={venueName}
+                    onChange={(e) => setVenueName(e.target.value)}
+                    placeholder="e.g. Club Solaris Manila"
+                    autoFocus
+                    className="w-full px-3.5 py-3 rounded-xl bg-white/[0.05] border border-purple-400/30 focus:border-amber-300/75 focus:outline-none text-sm font-medium text-white placeholder:text-purple-300/35 backdrop-blur-xl"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-extrabold uppercase tracking-wider text-purple-200/85 block">
-                    Timezone
-                  </label>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-200/80 block">
+                      City
+                    </label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-white/[0.05] border border-purple-400/30 focus:border-amber-300/75 focus:outline-none text-xs font-medium text-white backdrop-blur-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-200/80 block">
+                      Timezone
+                    </label>
+                    <input
+                      type="text"
+                      value={timezone}
+                      onChange={(e) => setTimezone(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-white/[0.05] border border-purple-400/30 focus:border-amber-300/75 focus:outline-none text-xs font-medium text-white backdrop-blur-xl"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SLIDE 2: VIP TABLES */}
+            {step === 2 && (
+              <div className="w-full space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85">
+                    Booths &amp; Minimums
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBooths(STARTER_BOOTHS)}
+                    className="px-2.5 py-1 rounded-lg bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/40 text-[10px] font-bold text-purple-100 cursor-pointer transition-colors"
+                  >
+                    Load Starter Template
+                  </button>
+                </div>
+
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-purple-400/25 backdrop-blur-xl space-y-2">
                   <input
                     type="text"
-                    value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#080412] border border-purple-400/35 text-xs text-white"
+                    value={newBoothName}
+                    onChange={(e) => setNewBoothName(e.target.value)}
+                    placeholder="Table Name (e.g. VVIP 1)"
+                    className="w-full px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none focus:border-purple-300"
                   />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">VIP Booths &amp; Tables</span>
-                <button
-                  type="button"
-                  onClick={() => setBooths(STARTER_BOOTHS)}
-                  className="px-2.5 py-1 rounded-md bg-purple-600/30 border border-purple-400/45 text-[10px] font-bold text-purple-100 cursor-pointer"
-                >
-                  Load Starter Template
-                </button>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#090514] border border-purple-400/25 space-y-2">
-                <input
-                  type="text"
-                  value={newBoothName}
-                  onChange={(e) => setNewBoothName(e.target.value)}
-                  placeholder="Table Name (e.g. VVIP 1)"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={newBoothCap}
-                    onChange={(e) => setNewBoothCap(Number(e.target.value) || 4)}
-                    placeholder="Capacity"
-                    className="px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                  />
-                  <input
-                    type="number"
-                    value={newBoothMin}
-                    onChange={(e) => setNewBoothMin(Number(e.target.value) || 5000)}
-                    placeholder="Min Spend PHP"
-                    className="px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newBoothName.trim()) return;
-                    setBooths((prev) => [
-                      ...prev,
-                      { name: newBoothName.trim(), capacity: newBoothCap, minSpendPhp: newBoothMin },
-                    ]);
-                    setNewBoothName('');
-                  }}
-                  className="w-full py-2 rounded-lg bg-purple-600/35 border border-purple-400/45 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  + Add Table
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                {booths.map((b, idx) => (
-                  <div
-                    key={`${b.name}-${idx}`}
-                    className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs"
-                  >
-                    <span className="font-bold text-white">{b.name}</span>
-                    <span className="text-purple-200/80 tabular-nums">
-                      {b.capacity}p • {formatPhpCurrency(b.minSpendPhp)}
-                    </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      value={newBoothCap}
+                      onChange={(e) => setNewBoothCap(Number(e.target.value) || 4)}
+                      placeholder="Capacity"
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      value={newBoothMin}
+                      onChange={(e) => setNewBoothMin(Number(e.target.value) || 5000)}
+                      placeholder="Min Spend ₱"
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                    />
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">Menu &amp; Pricing</span>
-                <button
-                  type="button"
-                  onClick={() => setMenuItems(STARTER_MENU)}
-                  className="px-2.5 py-1 rounded-md bg-purple-600/30 border border-purple-400/45 text-[10px] font-bold text-purple-100 cursor-pointer"
-                >
-                  Import Starter Catalog
-                </button>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#090514] border border-purple-400/25 space-y-2">
-                <input
-                  type="text"
-                  value={newDrinkName}
-                  onChange={(e) => setNewDrinkName(e.target.value)}
-                  placeholder="Bottle or Drink Name"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={newDrinkCat}
-                    onChange={(e) => setNewDrinkCat(e.target.value)}
-                    className="px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newBoothName.trim()) return;
+                      setBooths((prev) => [
+                        ...prev,
+                        { name: newBoothName.trim(), capacity: newBoothCap, minSpendPhp: newBoothMin },
+                      ]);
+                      setNewBoothName('');
+                    }}
+                    className="w-full py-2 rounded-lg bg-purple-600/35 hover:bg-purple-600/50 border border-purple-400/40 text-xs font-extrabold text-white cursor-pointer transition-colors"
                   >
-                    <option value="whisky">Whisky</option>
-                    <option value="vodka">Vodka</option>
-                    <option value="tequila">Tequila</option>
-                    <option value="champagne">Champagne</option>
-                    <option value="cognac">Cognac</option>
-                    <option value="cocktails">Cocktails</option>
-                  </select>
-                  <input
-                    type="number"
-                    value={newDrinkPrice}
-                    onChange={(e) => setNewDrinkPrice(Number(e.target.value) || 0)}
-                    placeholder="Price PHP"
-                    className="px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                  />
+                    + Add Table
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newDrinkName.trim()) return;
-                    setMenuItems((prev) => [
-                      ...prev,
-                      { name: newDrinkName.trim(), category: newDrinkCat, pricePhp: newDrinkPrice },
-                    ]);
-                    setNewDrinkName('');
-                  }}
-                  className="w-full py-2 rounded-lg bg-purple-600/35 border border-purple-400/45 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  + Add Menu Item
-                </button>
+
+                <div className="space-y-1.5 max-h-[150px] overflow-y-auto thin-scroll">
+                  {booths.map((b, idx) => (
+                    <div
+                      key={`${b.name}-${idx}`}
+                      className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs"
+                    >
+                      <span className="font-bold text-white">{b.name}</span>
+                      <span className="text-purple-200/80 tabular-nums">
+                        {b.capacity}p • {formatPhpCurrency(b.minSpendPhp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
+            )}
 
-              <div className="space-y-1.5">
-                {menuItems.map((m, idx) => (
-                  <div
-                    key={`${m.name}-${idx}`}
-                    className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs"
+            {/* SLIDE 3: BOTTLE MENU */}
+            {step === 3 && (
+              <div className="w-full space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85">
+                    Initial Catalog
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMenuItems(STARTER_MENU)}
+                    className="px-2.5 py-1 rounded-lg bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/40 text-[10px] font-bold text-purple-100 cursor-pointer transition-colors"
                   >
-                    <span className="font-bold text-white">{m.name}</span>
-                    <span className="text-amber-300 tabular-nums font-bold">
-                      {formatPhpCurrency(m.pricePhp)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                    Import Starter Catalog
+                  </button>
+                </div>
 
-          {step === 4 && (
-            <div className="space-y-3">
-              <p className="text-xs text-purple-200/80">
-                Add your initial Servers, Bartenders, and Managers. You can edit this anytime in <strong>Settings → Team</strong>.
-              </p>
-
-              <div className="p-3 rounded-xl bg-[#090514] border border-purple-400/25 space-y-2">
-                <input
-                  type="text"
-                  value={newStaffName}
-                  onChange={(e) => setNewStaffName(e.target.value)}
-                  placeholder="Staff Full Name"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                />
-                <input
-                  type="email"
-                  value={newStaffEmail}
-                  onChange={(e) => setNewStaffEmail(e.target.value)}
-                  placeholder="Staff Email (optional)"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={newStaffRole}
-                    onChange={(e) => setNewStaffRole(e.target.value as VenueMemberRole)}
-                    className="px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white"
-                  >
-                    <option value="server">Server</option>
-                    <option value="bartender">Bartender</option>
-                    <option value="manager">Manager / Host</option>
-                  </select>
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-purple-400/25 backdrop-blur-xl space-y-2">
                   <input
                     type="text"
-                    maxLength={4}
-                    value={newStaffPin}
-                    onChange={(e) => setNewStaffPin(e.target.value.replace(/\D/g, ''))}
-                    placeholder="4-digit PIN"
-                    className="px-2.5 py-2 rounded-lg bg-[#120A24] border border-purple-400/30 text-xs text-white font-mono"
+                    value={newDrinkName}
+                    onChange={(e) => setNewDrinkName(e.target.value)}
+                    placeholder="Bottle or Drink Name"
+                    className="w-full px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none focus:border-purple-300"
                   />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newStaffName.trim()) return;
-                    setStaffRoster((prev) => [
-                      ...prev,
-                      {
-                        full_name: newStaffName.trim(),
-                        email: newStaffEmail.trim(),
-                        role: newStaffRole,
-                        pin_code: newStaffPin || '1234',
-                      },
-                    ]);
-                    setNewStaffName('');
-                    setNewStaffEmail('');
-                  }}
-                  className="w-full py-2 rounded-lg bg-purple-600/35 border border-purple-400/45 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  + Add Team Member
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                {staffRoster.map((s, idx) => (
-                  <div
-                    key={`${s.full_name}-${idx}`}
-                    className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs"
-                  >
-                    <span className="font-bold text-white">{s.full_name}</span>
-                    <span className="text-[10px] uppercase tracking-wider text-purple-200/80">
-                      {s.role} • PIN {s.pin_code}
-                    </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={newDrinkCat}
+                      onChange={(e) => setNewDrinkCat(e.target.value)}
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                    >
+                      <option value="whisky">Whisky</option>
+                      <option value="vodka">Vodka</option>
+                      <option value="tequila">Tequila</option>
+                      <option value="champagne">Champagne</option>
+                      <option value="cognac">Cognac</option>
+                      <option value="cocktails">Cocktails</option>
+                    </select>
+                    <input
+                      type="number"
+                      value={newDrinkPrice}
+                      onChange={(e) => setNewDrinkPrice(Number(e.target.value) || 0)}
+                      placeholder="Price ₱"
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                    />
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newDrinkName.trim()) return;
+                      setMenuItems((prev) => [
+                        ...prev,
+                        { name: newDrinkName.trim(), category: newDrinkCat, pricePhp: newDrinkPrice },
+                      ]);
+                      setNewDrinkName('');
+                    }}
+                    className="w-full py-2 rounded-lg bg-purple-600/35 hover:bg-purple-600/50 border border-purple-400/40 text-xs font-extrabold text-white cursor-pointer transition-colors"
+                  >
+                    + Add Menu Item
+                  </button>
+                </div>
 
-        {/* Footer */}
-        <div className="shrink-0 p-4 border-t border-purple-500/20 flex items-center justify-between gap-2">
-          {step > 1 ? (
+                <div className="space-y-1.5 max-h-[150px] overflow-y-auto thin-scroll">
+                  {menuItems.map((m, idx) => (
+                    <div
+                      key={`${m.name}-${idx}`}
+                      className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs"
+                    >
+                      <span className="font-bold text-white">{m.name}</span>
+                      <span className="text-amber-300 tabular-nums font-bold">
+                        {formatPhpCurrency(m.pricePhp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* SLIDE 4: STAFF ROSTER */}
+            {step === 4 && (
+              <div className="w-full space-y-3">
+                <p className="text-xs text-purple-200/75 text-center">
+                  Add initial Servers, Bartenders, or Hosts (editable anytime in{' '}
+                  <strong className="text-white">Settings → Team</strong>).
+                </p>
+
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-purple-400/25 backdrop-blur-xl space-y-2">
+                  <input
+                    type="text"
+                    value={newStaffName}
+                    onChange={(e) => setNewStaffName(e.target.value)}
+                    placeholder="Staff Full Name"
+                    className="w-full px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none focus:border-purple-300"
+                  />
+                  <input
+                    type="email"
+                    value={newStaffEmail}
+                    onChange={(e) => setNewStaffEmail(e.target.value)}
+                    placeholder="Staff Email (optional)"
+                    className="w-full px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={newStaffRole}
+                      onChange={(e) => setNewStaffRole(e.target.value as VenueMemberRole)}
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                    >
+                      <option value="server">Server</option>
+                      <option value="bartender">Bartender</option>
+                      <option value="manager">Manager / Host</option>
+                    </select>
+                    <input
+                      type="text"
+                      maxLength={4}
+                      value={newStaffPin}
+                      onChange={(e) => setNewStaffPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="4-digit PIN"
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white font-mono focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newStaffName.trim()) return;
+                      setStaffRoster((prev) => [
+                        ...prev,
+                        {
+                          full_name: newStaffName.trim(),
+                          email: newStaffEmail.trim(),
+                          role: newStaffRole,
+                          pin_code: newStaffPin || '1234',
+                        },
+                      ]);
+                      setNewStaffName('');
+                      setNewStaffEmail('');
+                    }}
+                    className="w-full py-2 rounded-lg bg-purple-600/35 hover:bg-purple-600/50 border border-purple-400/40 text-xs font-extrabold text-white cursor-pointer transition-colors"
+                  >
+                    + Add Team Member
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-[128px] overflow-y-auto thin-scroll">
+                  {staffRoster.map((s, idx) => (
+                    <div
+                      key={`${s.full_name}-${idx}`}
+                      className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs"
+                    >
+                      <span className="font-bold text-white">{s.full_name}</span>
+                      <span className="text-[10px] uppercase tracking-wider text-purple-200/80">
+                        {s.role} • PIN {s.pin_code}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ARCHITECTURAL BOTTOM NAVIGATION (ZERO PILLS) */}
+          <div className="shrink-0 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s))}
-              className="px-4 py-2.5 rounded-lg bg-white/[0.06] border border-purple-400/30 text-xs font-bold text-purple-100 cursor-pointer"
+              onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 0 | 1 | 2 | 3 | 4) : 0))}
+              className="px-4 py-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-purple-400/25 text-xs font-bold text-purple-100 cursor-pointer transition-colors"
             >
               ← Back
             </button>
-          ) : (
-            <span />
-          )}
 
-          {step < 4 ? (
-            <button
-              type="button"
-              disabled={step === 1 && !venueName.trim()}
-              onClick={() => setStep((s) => (s < 4 ? ((s + 1) as 1 | 2 | 3 | 4) : s))}
-              className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 text-[#140D04] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-            >
-              Next Step →
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={submitting || !venueName.trim()}
-              onClick={() => void handleFinish()}
-              className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 text-[#04140D] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-            >
-              {submitting ? 'Launching Venue…' : 'Launch Dashboard ✓'}
-            </button>
-          )}
+            {step < 4 ? (
+              <button
+                type="button"
+                disabled={step === 1 && !venueName.trim()}
+                onClick={() => setStep((s) => (s < 4 ? ((s + 1) as 0 | 1 | 2 | 3 | 4) : s))}
+                className="flex-1 py-3 px-5 rounded-lg bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] text-xs font-display font-extrabold uppercase tracking-[0.16em] shadow-[0_8px_24px_rgba(229,184,105,0.3)] cursor-pointer disabled:opacity-45 transition-all"
+              >
+                Continue →
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting || !venueName.trim()}
+                onClick={() => void handleFinish()}
+                className="flex-1 py-3 px-5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-400 text-[#04140D] text-xs font-display font-extrabold uppercase tracking-[0.16em] shadow-[0_8px_24px_rgba(16,185,129,0.35)] cursor-pointer disabled:opacity-45 transition-all"
+              >
+                {submitting ? 'Launching Venue…' : 'Launch Venue ✓'}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
