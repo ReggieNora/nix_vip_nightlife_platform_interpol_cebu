@@ -17,6 +17,7 @@ import {
   resolveFloorServer,
   sendPushNotification,
   syncPilotApprovedComps,
+  uploadVenueLogoFile,
   useFloorAssignments,
   useLiveMenuCatalog,
   useLiveTickets,
@@ -402,6 +403,10 @@ export function StaffPosApp() {
   const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
   const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>('interpol-cebu');
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [logoModalOpen, setLogoModalOpen] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoError, setLogoError] = useState('');
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamEmail, setNewTeamEmail] = useState('');
   const [newTeamRole, setNewTeamRole] = useState<VenueMemberRole>('server');
@@ -445,7 +450,10 @@ export function StaffPosApp() {
   const {
     venues: tenantVenues,
     members: tenantMembers,
+    venueTablesByVenueId,
     createOrUpdateBlankTenantVenue,
+    updateVenueLogoUrl,
+    saveVenueTables,
     addVenueMember,
     removeVenueMember,
   } = useMultiTenantPlatform({ enabled: true });
@@ -454,6 +462,9 @@ export function StaffPosApp() {
     () => tenantVenues.find((v) => v.id === activeTenantVenueId) || tenantVenues[0] || null,
     [activeTenantVenueId, tenantVenues]
   );
+
+  const isDemoVenue = !activeTenantVenue || activeTenantVenue.is_demo === true;
+  const scopedVenueId = isDemoVenue ? INTERPOL_CEBU_BRAND.venueId : activeTenantVenue.id;
 
   // Google OAuth session listener for Master Super-Admin & Blank-Slate Club Owners
   useEffect(() => {
@@ -522,7 +533,7 @@ export function StaffPosApp() {
     flushQueue,
     resetDemoSession,
   } = useLiveTickets({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
+    venueId: scopedVenueId,
     pollIntervalMs: 2500,
   });
 
@@ -541,7 +552,7 @@ export function StaffPosApp() {
   const [acknowledgingPageId, setAcknowledgingPageId] = useState<string | null>(null);
 
   const { pages: tablePages, acknowledgePage: acknowledgeTablePage } = useTablePages({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
+    venueId: scopedVenueId,
     pollIntervalMs: 2500,
     enabled: Boolean(staffName),
   });
@@ -557,12 +568,12 @@ export function StaffPosApp() {
     assignSection: handleAssignFloorSection,
     resetAssignments: resetFloorAssignments,
   } = useFloorAssignments({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
+    venueId: scopedVenueId,
     enabled: Boolean(staffName),
   });
 
   const { getServerRatingSummary } = useServerRatings({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
+    venueId: scopedVenueId,
     enabled: Boolean(staffName),
   });
 
@@ -572,7 +583,7 @@ export function StaffPosApp() {
     lastCallCountdownLabel,
     reopenShift: reopenVenueShift,
   } = useVenueShift({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
+    venueId: scopedVenueId,
     pollIntervalMs: 3000,
     enabled: Boolean(staffName),
   });
@@ -967,16 +978,32 @@ export function StaffPosApp() {
     }
   };
 
-  // Compute live table spend including submitted tickets, approved comps/discounts & Owner dynamic booth minimums
+  // Compute live table spend strictly scoped to active venue (zero Interpol mock bleed for live tenants)
   const tablesWithLiveSpend = useMemo(() => {
-    return INTERPOL_VIP_TABLES.map((table) => {
+    const sourceTables = isDemoVenue
+      ? INTERPOL_VIP_TABLES
+      : (venueTablesByVenueId[scopedVenueId] || []).map((t) => ({
+          id: t.id,
+          code: t.code,
+          name: t.name,
+          zone: 'vip' as const,
+          guestName: 'Open Booth',
+          minSpendPhp: t.min_spend_php,
+          baseSpendPhp: 0,
+          depositPhp: 0,
+          capacity: t.capacity,
+          status: 'available' as const,
+        }));
+
+    return sourceTables.map((table) => {
       const ticketSpend = tickets
         .filter((t) => t.table_id === table.code)
         .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
-      const baseSpend = demoZeroBaseSpend ? 0 : table.baseSpendPhp;
+      const baseSpend = !isDemoVenue || demoZeroBaseSpend ? 0 : table.baseSpendPhp;
       const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
       const grossSpendPhp = baseSpend + ticketSpend;
-      const compSummary = computeBoothCompSummary(table.code, compRequests);
+      const scopedComps = isDemoVenue ? compRequests : [];
+      const compSummary = computeBoothCompSummary(table.code, scopedComps);
       const approvedCompPhp = compSummary.approvedDiscountPhp;
       const pendingCompCount = compSummary.pendingRequests.length;
       const currentSpendPhp = Math.max(0, grossSpendPhp - approvedCompPhp);
@@ -995,7 +1022,15 @@ export function StaffPosApp() {
         pct,
       };
     });
-  }, [compRequests, customMinSpends, demoZeroBaseSpend, tickets]);
+  }, [
+    compRequests,
+    customMinSpends,
+    demoZeroBaseSpend,
+    isDemoVenue,
+    scopedVenueId,
+    tickets,
+    venueTablesByVenueId,
+  ]);
 
   const pendingCompRequestsCount = useMemo(
     () => compRequests.filter((r) => r.status === 'pending').length,
@@ -1377,7 +1412,7 @@ export function StaffPosApp() {
     });
     void settleBooth({
       tableCode: record.tableCode,
-      venueId: INTERPOL_CEBU_BRAND.venueId,
+      venueId: scopedVenueId,
       staffName: staffName || 'VIP Server',
       method: record.method,
       referenceNo: record.referenceId,
@@ -1879,7 +1914,7 @@ export function StaffPosApp() {
                         NIX MASTER
                       </h1>
                     </div>
-                  ) : (
+                  ) : isDemoVenue ? (
                     <h1 className="leading-none flex items-center justify-center">
                       <img
                         data-header-logo
@@ -1894,6 +1929,29 @@ export function StaffPosApp() {
                           isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
                         }`}
                       />
+                    </h1>
+                  ) : activeTenantVenue?.logo_url ? (
+                    <h1 className="leading-none flex items-center justify-center py-1">
+                      <img
+                        data-header-logo
+                        src={activeTenantVenue.logo_url}
+                        alt={activeTenantVenue.name}
+                        style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                        className={`max-h-10 max-w-[200px] w-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
+                          isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                        }`}
+                      />
+                    </h1>
+                  ) : (
+                    <h1 className="leading-none flex items-center justify-center py-1">
+                      <span
+                        data-header-logo
+                        className={`font-display font-extrabold text-3xl tracking-[0.28em] uppercase text-white drop-shadow-[0_0_18px_rgba(168,85,247,0.7)] ${
+                          isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                        }`}
+                      >
+                        NIX
+                      </span>
                     </h1>
                   )}
                   <p
@@ -2083,6 +2141,23 @@ export function StaffPosApp() {
                             {tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
                           </span>
                         </button>
+                        {ownerUnlocked && !isDemoVenue && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setLogoError('');
+                              setLogoModalOpen(true);
+                            }}
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/10 transition-colors"
+                          >
+                            <span>Venue Logo</span>
+                            <span className="text-[10px] text-amber-300/80">
+                              {activeTenantVenue?.logo_url ? 'Replace' : 'Upload'}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           role="menuitem"
@@ -3050,6 +3125,8 @@ export function StaffPosApp() {
                 pendingCompCount={pendingCompRequestsCount}
                 shiftStatus={venueShift.shift_status}
                 barReconciledBy={venueShift.reconciled_by}
+                isDemoVenue={isDemoVenue}
+                venueMembers={tenantMembers.filter((m) => m.venue_id === scopedVenueId)}
                 isSuperAdmin={isSuperAdmin}
                 superAdminEmail={oauthUserEmail}
                 onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
@@ -3208,8 +3285,11 @@ export function StaffPosApp() {
       {showOnboardingWizard && oauthUserEmail && (
         <OwnerOnboardingWizard
           ownerEmail={oauthUserEmail}
-          onComplete={async ({ venue, staffRoster }) => {
+          onComplete={async ({ venue, booths, staffRoster }) => {
             const created = await createOrUpdateBlankTenantVenue(venue);
+            if (booths.length > 0) {
+              await saveVenueTables(created.id, booths);
+            }
             for (const member of staffRoster) {
               await addVenueMember({ ...member, venue_id: created.id });
             }
@@ -3228,6 +3308,112 @@ export function StaffPosApp() {
             setShowOnboardingWizard(false);
           }}
         />
+      )}
+
+      {/* VENUE LOGO UPLOAD / REPLACE MODAL (CLUB OWNERS) */}
+      {logoModalOpen && activeTenantVenue && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Upload Venue Logo"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          onClick={() => setLogoModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[380px] rounded-xl bg-[#120A24] border border-amber-300/35 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-amber-300 block">
+                  Venue Branding
+                </span>
+                <h3 className="font-display font-extrabold text-sm text-white">
+                  {activeTenantVenue.name} Logo
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLogoModalOpen(false)}
+                className="w-7 h-7 rounded-lg bg-white/10 text-xs font-bold text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="text-[11px] text-purple-200/75 leading-relaxed">
+              Upload a transparent horizontal mark (PNG, SVG, or WebP • recommended ~3:1 ratio, 400×120px). If cleared, your header shows the glowing <strong className="text-white">NIX</strong> placeholder.
+            </p>
+
+            <input
+              ref={logoFileInputRef}
+              type="file"
+              accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setLogoError('');
+                setLogoUploading(true);
+                try {
+                  const res = await uploadVenueLogoFile(activeTenantVenue.id, file);
+                  if (!res.ok || !res.url) {
+                    setLogoError(res.error || 'Logo upload failed.');
+                    return;
+                  }
+                  await updateVenueLogoUrl(activeTenantVenue.id, res.url);
+                  showToast('Venue logo updated live!', 'success');
+                  setLogoModalOpen(false);
+                } finally {
+                  setLogoUploading(false);
+                }
+              }}
+            />
+
+            {activeTenantVenue.logo_url && (
+              <div className="p-3 rounded-lg bg-[#080412] border border-white/10 flex items-center justify-center">
+                <img
+                  src={activeTenantVenue.logo_url}
+                  alt={activeTenantVenue.name}
+                  className="max-h-12 max-w-[210px] w-auto object-contain"
+                />
+              </div>
+            )}
+
+            {logoError && (
+              <p className="text-[11px] font-semibold text-rose-300">{logoError}</p>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={logoUploading}
+                onClick={() => logoFileInputRef.current?.click()}
+                className="flex-1 py-2.5 px-3 rounded-lg bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-60"
+              >
+                {logoUploading
+                  ? 'Uploading…'
+                  : activeTenantVenue.logo_url
+                    ? 'Replace Logo'
+                    : 'Upload PNG / SVG'}
+              </button>
+              {activeTenantVenue.logo_url && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateVenueLogoUrl(activeTenantVenue.id, null);
+                    showToast('Reverted to NIX placeholder wordmark.', 'info');
+                    setLogoModalOpen(false);
+                  }}
+                  className="py-2.5 px-3 rounded-lg bg-rose-500/15 border border-rose-400/40 text-xs font-bold text-rose-200 cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* SETTINGS -> TEAM ROSTER MODAL */}

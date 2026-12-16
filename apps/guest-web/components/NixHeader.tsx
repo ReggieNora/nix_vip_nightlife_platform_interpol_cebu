@@ -12,6 +12,9 @@ interface NixHeaderProps {
   selectedDate: string;
   hideDateTabs?: boolean;
   showGuestMenu?: boolean;
+  venueName?: string;
+  venueLogoUrl?: string | null;
+  isDemoVenue?: boolean;
   onSelectDate: (dateId: string) => void;
   onTriggerStaffPin: () => void;
   onExitStaff: () => void;
@@ -24,6 +27,9 @@ export function NixHeader({
   selectedDate,
   hideDateTabs = false,
   showGuestMenu = false,
+  venueName = 'Interpol',
+  venueLogoUrl = null,
+  isDemoVenue = true,
   onSelectDate,
   onTriggerStaffPin,
   onExitStaff,
@@ -148,22 +154,53 @@ export function NixHeader({
           className="relative z-10 flex flex-col items-center justify-center px-10 py-1 rounded-xl active:scale-95 transition-transform select-none cursor-pointer"
         >
           <h1
-            className="leading-none flex items-center justify-center"
+            className="leading-none flex flex-col items-center justify-center"
             style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
           >
-            <img
-              data-header-logo
-              src="/interpol-logo.png"
-              alt="Interpol"
-              width={256}
-              height={116}
-              loading="eager"
-              decoding="sync"
-              style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
-              className={`h-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
-                isConciergeHeader ? 'w-52 sm:w-64' : 'w-44 sm:w-52'
-              } ${isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
-            />
+            {isDemoVenue ? (
+              <img
+                data-header-logo
+                src="/interpol-logo.png"
+                alt="Interpol"
+                width={256}
+                height={116}
+                loading="eager"
+                decoding="sync"
+                style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                className={`h-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
+                  isConciergeHeader ? 'w-52 sm:w-64' : 'w-44 sm:w-52'
+                } ${isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
+              />
+            ) : venueLogoUrl ? (
+              <>
+                <img
+                  data-header-logo
+                  src={venueLogoUrl}
+                  alt={venueName}
+                  style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                  className={`max-h-10 max-w-[200px] w-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
+                    isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
+                />
+                <span className="text-[11px] font-semibold text-purple-200/80 mt-1">
+                  {venueName}
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  data-header-logo
+                  className={`font-display font-extrabold text-3xl tracking-[0.28em] uppercase text-white drop-shadow-[0_0_18px_rgba(168,85,247,0.7)] ${
+                    isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
+                >
+                  NIX
+                </span>
+                <span className="text-[11px] font-semibold text-purple-200/80 mt-0.5">
+                  {venueName}
+                </span>
+              </>
+            )}
           </h1>
           {holding && (
             <span

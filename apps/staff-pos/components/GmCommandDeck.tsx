@@ -16,6 +16,7 @@ import {
   type FloorServerProfile,
   type ServerRatingSummary,
   type TablePageRequest,
+  type VenueMemberRecord,
   type VenueShiftStatus,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
@@ -34,6 +35,8 @@ interface GmCommandDeckProps {
   pendingCompCount: number;
   shiftStatus?: VenueShiftStatus;
   barReconciledBy?: string | null;
+  isDemoVenue?: boolean;
+  venueMembers?: VenueMemberRecord[];
   isSuperAdmin?: boolean;
   superAdminEmail?: string | null;
   onFinalizeMasterEodCsv?: () => void;
@@ -111,6 +114,8 @@ export function GmCommandDeck({
   pendingCompCount,
   shiftStatus = 'OPEN',
   barReconciledBy,
+  isDemoVenue = true,
+  venueMembers = [],
   isSuperAdmin = false,
   superAdminEmail = null,
   onFinalizeMasterEodCsv,
@@ -166,13 +171,49 @@ export function GmCommandDeck({
     setFailedAvatars((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   };
 
-  // Map the 9 flagship VIP booths (DJ1, DJ2, V1..V7) with live status & revenue
+  const activeServerProfiles = useMemo<FloorServerProfile[]>(() => {
+    if (isDemoVenue) {
+      return [...INTERPOL_FLOOR_SERVERS];
+    }
+    const staffMembers = venueMembers.filter((m) => m.active !== false);
+    const gradients = [
+      'from-violet-500 via-purple-500 to-fuchsia-500',
+      'from-amber-400 via-orange-500 to-rose-500',
+      'from-cyan-500 via-sky-500 to-indigo-500',
+      'from-emerald-400 via-teal-500 to-cyan-500',
+    ];
+    return staffMembers.map((m, idx) => {
+      const parts = m.full_name.trim().split(/\s+/);
+      const initials =
+        parts.length >= 2
+          ? `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase()
+          : (m.full_name.slice(0, 2) || 'TM').toUpperCase();
+      return {
+        id: m.id,
+        key: m.id as FloorServerKey,
+        name: parts[0] || m.full_name,
+        fullName: m.full_name,
+        role: m.role,
+        avatarUrl: null,
+        initials,
+        accentGradient: gradients[idx % gradients.length],
+        baseRating: 5.0,
+        baseRatingCount: 0,
+        baseClosedBooths: 0,
+      };
+    });
+  }, [isDemoVenue, venueMembers]);
+
+  // Map booths with live status & revenue (strictly scoped to tenant when !isDemoVenue)
   const gmBooths = useMemo(() => {
     const byCode = new Map(
       tablesWithLiveSpend.map((t) => [normalizeBoothCode(t.code), t])
     );
+    const boothCodeList = isDemoVenue
+      ? INTERPOL_GM_BOOTH_CODES
+      : tablesWithLiveSpend.map((t) => normalizeBoothCode(t.code));
 
-    return INTERPOL_GM_BOOTH_CODES.map((code) => {
+    return boothCodeList.map((code) => {
       const table = byCode.get(code);
       const boothTickets = tickets.filter(
         (t) =>
@@ -208,7 +249,21 @@ export function GmCommandDeck({
         hasPendingPage ||
         isSettled;
 
-      const assignedServer = getAssignedServerForBooth(code, floorAssignments);
+      const assignedServer = isDemoVenue
+        ? getAssignedServerForBooth(code, floorAssignments)
+        : activeServerProfiles[0] || {
+            id: 'unassigned',
+            key: 'marco' as FloorServerKey,
+            name: 'Unassigned',
+            fullName: 'Unassigned',
+            role: 'Server',
+            avatarUrl: null,
+            initials: '--',
+            accentGradient: 'from-slate-600 to-slate-700',
+            baseRating: 5.0,
+            baseRatingCount: 0,
+            baseClosedBooths: 0,
+          };
       const spendPhp = table?.currentSpendPhp ?? 0;
       const depositPhp = isActive ? (table?.depositPhp ?? 5000) : 0;
 
@@ -247,7 +302,7 @@ export function GmCommandDeck({
         statusLabel,
       };
     });
-  }, [floorAssignments, settledTabs, tablesWithLiveSpend, tickets, visiblePendingTablePages]);
+  }, [activeServerProfiles, floorAssignments, isDemoVenue, settledTabs, tablesWithLiveSpend, tickets, visiblePendingTablePages]);
 
   const activeBoothCount = useMemo(
     () => gmBooths.filter((b) => b.isActive).length,
@@ -364,7 +419,7 @@ export function GmCommandDeck({
         id: 'volume',
         eyebrow: isSuperAdmin ? 'SANDBOX VOLUME' : "TONIGHT'S VOLUME",
         value: formatPhpCurrency(nightTotalVolumePhp),
-        sublabel: `${activeBoothCount} / ${INTERPOL_GM_BOOTH_CODES.length} BOOTHS ACTIVE`,
+        sublabel: `${activeBoothCount} / ${gmBooths.length} BOOTHS ACTIVE`,
       },
       {
         id: 'open_tabs',
@@ -426,10 +481,12 @@ export function GmCommandDeck({
 
   // Per-server stats (assigned booths, live ratings, closed booths, total VIP sales)
   const serverRosterStats = useMemo(() => {
-    return INTERPOL_FLOOR_SERVERS.map((server) => {
-      const assignedCodes = INTERPOL_GM_BOOTH_CODES.filter(
-        (code) => getAssignedServerForBooth(code, floorAssignments).key === server.key
-      );
+    return activeServerProfiles.map((server) => {
+      const assignedCodes = isDemoVenue
+        ? INTERPOL_GM_BOOTH_CODES.filter(
+            (code) => getAssignedServerForBooth(code, floorAssignments).key === server.key
+          )
+        : [];
 
       // Compute VIP sales attributed either by ticket.staff_name OR by booth assignment
       const serverBoothSet = new Set(assignedCodes);
@@ -477,14 +534,14 @@ export function GmCommandDeck({
         server,
         assignedCodes,
         salesPhp,
-        closedBoothsCount: server.baseClosedBooths + liveClosedCount,
+        closedBoothsCount: isDemoVenue ? server.baseClosedBooths + liveClosedCount : liveClosedCount,
         ratingSummary,
       };
     }).sort(
       (a, b) =>
         b.salesPhp - a.salesPhp || b.ratingSummary.average - a.ratingSummary.average
     );
-  }, [floorAssignments, getServerRatingSummary, settledTabs, tablesWithLiveSpend, tickets]);
+  }, [activeServerProfiles, floorAssignments, getServerRatingSummary, isDemoVenue, settledTabs, tablesWithLiveSpend, tickets]);
 
   // Drawer drag handlers
   const handleDrawerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {

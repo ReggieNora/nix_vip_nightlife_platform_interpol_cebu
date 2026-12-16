@@ -32,8 +32,20 @@ export interface VenueRecord {
   setup_fee_php: number;
   feature_flags: VenueFeatureFlags;
   owner_email: string | null;
+  logo_url?: string | null;
   created_at: string;
   updated_at?: string;
+}
+
+export interface VenueTableDraft {
+  id: string;
+  venue_id: string;
+  code: string;
+  name: string;
+  capacity: number;
+  min_spend_php: number;
+  deposit_php: number;
+  status: 'available' | 'held' | 'booked' | 'seated';
 }
 
 export type VenueMemberRole = 'super_admin' | 'owner' | 'manager' | 'server' | 'bartender';
@@ -78,8 +90,76 @@ export interface PlatformLogEntry {
 }
 
 const TENANT_STORAGE_KEY = 'nix_multi_tenant_store_v1';
+const TENANT_TABLES_STORAGE_KEY = 'nix_tenant_tables_v1';
 const PLATFORM_LOGS_STORAGE_KEY = 'nix_platform_logs_v1';
 const TENANT_LOCAL_EVENT = 'nix:multi_tenant:updated';
+
+const ALLOWED_LOGO_MIME_TYPES = new Set([
+  'image/png',
+  'image/svg+xml',
+  'image/webp',
+]);
+
+export async function uploadVenueLogoFile(
+  venueId: string,
+  file: File
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  if (!ALLOWED_LOGO_MIME_TYPES.has(file.type)) {
+    return {
+      ok: false,
+      error: 'Please upload a transparent PNG, SVG, or WebP logo file.',
+    };
+  }
+
+  const ext =
+    file.type === 'image/svg+xml'
+      ? 'svg'
+      : file.type === 'image/webp'
+        ? 'webp'
+        : 'png';
+
+  const supabase = createNixSupabaseClient();
+  if (supabase) {
+    try {
+      const path = `${venueId}/logo.${ext}`;
+      const { error: uploadError } = await supabase.storage
+        .from('venue-logos')
+        .upload(path, file, {
+          upsert: true,
+          contentType: file.type,
+          cacheControl: '3600',
+        });
+
+      if (!uploadError) {
+        const { data: pub } = supabase.storage.from('venue-logos').getPublicUrl(path);
+        if (pub?.publicUrl) {
+          return { ok: true, url: `${pub.publicUrl}?t=${Date.now()}` };
+        }
+      }
+    } catch {
+      // Fall through to compressed data URL fallback if Storage bucket is not provisioned yet
+    }
+  }
+
+  // Fallback: read as data URL (safe for SVG & compact PNG/WebP logos)
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read logo file'));
+      reader.readAsDataURL(file);
+    });
+    if (!dataUrl) {
+      return { ok: false, error: 'Could not read image file.' };
+    }
+    return { ok: true, url: dataUrl };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Logo upload failed.',
+    };
+  }
+}
 
 export function getSuperAdminEmails(): string[] {
   const raw =
@@ -263,11 +343,36 @@ export async function logPlatformError(entry: {
   }
 }
 
+function readLocalTenantTables(): Record<string, VenueTableDraft[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(TENANT_TABLES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, VenueTableDraft[]>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalTenantTables(next: Record<string, VenueTableDraft[]>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TENANT_TABLES_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(TENANT_LOCAL_EVENT));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
   const enabled = options?.enabled !== false;
   const [venues, setVenues] = useState<VenueRecord[]>(() => SEED_VENUES);
   const [members, setMembers] = useState<VenueMemberRecord[]>(() => SEED_MEMBERS);
   const [ledger, setLedger] = useState<PlatformLedgerEntry[]>([]);
+  const [venueTablesByVenueId, setVenueTablesByVenueId] = useState<
+    Record<string, VenueTableDraft[]>
+  >({});
   const [platformLogs, setPlatformLogs] = useState<PlatformLogEntry[]>([]);
   const [realtimeStatus, setRealtimeStatus] = useState<'connected' | 'connecting' | 'local'>('local');
   const [hydrated, setHydrated] = useState(false);
@@ -280,6 +385,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     setVenues(cleanedVenues);
     setMembers(local.members);
     setLedger(local.ledger);
+    setVenueTablesByVenueId(readLocalTenantTables());
     setPlatformLogs(readLocalPlatformLogs());
     setHydrated(true);
   }, []);
@@ -334,6 +440,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
                 ...((r.feature_flags as Partial<VenueFeatureFlags>) || {}),
               },
               owner_email: r.owner_email ? String(r.owner_email) : null,
+              logo_url: r.logo_url ? String(r.logo_url) : null,
               created_at: String(r.created_at || new Date().toISOString()),
             }));
           setVenues(mappedVenues);
@@ -525,6 +632,82 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     }
   }, []);
 
+  const updateVenueLogoUrl = useCallback(async (venueId: string, logoUrl: string | null) => {
+    const nowIso = new Date().toISOString();
+    setVenues((prev) => {
+      const next = prev.map((v) =>
+        v.id === venueId ? { ...v, logo_url: logoUrl, updated_at: nowIso } : v
+      );
+      const local = readLocalTenantStore();
+      writeLocalTenantStore({ ...local, venues: next });
+      return next;
+    });
+
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase
+          .from('venues')
+          .update({ logo_url: logoUrl, updated_at: nowIso })
+          .eq('id', venueId);
+      } catch {
+        // Ignore if remote table/column is not yet migrated
+      }
+    }
+  }, []);
+
+  const saveVenueTables = useCallback(
+    async (
+      venueId: string,
+      drafts: Array<{ name: string; capacity: number; minSpendPhp: number }>
+    ) => {
+      const mapped: VenueTableDraft[] = drafts.map((d, idx) => ({
+        id: `${venueId}-tbl-${idx + 1}`,
+        venue_id: venueId,
+        code: d.name.trim().toUpperCase(),
+        name: d.name.trim(),
+        capacity: Math.max(1, d.capacity || 4),
+        min_spend_php: Math.max(0, d.minSpendPhp || 0),
+        deposit_php: 0,
+        status: 'available',
+      }));
+
+      setVenueTablesByVenueId((prev) => {
+        const next = { ...prev, [venueId]: mapped };
+        writeLocalTenantTables(next);
+        return next;
+      });
+
+      const supabase = createNixSupabaseClient();
+      if (supabase && mapped.length > 0) {
+        try {
+          await supabase.from('floorplan_tables').upsert(
+            mapped.map((m, idx) => ({
+              venue_id: venueId,
+              event_night_slug: 'default',
+              code: m.code,
+              name: m.name,
+              zone: 'vip',
+              capacity: m.capacity,
+              min_spend_php: m.min_spend_php,
+              deposit_php: 0,
+              vibe: 'VIP Booth',
+              status: 'available',
+              svg_x: 20 + (idx % 3) * 100,
+              svg_y: 40 + Math.floor(idx / 3) * 80,
+              svg_w: 84,
+              svg_h: 56,
+            })),
+            { onConflict: 'venue_id,event_night_slug,code' }
+          );
+        } catch {
+          // Local tenant tables already persisted
+        }
+      }
+    },
+    []
+  );
+
   const createOrUpdateBlankTenantVenue = useCallback(
     async (params: {
       ownerEmail: string;
@@ -532,6 +715,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
       slug: string;
       city: string;
       timezone: string;
+      logoUrl?: string | null;
       onboardingCompleted?: boolean;
     }): Promise<VenueRecord> => {
       const nowIso = new Date().toISOString();
@@ -553,6 +737,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
         setup_fee_php: 0,
         feature_flags: { ...DEFAULT_FEATURE_FLAGS },
         owner_email: params.ownerEmail.trim().toLowerCase(),
+        logo_url: params.logoUrl ?? null,
         created_at: nowIso,
         updated_at: nowIso,
       };
@@ -657,6 +842,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     venues,
     members,
     ledger,
+    venueTablesByVenueId,
     platformLogs,
     realtimeStatus,
     hydrated,
@@ -664,6 +850,8 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     toggleVenueFeatureFlag,
     updateVenueStatus,
     updateVenuePricing,
+    updateVenueLogoUrl,
+    saveVenueTables,
     deleteTenantVenue,
     createOrUpdateBlankTenantVenue,
     addVenueMember,

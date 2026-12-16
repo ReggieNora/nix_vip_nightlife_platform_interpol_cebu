@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { generateDynamicQrToken } from '@nix/database';
+import { generateDynamicQrToken, useMultiTenantPlatform } from '@nix/database';
 import { EVENT_NIGHTS, formatPHP, generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
 import { isBookingCheckedIn, useNixStore } from '@/lib/store';
 import type { AppMode, ConfirmedBooking, FloorplanTable, ToastItem } from '@/lib/types';
@@ -21,10 +21,25 @@ import {
 } from './UnifiedReservationModal';
 import { VipPassOverlay } from './VipPassOverlay';
 
-export function NixApp() {
+export interface NixAppVenueOverride {
+  id: string;
+  name: string;
+  slug: string;
+  isDemo: boolean;
+  logoUrl?: string | null;
+}
+
+export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride | null } = {}) {
   const [appMode, setAppMode] = useState<AppMode>('guest');
   const [selectedDate, setSelectedDate] = useState<string>('sat-5');
   const [promoterRef, setPromoterRef] = useState<string>('marco');
+  const { venues: tenantVenues } = useMultiTenantPlatform({ enabled: Boolean(venueOverride) });
+  const liveMatchedVenue = venueOverride
+    ? tenantVenues.find((v) => v.slug === venueOverride.slug || v.id === venueOverride.id)
+    : null;
+  const resolvedVenueName = liveMatchedVenue?.name || venueOverride?.name || 'Interpol';
+  const resolvedLogoUrl = liveMatchedVenue?.logo_url ?? venueOverride?.logoUrl ?? null;
+  const resolvedIsDemo = liveMatchedVenue ? liveMatchedVenue.is_demo : venueOverride ? venueOverride.isDemo : true;
 
   // Unified Reservation Modal & Checked-In Concierge states
   const [reservationModalOpen, setReservationModalOpen] = useState(false);
@@ -434,6 +449,9 @@ export function NixApp() {
           selectedDate={selectedDate}
           hideDateTabs={true}
           showGuestMenu={appMode === 'guest' && effectiveShowVipPass && isCheckedInPass}
+          venueName={resolvedVenueName}
+          venueLogoUrl={resolvedLogoUrl}
+          isDemoVenue={resolvedIsDemo}
           onSelectDate={handleSelectDate}
           onTriggerStaffPin={() => setShowStaffPin(true)}
           onExitStaff={() => {

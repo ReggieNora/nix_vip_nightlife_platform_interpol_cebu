@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   formatPhpCurrency,
+  uploadVenueLogoFile,
   type VenueMemberRecord,
   type VenueMemberRole,
   type VenueRecord,
@@ -37,6 +38,7 @@ interface OwnerOnboardingWizardProps {
       slug: string;
       city: string;
       timezone: string;
+      logoUrl?: string | null;
       onboardingCompleted: true;
     };
     booths: DraftBooth[];
@@ -90,6 +92,10 @@ export function OwnerOnboardingWizard({
   const [venueName, setVenueName] = useState(initialVenueName);
   const [city, setCity] = useState('Cebu City');
   const [timezone, setTimezone] = useState('Asia/Manila');
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoError, setLogoError] = useState('');
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Slide 2: VIP Tables
   const [booths, setBooths] = useState<DraftBooth[]>([]);
@@ -129,6 +135,7 @@ export function OwnerOnboardingWizard({
           slug: autoSlug,
           city: city.trim() || 'Cebu City',
           timezone: timezone.trim() || 'Asia/Manila',
+          logoUrl,
           onboardingCompleted: true,
         },
         booths,
@@ -390,6 +397,83 @@ export function OwnerOnboardingWizard({
                       className="w-full px-3 py-2.5 rounded-xl bg-white/[0.05] border border-purple-400/30 focus:border-amber-300/75 focus:outline-none text-xs font-medium text-white backdrop-blur-xl"
                     />
                   </div>
+                </div>
+
+                {/* Optional Transparent Venue Logo Upload (Skip Allowed) */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-200/80">
+                      Venue Logo (Optional)
+                    </span>
+                    <span className="text-[9.5px] text-purple-300/60">
+                      Transparent PNG / SVG • ~3:1 (400×120)
+                    </span>
+                  </div>
+
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setLogoError('');
+                      setLogoUploading(true);
+                      try {
+                        const res = await uploadVenueLogoFile(autoSlug, file);
+                        if (!res.ok || !res.url) {
+                          setLogoError(res.error || 'Upload failed.');
+                          return;
+                        }
+                        setLogoUrl(res.url);
+                      } finally {
+                        setLogoUploading(false);
+                      }
+                    }}
+                  />
+
+                  {logoUrl ? (
+                    <div className="px-3 py-2.5 rounded-xl bg-white/[0.04] border border-amber-300/40 flex items-center justify-between gap-3">
+                      <img
+                        src={logoUrl}
+                        alt={venueName || 'Venue logo'}
+                        className="max-h-10 max-w-[190px] w-auto object-contain"
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => logoInputRef.current?.click()}
+                          className="px-2 py-1 rounded-md bg-white/[0.08] text-[10px] font-bold text-white cursor-pointer"
+                        >
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLogoUrl(null)}
+                          className="px-2 py-1 rounded-md bg-rose-500/15 text-[10px] font-bold text-rose-200 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={logoUploading}
+                      onClick={() => logoInputRef.current?.click()}
+                      className="w-full py-2.5 px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-dashed border-purple-400/35 text-xs font-semibold text-purple-200/80 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {logoUploading
+                        ? 'Uploading Logo…'
+                        : 'Upload Transparent Logo (or Skip with >)'}
+                    </button>
+                  )}
+
+                  {logoError && (
+                    <p className="text-[10.5px] font-semibold text-rose-300">{logoError}</p>
+                  )}
                 </div>
               </div>
             )}
