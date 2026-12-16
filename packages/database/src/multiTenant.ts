@@ -68,7 +68,17 @@ export interface PlatformLedgerEntry {
 
 export type QrSessionStatus = 'confirmed' | 'checked_in' | 'seated' | 'completed';
 
+export interface PlatformLogEntry {
+  id: string;
+  level: 'info' | 'warn' | 'error';
+  source: string;
+  message: string;
+  venue_id?: string | null;
+  created_at: string;
+}
+
 const TENANT_STORAGE_KEY = 'nix_multi_tenant_store_v1';
+const PLATFORM_LOGS_STORAGE_KEY = 'nix_platform_logs_v1';
 const TENANT_LOCAL_EVENT = 'nix:multi_tenant:updated';
 
 export function getSuperAdminEmails(): string[] {
@@ -200,18 +210,77 @@ function writeLocalTenantStore(next: LocalTenantStore): void {
   }
 }
 
+function readLocalPlatformLogs(): PlatformLogEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PLATFORM_LOGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PlatformLogEntry[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function logPlatformError(entry: {
+  level?: 'info' | 'warn' | 'error';
+  source: string;
+  message: string;
+  venue_id?: string | null;
+}): Promise<void> {
+  const record: PlatformLogEntry = {
+    id:
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    level: entry.level || 'error',
+    source: entry.source,
+    message: entry.message,
+    venue_id: entry.venue_id ?? null,
+    created_at: new Date().toISOString(),
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      const existing = readLocalPlatformLogs();
+      window.localStorage.setItem(
+        PLATFORM_LOGS_STORAGE_KEY,
+        JSON.stringify([record, ...existing].slice(0, 50))
+      );
+      window.dispatchEvent(new CustomEvent(TENANT_LOCAL_EVENT));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const supabase = createNixSupabaseClient();
+  if (supabase) {
+    try {
+      await supabase.from('platform_logs').insert(record);
+    } catch {
+      // Optional table
+    }
+  }
+}
+
 export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
   const enabled = options?.enabled !== false;
   const [venues, setVenues] = useState<VenueRecord[]>(() => SEED_VENUES);
   const [members, setMembers] = useState<VenueMemberRecord[]>(() => SEED_MEMBERS);
   const [ledger, setLedger] = useState<PlatformLedgerEntry[]>([]);
+  const [platformLogs, setPlatformLogs] = useState<PlatformLogEntry[]>([]);
+  const [realtimeStatus, setRealtimeStatus] = useState<'connected' | 'connecting' | 'local'>('local');
   const [hydrated, setHydrated] = useState(false);
 
   const syncFromLocal = useCallback(() => {
     const local = readLocalTenantStore();
-    setVenues(local.venues);
+    const cleanedVenues = local.venues.filter(
+      (v) => !(v.slug === 'interpol' && !v.owner_email && !v.is_demo)
+    );
+    setVenues(cleanedVenues);
     setMembers(local.members);
     setLedger(local.ledger);
+    setPlatformLogs(readLocalPlatformLogs());
     setHydrated(true);
   }, []);
 
@@ -232,31 +301,41 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     const loadRemote = async () => {
       if (!supabase || cancelled) return;
       try {
-        const [vRes, mRes, lRes] = await Promise.all([
+        const [vRes, mRes, lRes, logsRes] = await Promise.all([
           supabase.from('venues').select('*').order('created_at', { ascending: true }),
           supabase.from('venue_members').select('*').order('created_at', { ascending: true }),
           supabase.from('platform_ledger').select('*').order('created_at', { ascending: false }).limit(200),
+          supabase.from('platform_logs').select('*').order('created_at', { ascending: false }).limit(40),
         ]);
 
         if (!cancelled && !vRes.error && Array.isArray(vRes.data) && vRes.data.length > 0) {
-          const mappedVenues: VenueRecord[] = vRes.data.map((r) => ({
-            id: String(r.id),
-            name: String(r.name),
-            slug: String(r.slug || r.id),
-            city: String(r.city || 'Cebu City'),
-            timezone: String(r.timezone || 'Asia/Manila'),
-            is_demo: Boolean(r.is_demo),
-            onboarding_completed: Boolean(r.onboarding_completed),
-            status: (r.status as VenueStatus) || 'active',
-            fee_rate_bps: Number(r.fee_rate_bps ?? 250),
-            setup_fee_php: Number(r.setup_fee_php ?? 0),
-            feature_flags: {
-              ...DEFAULT_FEATURE_FLAGS,
-              ...((r.feature_flags as Partial<VenueFeatureFlags>) || {}),
-            },
-            owner_email: r.owner_email ? String(r.owner_email) : null,
-            created_at: String(r.created_at || new Date().toISOString()),
-          }));
+          const mappedVenues: VenueRecord[] = vRes.data
+            .filter(
+              (r) =>
+                !(
+                  String(r.slug || r.id) === 'interpol' &&
+                  !r.owner_email &&
+                  !Boolean(r.is_demo)
+                )
+            )
+            .map((r) => ({
+              id: String(r.id),
+              name: String(r.name),
+              slug: String(r.slug || r.id),
+              city: String(r.city || 'Cebu City'),
+              timezone: String(r.timezone || 'Asia/Manila'),
+              is_demo: Boolean(r.is_demo),
+              onboarding_completed: Boolean(r.onboarding_completed),
+              status: (r.status as VenueStatus) || 'active',
+              fee_rate_bps: Number(r.fee_rate_bps ?? 250),
+              setup_fee_php: Number(r.setup_fee_php ?? 0),
+              feature_flags: {
+                ...DEFAULT_FEATURE_FLAGS,
+                ...((r.feature_flags as Partial<VenueFeatureFlags>) || {}),
+              },
+              owner_email: r.owner_email ? String(r.owner_email) : null,
+              created_at: String(r.created_at || new Date().toISOString()),
+            }));
           setVenues(mappedVenues);
         }
 
@@ -293,12 +372,29 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
             }))
           );
         }
+
+        if (!cancelled && !logsRes.error && Array.isArray(logsRes.data)) {
+          setPlatformLogs(
+            logsRes.data.map((r) => ({
+              id: String(r.id),
+              level: (r.level as PlatformLogEntry['level']) || 'error',
+              source: String(r.source || 'api'),
+              message: String(r.message || ''),
+              venue_id: r.venue_id ? String(r.venue_id) : null,
+              created_at: String(r.created_at || new Date().toISOString()),
+            }))
+          );
+        }
       } catch {
         // Optional multi-tenant tables not yet migrated — local store remains active
       }
     };
 
     void loadRemote();
+
+    if (supabase) {
+      setRealtimeStatus('connecting');
+    }
 
     const channelName = `nix_multi_tenant_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const channel = supabase
@@ -313,7 +409,13 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_ledger' }, () => {
             void loadRemote();
           })
-          .subscribe()
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_logs' }, () => {
+            void loadRemote();
+          })
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') setRealtimeStatus('connected');
+            else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setRealtimeStatus('local');
+          })
       : null;
 
     return () => {
@@ -370,6 +472,53 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     if (supabase) {
       try {
         await supabase.from('venues').update({ status, updated_at: nowIso }).eq('id', venueId);
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  const updateVenuePricing = useCallback(
+    async (venueId: string, feeRateBps: number, setupFeePhp: number) => {
+      const nowIso = new Date().toISOString();
+      setVenues((prev) => {
+        const next = prev.map((v) =>
+          v.id === venueId
+            ? { ...v, fee_rate_bps: feeRateBps, setup_fee_php: setupFeePhp, updated_at: nowIso }
+            : v
+        );
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, venues: next });
+        return next;
+      });
+
+      const supabase = createNixSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase
+            .from('venues')
+            .update({ fee_rate_bps: feeRateBps, setup_fee_php: setupFeePhp, updated_at: nowIso })
+            .eq('id', venueId);
+        } catch {
+          // Ignore
+        }
+      }
+    },
+    []
+  );
+
+  const deleteTenantVenue = useCallback(async (venueId: string) => {
+    setVenues((prev) => {
+      const next = prev.filter((v) => v.id !== venueId || v.is_demo);
+      const local = readLocalTenantStore();
+      writeLocalTenantStore({ ...local, venues: next });
+      return next;
+    });
+
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('venues').delete().eq('id', venueId).eq('is_demo', false);
       } catch {
         // Ignore
       }
@@ -508,10 +657,14 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     venues,
     members,
     ledger,
+    platformLogs,
+    realtimeStatus,
     hydrated,
     platformSummary,
     toggleVenueFeatureFlag,
     updateVenueStatus,
+    updateVenuePricing,
+    deleteTenantVenue,
     createOrUpdateBlankTenantVenue,
     addVenueMember,
     removeVenueMember,

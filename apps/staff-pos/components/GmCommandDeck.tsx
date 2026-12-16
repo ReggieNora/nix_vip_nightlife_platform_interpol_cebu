@@ -125,6 +125,8 @@ export function GmCommandDeck({
     platformSummary,
     toggleVenueFeatureFlag,
     updateVenueStatus,
+    updateVenuePricing,
+    deleteTenantVenue,
   } = useMultiTenantPlatform({ enabled: isSuperAdmin });
   const [superAdminScope, setSuperAdminScope] = useState<'platform' | 'sandbox'>('platform');
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1599,6 +1601,8 @@ export function GmCommandDeck({
                 ledger={platformLedger}
                 onToggleFeatureFlag={toggleVenueFeatureFlag}
                 onUpdateVenueStatus={updateVenueStatus}
+                onUpdateVenuePricing={updateVenuePricing}
+                onDeleteTenant={deleteTenantVenue}
                 onToast={onToast}
               />
             </div>

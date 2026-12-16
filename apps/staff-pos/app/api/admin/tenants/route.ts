@@ -13,11 +13,19 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       actorEmail?: string;
-      action: 'set_status' | 'toggle_flag' | 'transfer_owner' | 'force_reauth';
+      action:
+        | 'set_status'
+        | 'toggle_flag'
+        | 'transfer_owner'
+        | 'force_reauth'
+        | 'update_pricing'
+        | 'delete_tenant';
       venueId: string;
       status?: VenueStatus;
       featureFlags?: VenueFeatureFlags;
       newOwnerEmail?: string;
+      feeRateBps?: number;
+      setupFeePhp?: number;
     };
 
     const actorEmail = (body.actorEmail || '').trim().toLowerCase();
@@ -70,6 +78,30 @@ export async function POST(request: Request) {
         action: 'transfer_owner',
         ownerEmail: cleanEmail,
       });
+    }
+
+    if (body.action === 'update_pricing') {
+      const feeRateBps = Math.max(0, Math.min(5000, Number(body.feeRateBps ?? 250)));
+      const setupFeePhp = Math.max(0, Number(body.setupFeePhp ?? 0));
+      await supabase
+        .from('venues')
+        .update({ fee_rate_bps: feeRateBps, setup_fee_php: setupFeePhp, updated_at: nowIso })
+        .eq('id', body.venueId);
+      return NextResponse.json({
+        ok: true,
+        action: 'update_pricing',
+        feeRateBps,
+        setupFeePhp,
+      });
+    }
+
+    if (body.action === 'delete_tenant') {
+      await supabase
+        .from('venues')
+        .delete()
+        .eq('id', body.venueId)
+        .eq('is_demo', false);
+      return NextResponse.json({ ok: true, action: 'delete_tenant', venueId: body.venueId });
     }
 
     if (body.action === 'force_reauth') {

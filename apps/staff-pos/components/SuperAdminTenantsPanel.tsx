@@ -15,6 +15,12 @@ interface SuperAdminTenantsPanelProps {
   ledger: PlatformLedgerEntry[];
   onToggleFeatureFlag: (venueId: string, key: keyof VenueFeatureFlags) => Promise<void>;
   onUpdateVenueStatus: (venueId: string, status: VenueStatus) => Promise<void>;
+  onUpdateVenuePricing: (
+    venueId: string,
+    feeRateBps: number,
+    setupFeePhp: number
+  ) => Promise<void>;
+  onDeleteTenant: (venueId: string) => Promise<void>;
   onToast: (message: string, tone?: 'info' | 'success' | 'warn') => void;
 }
 
@@ -31,11 +37,20 @@ export function SuperAdminTenantsPanel({
   ledger,
   onToggleFeatureFlag,
   onUpdateVenueStatus,
+  onUpdateVenuePricing,
+  onDeleteTenant,
   onToast,
 }: SuperAdminTenantsPanelProps) {
   const [transferTargetVenueId, setTransferTargetVenueId] = useState<string | null>(null);
   const [newOwnerEmail, setNewOwnerEmail] = useState('');
+  const [pricingVenueId, setPricingVenueId] = useState<string | null>(null);
+  const [feePctInput, setFeePctInput] = useState('2.5');
+  const [setupFeeInput, setSetupFeeInput] = useState('0');
   const [busyVenueId, setBusyVenueId] = useState<string | null>(null);
+
+  const visibleVenues = venues.filter(
+    (v) => !(v.slug === 'interpol' && !v.owner_email && !v.is_demo)
+  );
 
   const handleServerAdminAction = async (
     venueId: string,
@@ -70,13 +85,13 @@ export function SuperAdminTenantsPanel({
             Master Control • Tenants
           </span>
           <h3 className="font-display font-extrabold text-sm text-white">
-            Onboarded Clubs &amp; Demo Sandbox ({venues.length})
+            Onboarded Clubs &amp; Demo Sandbox ({visibleVenues.length})
           </h3>
         </div>
       </div>
 
       <div className="space-y-2.5">
-        {venues.map((venue) => {
+        {visibleVenues.map((venue) => {
           const venueEarnings = ledger
             .filter((e) => e.venue_id === venue.id)
             .reduce((s, e) => s + e.nix_fee_php, 0);
@@ -120,8 +135,9 @@ export function SuperAdminTenantsPanel({
                     </span>
                   </div>
                   <p className="text-[10px] text-purple-200/70 truncate mt-0.5">
-                    /{venue.slug} • {venue.owner_email || 'No owner linked'} •{' '}
-                    {(venue.fee_rate_bps / 100).toFixed(1)}% cut
+                    /{venue.slug} • {venue.owner_email || 'Sandbox Only'} •{' '}
+                    {(venue.fee_rate_bps / 100).toFixed(2)}% cut •{' '}
+                    {formatPhpCurrency(venue.setup_fee_php || 0)} setup
                   </p>
                 </div>
 
@@ -171,9 +187,21 @@ export function SuperAdminTenantsPanel({
                 })}
               </div>
 
-              {/* Tenant Lifecycle & Force Re-Auth / Transfer Owner */}
+              {/* Tenant Pricing & Lifecycle Actions */}
               {!venue.is_demo && (
                 <div className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPricingVenueId((prev) => (prev === venue.id ? null : venue.id));
+                      setFeePctInput((venue.fee_rate_bps / 100).toFixed(2));
+                      setSetupFeeInput(String(venue.setup_fee_php || 0));
+                    }}
+                    className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[9.5px] font-bold text-amber-200 cursor-pointer"
+                  >
+                    Fee &amp; Setup
+                  </button>
+
                   {venue.status === 'active' ? (
                     <>
                       <button
@@ -250,6 +278,73 @@ export function SuperAdminTenantsPanel({
                   >
                     Transfer Owner
                   </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={async () => {
+                      await onDeleteTenant(venue.id);
+                      void handleServerAdminAction(
+                        venue.id,
+                        { action: 'delete_tenant' },
+                        `Deleted tenant ${venue.name}`
+                      );
+                    }}
+                    className="px-2 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-[9.5px] font-bold text-rose-200 cursor-pointer"
+                  >
+                    Delete Tenant
+                  </button>
+                </div>
+              )}
+
+              {pricingVenueId === venue.id && (
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  <div>
+                    <span className="text-[8.5px] uppercase text-purple-300/75 block mb-0.5">
+                      Fee Cut %
+                    </span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="50"
+                      value={feePctInput}
+                      onChange={(e) => setFeePctInput(e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-md bg-[#080412] border border-amber-400/35 text-[11px] text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[8.5px] uppercase text-purple-300/75 block mb-0.5">
+                      Setup Fee ₱
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={setupFeeInput}
+                      onChange={(e) => setSetupFeeInput(e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-md bg-[#080412] border border-amber-400/35 text-[11px] text-white tabular-nums"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        const bps = Math.round((parseFloat(feePctInput) || 0) * 100);
+                        const setup = Math.max(0, parseFloat(setupFeeInput) || 0);
+                        await onUpdateVenuePricing(venue.id, bps, setup);
+                        void handleServerAdminAction(
+                          venue.id,
+                          { action: 'update_pricing', feeRateBps: bps, setupFeePhp: setup },
+                          `Updated ${venue.name}: ${(bps / 100).toFixed(2)}% cut + ${formatPhpCurrency(setup)} setup`
+                        );
+                        setPricingVenueId(null);
+                      }}
+                      className="w-full py-1.5 rounded-md bg-amber-500 text-[#140D04] text-[10px] font-extrabold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
                 </div>
               )}
 

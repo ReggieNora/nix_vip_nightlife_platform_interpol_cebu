@@ -11,6 +11,7 @@ import {
   INTERPOL_VIP_TABLES,
   isSpiritBottleCategory,
   isSuperAdminEmail,
+  logPlatformError,
   parseCartSkuKey,
   resolveCartLineItem,
   resolveFloorServer,
@@ -51,6 +52,7 @@ import {
   type SettledTabRecord,
 } from './CustomerTabModal';
 import { GmCommandDeck } from './GmCommandDeck';
+import { NixMasterConsole } from './NixMasterConsole';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerOnboardingWizard } from './OwnerOnboardingWizard';
 import { OwnerPinModal } from './OwnerPinModal';
@@ -396,6 +398,7 @@ export function StaffPosApp() {
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
   const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [superAdminMode, setSuperAdminMode] = useState<'master' | 'sandbox'>('master');
   const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
   const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>('interpol-cebu');
   const [teamModalOpen, setTeamModalOpen] = useState(false);
@@ -464,6 +467,7 @@ export function StaffPosApp() {
 
       if (isSuperAdminEmail(cleanEmail)) {
         setIsSuperAdmin(true);
+        setSuperAdminMode('master');
         setOwnerUnlocked(true);
         setStaffName('Nix Master');
         setActiveTab('owner');
@@ -1861,26 +1865,37 @@ export function StaffPosApp() {
                   />
                 </div>
 
-                {/* Symmetrical Centered Lockup */}
+                {/* Symmetrical Centered Lockup (NIX MASTER vs INTERPOL) */}
                 <div
                   className="relative z-10 flex flex-col items-center justify-center text-center select-none px-12"
                   style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
                 >
-                  <h1 className="leading-none flex items-center justify-center">
-                    <img
-                      data-header-logo
-                      src="/interpol-logo.png"
-                      alt="Interpol"
-                      width={256}
-                      height={116}
-                      loading="eager"
-                      decoding="sync"
-                      style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
-                      className={`w-52 sm:w-64 h-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
-                        isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
-                      }`}
-                    />
-                  </h1>
+                  {isSuperAdmin && superAdminMode === 'master' ? (
+                    <div className="flex flex-col items-center justify-center py-2">
+                      <span className="text-[9px] font-extrabold uppercase tracking-[0.28em] text-amber-300/85">
+                        SaaS Platform Console
+                      </span>
+                      <h1 className="font-display font-extrabold text-2xl sm:text-[28px] tracking-[0.18em] uppercase text-white drop-shadow-[0_2px_14px_rgba(245,158,11,0.35)] mt-0.5">
+                        NIX MASTER
+                      </h1>
+                    </div>
+                  ) : (
+                    <h1 className="leading-none flex items-center justify-center">
+                      <img
+                        data-header-logo
+                        src="/interpol-logo.png"
+                        alt="Interpol"
+                        width={256}
+                        height={116}
+                        loading="eager"
+                        decoding="sync"
+                        style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                        className={`w-52 sm:w-64 h-auto object-contain drop-shadow-[0_2px_12px_rgba(7,4,15,0.95)] ${
+                          isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                        }`}
+                      />
+                    </h1>
+                  )}
                   <p
                     className={`text-[11px] font-semibold mt-0.5 truncate max-w-full transition-colors duration-300 ${
                       isOwnerView
@@ -1888,9 +1903,46 @@ export function StaffPosApp() {
                         : 'text-purple-300/80 drop-shadow-[0_1px_4px_rgba(7,4,15,0.9)]'
                     }`}
                   >
-                    {staffName}
+                    {isSuperAdmin && superAdminMode === 'master'
+                      ? oauthUserEmail || 'Super-Admin'
+                      : isSuperAdmin && superAdminMode === 'sandbox'
+                        ? 'Interpol Demo Sandbox • Owner Mode'
+                        : staffName}
                   </p>
-                  {venueShift.shift_status === 'LAST_CALL' && (
+                  {isSuperAdmin && (
+                    <div className="mt-2 inline-grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0D071B]/90 border border-amber-300/35">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSuperAdminMode('master');
+                          setActiveTab('owner');
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-[9.5px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${
+                          superAdminMode === 'master'
+                            ? 'bg-amber-400 text-[#140D04]'
+                            : 'text-amber-200/75 hover:text-white'
+                        }`}
+                      >
+                        NIX MASTER
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSuperAdminMode('sandbox');
+                          setActiveTenantVenueId('interpol-cebu');
+                          setActiveTab('owner');
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-[9.5px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${
+                          superAdminMode === 'sandbox'
+                            ? 'bg-purple-600 text-white'
+                            : 'text-purple-200/75 hover:text-white'
+                        }`}
+                      >
+                        DEMO SANDBOX
+                      </button>
+                    </div>
+                  )}
+                  {!(isSuperAdmin && superAdminMode === 'master') && venueShift.shift_status === 'LAST_CALL' && (
                     <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-300/70 text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.38)] tabular-nums animate-pulse">
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
                       LAST CALL • {lastCallCountdownLabel}
@@ -2359,12 +2411,65 @@ export function StaffPosApp() {
                           </span>
                         </div>
                       </button>
+
+                      {/* 5. Sign Out (Supabase OAuth + Local Session Reset) */}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          setHeaderMenuOpen(false);
+                          try {
+                            const supabase = createNixSupabaseClient();
+                            if (supabase) {
+                              await supabase.auth.signOut({ scope: 'local' });
+                            }
+                          } catch (err) {
+                            void logPlatformError({
+                              source: 'auth/signOut',
+                              message: err instanceof Error ? err.message : 'Sign out error',
+                            });
+                          }
+                          setOauthUserEmail(null);
+                          setIsSuperAdmin(false);
+                          setSuperAdminMode('master');
+                          setOwnerUnlocked(false);
+                          setOwnerPinModalOpen(false);
+                          setShowOnboardingWizard(false);
+                          setActiveTenantVenueId('interpol-cebu');
+                          setStaffName(null);
+                          setActiveTab('order');
+                          setPinGateResetNonce((n) => n + 1);
+                          showToast('Signed out cleanly.', 'info');
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/15 transition-colors"
+                      >
+                        <div>
+                          <span className="block text-xs font-extrabold text-rose-300">
+                            Sign Out
+                          </span>
+                          <span className="block text-[10px] text-purple-300/70">
+                            End OAuth session &amp; return to login
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold text-rose-300/80">Exit</span>
+                      </button>
                     </div>
                   )}
                 </div>
               </div>
             </header>
 
+            {/* STRICT NIX MASTER CONSOLE vs SINGLE-CLUB / DEMO SANDBOX ROUTING */}
+            {isSuperAdmin && superAdminMode === 'master' ? (
+              <NixMasterConsole
+                superAdminEmail={oauthUserEmail || ''}
+                activeQrPassesCount={tablesWithLiveSpend.filter((t) => t.status === 'seated' || t.status === 'booked').length}
+                supabaseSyncStatus={supabaseSyncStatus}
+                onResetDemoSandbox={handleResetDemo}
+                onToast={showToast}
+              />
+            ) : (
+              <>
             {/* Compact Return Bar When Viewing Secondary Screens (Tickets / Promoters / Owner Ops) */}
             {activeTab !== 'order' && activeTab !== 'owner' && (
               <div className="relative z-20 shrink-0 px-4 pb-2 flex items-center justify-between gap-2">
@@ -3074,6 +3179,8 @@ export function StaffPosApp() {
               onRunManually={(t) => void handleManualOverride(t)}
               onSimBarReady={(t) => void markReady(t.idempotency_key)}
             />
+              </>
+            )}
           </>
         )}
       </main>
