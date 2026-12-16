@@ -28,15 +28,16 @@ interface UpstairsTableSpec {
   isOwners?: boolean;
 }
 
-// All 16 Upstairs VIP Tables (Owner's Table, VVIP 1–2, VIP 1–8, Couch 1–5)
+// Exact 7 Upstairs VIP Booths matching Interpol Mezzanine Blueprint
+// Top Row: OWNER'S TABLE (top-left) • DJ (top-center) • VVIP 1 (top-right)
+// Right Wall: VIP 1–5 stacked vertically • Bottom-Left: STAIRS • Bottom-Right: BAR
 const UPSTAIRS_VIP_LAYOUT: readonly UpstairsTableSpec[] = [
-  // Top DJ Row
   {
     code: "OWNER'S TABLE",
     name: "Owner's Table",
     zone: 'DJ',
-    left: '3%',
-    top: '6%',
+    left: '4%',
+    top: '5%',
     width: '27%',
     defaultGuest: 'Carlo Reyes',
     defaultPassCode: 'NIX-OWN-210',
@@ -47,66 +48,20 @@ const UPSTAIRS_VIP_LAYOUT: readonly UpstairsTableSpec[] = [
     code: 'VVIP 1',
     name: 'VVIP 1',
     zone: 'DJ',
-    left: '57%',
-    top: '6%',
-    width: '18%',
+    left: '65%',
+    top: '5%',
+    width: '31%',
     defaultGuest: 'Walk-In VIP',
     defaultPassCode: 'NIX-VV1-884',
     defaultStatus: 'reserved',
   },
   {
-    code: 'VVIP 2',
-    name: 'VVIP 2',
-    zone: 'DJ',
-    left: '77%',
-    top: '6%',
-    width: '18%',
-    defaultGuest: 'Elena Chua',
-    defaultPassCode: 'NIX-VV2-512',
-    defaultStatus: 'reserved',
-  },
-  // Left Mezzanine Wing (VIP 6–8)
-  {
-    code: 'VIP 6',
-    name: 'VIP 6',
-    zone: 'VIP',
-    left: '3%',
-    top: '23%',
-    width: '17%',
-    defaultGuest: 'Open Booth',
-    defaultPassCode: '',
-    defaultStatus: 'open',
-  },
-  {
-    code: 'VIP 7',
-    name: 'VIP 7',
-    zone: 'VIP',
-    left: '3%',
-    top: '41%',
-    width: '17%',
-    defaultGuest: 'Rico Lim',
-    defaultPassCode: 'NIX-VP7-609',
-    defaultStatus: 'reserved',
-  },
-  {
-    code: 'VIP 8',
-    name: 'VIP 8',
-    zone: 'VIP',
-    left: '3%',
-    top: '59%',
-    width: '17%',
-    defaultGuest: 'Open Booth',
-    defaultPassCode: '',
-    defaultStatus: 'open',
-  },
-  // Right Mezzanine Wing (VIP 1–5)
-  {
     code: 'VIP 1',
     name: 'VIP 1',
     zone: 'VIP',
-    left: '80%',
-    top: '22%',
-    width: '17%',
+    left: '75%',
+    top: '23%',
+    width: '21%',
     defaultGuest: 'Bianca Lim',
     defaultPassCode: 'NIX-VP1-442',
     defaultStatus: 'checked_in',
@@ -115,9 +70,9 @@ const UPSTAIRS_VIP_LAYOUT: readonly UpstairsTableSpec[] = [
     code: 'VIP 2',
     name: 'VIP 2',
     zone: 'VIP',
-    left: '80%',
-    top: '36%',
-    width: '17%',
+    left: '75%',
+    top: '35.5%',
+    width: '21%',
     defaultGuest: 'Arriving (Held)',
     defaultPassCode: 'NIX-VP2-319',
     defaultStatus: 'reserved',
@@ -126,9 +81,9 @@ const UPSTAIRS_VIP_LAYOUT: readonly UpstairsTableSpec[] = [
     code: 'VIP 3',
     name: 'VIP 3',
     zone: 'VIP',
-    left: '80%',
-    top: '50%',
-    width: '17%',
+    left: '75%',
+    top: '48%',
+    width: '21%',
     defaultGuest: 'Open Booth',
     defaultPassCode: '',
     defaultStatus: 'open',
@@ -137,9 +92,9 @@ const UPSTAIRS_VIP_LAYOUT: readonly UpstairsTableSpec[] = [
     code: 'VIP 4',
     name: 'VIP 4',
     zone: 'VIP',
-    left: '80%',
-    top: '64%',
-    width: '17%',
+    left: '75%',
+    top: '60.5%',
+    width: '21%',
     defaultGuest: 'Miguel Santos',
     defaultPassCode: 'NIX-VP4-705',
     defaultStatus: 'checked_in',
@@ -148,68 +103,12 @@ const UPSTAIRS_VIP_LAYOUT: readonly UpstairsTableSpec[] = [
     code: 'VIP 5',
     name: 'VIP 5',
     zone: 'VIP',
-    left: '80%',
-    top: '78%',
-    width: '17%',
+    left: '75%',
+    top: '73%',
+    width: '21%',
     defaultGuest: 'Enzo Tan',
     defaultPassCode: 'NIX-VP5-918',
     defaultStatus: 'reserved',
-  },
-  // Center Mezzanine Couches (Couch 1–5)
-  {
-    code: 'COUCH 1',
-    name: 'Couch 1',
-    zone: 'Couch',
-    left: '24%',
-    top: '27%',
-    width: '15%',
-    defaultGuest: 'Open Couch',
-    defaultPassCode: '',
-    defaultStatus: 'open',
-  },
-  {
-    code: 'COUCH 2',
-    name: 'Couch 2',
-    zone: 'Couch',
-    left: '42%',
-    top: '27%',
-    width: '15%',
-    defaultGuest: 'Camille Sy',
-    defaultPassCode: 'NIX-CH2-204',
-    defaultStatus: 'checked_in',
-  },
-  {
-    code: 'COUCH 3',
-    name: 'Couch 3',
-    zone: 'Couch',
-    left: '60%',
-    top: '27%',
-    width: '15%',
-    defaultGuest: 'Open Couch',
-    defaultPassCode: '',
-    defaultStatus: 'open',
-  },
-  {
-    code: 'COUCH 4',
-    name: 'Couch 4',
-    zone: 'Couch',
-    left: '28%',
-    top: '62%',
-    width: '16%',
-    defaultGuest: 'Jules Ong',
-    defaultPassCode: 'NIX-CH4-331',
-    defaultStatus: 'reserved',
-  },
-  {
-    code: 'COUCH 5',
-    name: 'Couch 5',
-    zone: 'Couch',
-    left: '48%',
-    top: '62%',
-    width: '16%',
-    defaultGuest: 'Open Couch',
-    defaultPassCode: '',
-    defaultStatus: 'open',
   },
 ] as const;
 
@@ -333,7 +232,7 @@ export function BarFloorEntryDrawer({
               Floor Map &amp; Entry Backup
             </h2>
             <p className="text-[11px] text-purple-200/70">
-              16 Upstairs VIP tables &amp; 18 Downstairs cocktail tables • tap any reserved booth to verify QR
+              7 Upstairs VIP booths &amp; 18 Downstairs cocktail tables • tap any reserved booth to verify QR
             </p>
           </div>
 
@@ -351,7 +250,7 @@ export function BarFloorEntryDrawer({
                     : 'text-purple-200/75 hover:text-white'
                 }`}
               >
-                Upstairs VIP (16)
+                Upstairs VIP (7)
               </button>
               <button
                 type="button"
@@ -386,23 +285,23 @@ export function BarFloorEntryDrawer({
             {floorLevel === 'upstairs' ? (
               <div className="relative w-full h-[410px] sm:h-[440px] rounded-2xl border border-purple-400/20 bg-[#090612] overflow-hidden p-3">
                 {/* Architectural Landmarks */}
-                <div className="absolute left-[33%] top-[5%] w-[21%] h-[11%] rounded-xl border border-purple-400/45 bg-purple-950/35 flex items-center justify-center shadow-[0_0_24px_rgba(168,85,247,0.22)]">
+                <div className="absolute left-[35%] top-[5%] w-[26%] h-[12%] rounded-xl border border-purple-400/45 bg-purple-950/35 flex items-center justify-center shadow-[0_0_24px_rgba(168,85,247,0.22)]">
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.24em] text-purple-200">
-                    DJ BOOTH
+                    DJ
                   </span>
                 </div>
-                <div className="absolute left-[3%] bottom-[4%] px-2.5 py-1 rounded-lg border border-amber-400/25 bg-amber-500/5 text-[9px] font-bold uppercase tracking-widest text-amber-200/70">
+                <div className="absolute left-[4%] bottom-[4%] px-2.5 py-1 rounded-lg border border-amber-400/25 bg-amber-500/5 text-[9px] font-bold uppercase tracking-widest text-amber-200/70">
                   Stairs
                 </div>
-                <div className="absolute left-[28%] bottom-[4%] text-[9px] font-bold uppercase tracking-[0.22em] text-purple-300/40">
+                <div className="absolute left-[32%] bottom-[4%] text-[9px] font-bold uppercase tracking-[0.22em] text-purple-300/40">
                   Walk Way
                 </div>
-                <div className="absolute right-[23%] bottom-[4%] px-2.5 py-1 rounded-lg border border-amber-400/35 bg-amber-500/10 text-[9px] font-extrabold uppercase tracking-widest text-amber-200/90">
-                  Service Bar
+                <div className="absolute right-[4%] bottom-[4%] px-2.5 py-1 rounded-lg border border-amber-400/35 bg-amber-500/10 text-[9px] font-extrabold uppercase tracking-widest text-amber-200/90">
+                  Bar
                 </div>
 
                 {/* Subtle Interpol Watermark */}
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center pr-12">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/interpol-logo.png"
@@ -411,7 +310,7 @@ export function BarFloorEntryDrawer({
                   />
                 </div>
 
-                {/* All 16 Upstairs VIP Booths & Couches */}
+                {/* 7 Upstairs VIP Booths */}
                 {UPSTAIRS_VIP_LAYOUT.map((spec) => {
                   const liveData = liveVipByCode.get(spec.code.toUpperCase());
                   const activity = tableActivityMap[spec.code.toUpperCase()];

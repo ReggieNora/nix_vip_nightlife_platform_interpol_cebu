@@ -188,22 +188,54 @@ export function EventOrbitLanding({
   };
 
   const activeEvent = events[activeIndex] || events[0];
-  const activeNightTables = tablesByNight[activeEvent?.id || 'sat-5'] || [];
-  const openCount = useMemo(
-    () => activeNightTables.filter((t) => t.status === 'available').length,
-    [activeNightTables]
-  );
 
   const halfViewport = Math.max(160, stageWidth / 2);
   const dragProgress = dragOffsetX / halfViewport;
 
   return (
-    <section
-      aria-label="Interpol Cebu Upcoming Event Carousel"
-      className={`relative flex-1 min-h-0 w-full flex flex-col justify-between pb-4 pt-1 select-none transition-[filter,transform,opacity] duration-300 ${
-        modalOpen ? 'blur-md scale-[0.98] opacity-55 pointer-events-none' : 'opacity-100'
-      }`}
-    >
+    <>
+      {/* FULL-SCREEN WATERMARKED EVENT BACKGROUND (CROSSFADES PER SELECTED ORB) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      >
+        {events.map((night, idx) => {
+          const isCurrent = idx === activeIndex;
+          return (
+            <div
+              key={`bg-${night.id}`}
+              className={`absolute inset-0 transition-opacity duration-500 ease-out ${
+                isCurrent ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{ background: night.promoFallbackGradient }}
+            >
+              <img
+                src={night.promoImage}
+                alt=""
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+                className="w-full h-full object-cover opacity-[0.18] blur-[3px] scale-105"
+              />
+            </div>
+          );
+        })}
+        {/* Deep obsidian radial/linear scrim keeping orbs & INTERPOL header crisp */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, rgba(7, 4, 15, 0.45) 0%, rgba(7, 4, 15, 0.82) 58%, rgba(5, 3, 10, 0.96) 100%)',
+          }}
+        />
+      </div>
+
+      <section
+        aria-label="Interpol Cebu Upcoming Event Carousel"
+        className={`relative z-10 flex-1 min-h-0 w-full flex flex-col justify-between pb-4 pt-1 select-none transition-[filter,transform,opacity] duration-300 ${
+          modalOpen ? 'blur-md scale-[0.98] opacity-55 pointer-events-none' : 'opacity-100'
+        }`}
+      >
       {/* Subtle Top Venue Caption */}
       <div className="shrink-0 px-4 text-center space-y-0.5">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-purple-300/75">
@@ -281,7 +313,8 @@ export function EventOrbitLanding({
                 transform: `translate3d(calc(-50% + ${translateX.toFixed(1)}px), -50%, 0) scale(${scale.toFixed(4)})`,
                 opacity: Number(opacity.toFixed(3)),
                 zIndex: isCenterSelected ? 20 : 10,
-                background: night.promoFallbackGradient,
+                background:
+                  'radial-gradient(circle at 50% 28%, rgba(44, 24, 86, 0.88) 0%, rgba(16, 9, 32, 0.95) 62%, rgba(7, 4, 15, 0.98) 100%)',
               }}
               className={`group absolute w-[248px] h-[248px] rounded-full overflow-hidden flex flex-col items-center justify-center text-center cursor-pointer will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
                 isDragging
@@ -293,27 +326,13 @@ export function EventOrbitLanding({
                   : 'border border-purple-400/30 shadow-[0_0_32px_rgba(0,0,0,0.85)] hover:border-purple-300/55'
               }`}
             >
-              {/* Promo Image Backdrop (Softly blurred when peeking on left/right edges) */}
-              <img
-                src={night.promoImage}
-                alt=""
-                aria-hidden="true"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.display = 'none';
-                }}
-                style={{
-                  filter: Number(backdropBlurPx) > 0.1 ? `blur(${backdropBlurPx}px)` : undefined,
-                }}
-                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35 mix-blend-lighten"
-              />
-
-              {/* Radial Midnight Vignette & Lower-Arc Scrim for Crisp Bottom Date Readout */}
+              {/* Sleek Dark Vignette (No Photo Inside Orbs) */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0"
                 style={{
                   background:
-                    'radial-gradient(circle at 50% 34%, rgba(16, 10, 32, 0.34) 0%, rgba(9, 5, 18, 0.86) 68%, rgba(6, 3, 13, 0.97) 100%)',
+                    'radial-gradient(circle at 50% 34%, rgba(30, 16, 62, 0.3) 0%, rgba(10, 6, 20, 0.82) 70%, rgba(5, 3, 12, 0.96) 100%)',
                 }}
               />
 
@@ -348,9 +367,8 @@ export function EventOrbitLanding({
                     {night.promoSubtitle}
                   </p>
 
-                  <span className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-white/10 group-hover:bg-purple-500/35 border border-purple-300/45 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white shadow-[0_4px_16px_rgba(0,0,0,0.45)] transition-colors">
-                    <span>Reserve Table</span>
-                    <span aria-hidden="true">→</span>
+                  <span className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.22em] text-amber-200/90 group-hover:text-white transition-colors">
+                    Reserve
                   </span>
                 </div>
 
@@ -434,28 +452,8 @@ export function EventOrbitLanding({
             </span>
           </button>
         )}
-
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => activeEvent && onOpenReservationModal(activeEvent.id)}
-            className="flex-1 py-2.5 px-3.5 rounded-lg bg-gradient-to-r from-[#2A1252] via-[#3E1B78] to-[#2A1252] hover:brightness-110 border border-purple-400/40 text-xs font-display font-extrabold uppercase tracking-[0.14em] text-white shadow-[0_6px_22px_rgba(124,58,237,0.28)] flex items-center justify-between transition-all cursor-pointer"
-          >
-            <span>Explore Floor Plan</span>
-            <span className="text-[10.5px] font-bold text-purple-200/90 tabular-nums">
-              {openCount} Open →
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenPolicies}
-            className="shrink-0 py-2.5 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-purple-400/25 text-[10.5px] font-bold uppercase tracking-wider text-purple-200/80 hover:text-white transition-colors cursor-pointer"
-          >
-            VIP Rules
-          </button>
-        </div>
       </div>
     </section>
+    </>
   );
 }

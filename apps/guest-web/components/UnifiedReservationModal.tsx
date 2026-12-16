@@ -52,27 +52,17 @@ interface UpstairsSpatialTile {
   isOwners?: boolean;
 }
 
-// All 16 Upstairs VIP Tables (Owner's Table, VVIP 1–2, VIP 1–8, Couch 1–5)
+// Exact 7-Booth Interpol Mezzanine VIP Blueprint:
+// Top Row: OWNER'S TABLE (top-left) • DJ (top-center) • VVIP 1 (top-right)
+// Right Wall: VIP 1–5 stacked vertically • Bottom-Left: STAIRS • Bottom-Right: BAR
 const UPSTAIRS_SPATIAL_TILES: readonly UpstairsSpatialTile[] = [
-  { code: "OWNER'S TABLE", shortLabel: "OWNER'S TABLE", left: '3%', top: '5%', width: '27%', height: '15%', isOwners: true },
-  { code: 'VVIP 1', shortLabel: 'VVIP 1', left: '56%', top: '5%', width: '19%', height: '15%' },
-  { code: 'VVIP 2', shortLabel: 'VVIP 2', left: '77%', top: '5%', width: '19%', height: '15%' },
-  // Left Wing VIP 6–8
-  { code: 'VIP 6', shortLabel: 'VIP 6', left: '3%', top: '24%', width: '18%', height: '13%' },
-  { code: 'VIP 7', shortLabel: 'VIP 7', left: '3%', top: '40%', width: '18%', height: '13%' },
-  { code: 'VIP 8', shortLabel: 'VIP 8', left: '3%', top: '56%', width: '18%', height: '13%' },
-  // Right Wing VIP 1–5
-  { code: 'VIP 1', shortLabel: 'VIP 1', left: '79%', top: '22%', width: '18%', height: '12%' },
-  { code: 'VIP 2', shortLabel: 'VIP 2', left: '79%', top: '36%', width: '18%', height: '12%' },
-  { code: 'VIP 3', shortLabel: 'VIP 3', left: '79%', top: '50%', width: '18%', height: '12%' },
-  { code: 'VIP 4', shortLabel: 'VIP 4', left: '79%', top: '64%', width: '18%', height: '12%' },
-  { code: 'VIP 5', shortLabel: 'VIP 5', left: '79%', top: '78%', width: '18%', height: '12%' },
-  // Center Mezzanine Couches 1–5
-  { code: 'COUCH 1', shortLabel: 'COUCH 1', left: '24%', top: '28%', width: '16%', height: '13%' },
-  { code: 'COUCH 2', shortLabel: 'COUCH 2', left: '42%', top: '28%', width: '16%', height: '13%' },
-  { code: 'COUCH 3', shortLabel: 'COUCH 3', left: '60%', top: '28%', width: '16%', height: '13%' },
-  { code: 'COUCH 4', shortLabel: 'COUCH 4', left: '29%', top: '60%', width: '18%', height: '13%' },
-  { code: 'COUCH 5', shortLabel: 'COUCH 5', left: '51%', top: '60%', width: '18%', height: '13%' },
+  { code: "OWNER'S TABLE", shortLabel: "OWNER'S TABLE", left: '4%', top: '5%', width: '28%', height: '16%', isOwners: true },
+  { code: 'VVIP 1', shortLabel: 'VVIP 1', left: '64%', top: '5%', width: '32%', height: '16%' },
+  { code: 'VIP 1', shortLabel: 'VIP 1', left: '74%', top: '23.5%', width: '22%', height: '11.2%' },
+  { code: 'VIP 2', shortLabel: 'VIP 2', left: '74%', top: '36%', width: '22%', height: '11.2%' },
+  { code: 'VIP 3', shortLabel: 'VIP 3', left: '74%', top: '48.5%', width: '22%', height: '11.2%' },
+  { code: 'VIP 4', shortLabel: 'VIP 4', left: '74%', top: '61%', width: '22%', height: '11.2%' },
+  { code: 'VIP 5', shortLabel: 'VIP 5', left: '74%', top: '73.5%', width: '22%', height: '11.2%' },
 ] as const;
 
 const ARRIVAL_WINDOWS = [
@@ -667,35 +657,14 @@ export function UnifiedReservationModal({
         </div>
 
         {/* ================================================================= */}
-        {/* VIEW A: INTERACTIVE UPSTAIRS VIP & DOWNSTAIRS CT 1–18 FLOOR PLAN  */}
+        {/* VIEW A: INTERACTIVE UPSTAIRS MEZZANINE VIP FLOOR PLAN (7 BOOTHS)  */}
         {/* ================================================================= */}
         {view === 'floorplan' && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {/* Floor Level Architectural Toggle + Legend */}
+            {/* Upstairs Mezzanine Header + Legend (Downstairs CT tab hidden for guests) */}
             <div className="shrink-0 px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2">
-              <div className="inline-grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#080512] border border-purple-500/25">
-                <button
-                  type="button"
-                  onClick={() => setFloorLevel('upstairs')}
-                  className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
-                    floorLevel === 'upstairs'
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-purple-300/70 hover:text-white'
-                  }`}
-                >
-                  Upstairs VIP (16)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFloorLevel('downstairs')}
-                  className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
-                    floorLevel === 'downstairs'
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-purple-300/70 hover:text-white'
-                  }`}
-                >
-                  Downstairs CT (18)
-                </button>
+              <div className="px-2.5 py-1 rounded-md bg-[#120A24] border border-purple-500/30 text-[10px] font-extrabold uppercase tracking-wider text-purple-100">
+                Mezzanine VIP (7 Booths)
               </div>
 
               <div className="flex items-center gap-2 text-[9.5px] font-bold text-purple-200/75">
@@ -716,180 +685,123 @@ export function UnifiedReservationModal({
 
             {/* Interactive Spatial Map Canvas */}
             <div className="flex-1 min-h-0 px-3.5 pb-2 overflow-y-auto thin-scroll">
-              {floorLevel === 'upstairs' ? (
-                <div className="relative w-full h-full min-h-[348px] rounded-xl bg-[#080511] border border-purple-500/25 overflow-hidden select-none">
-                  {/* DJ Booth Top-Center Landmark */}
-                  <div
-                    aria-hidden="true"
-                    style={{ left: '32%', top: '5%', width: '22%', height: '12%' }}
-                    className="absolute rounded-lg bg-[#120A26] border border-fuchsia-400/45 shadow-[0_0_16px_rgba(217,70,239,0.22)] flex items-center justify-center"
-                  >
-                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-fuchsia-200">
-                      DJ BOOTH
-                    </span>
-                  </div>
-
-                  {/* Center Interpol Crest Watermark */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                  >
-                    <img
-                      src="/interpol-logo.png"
-                      alt=""
-                      className="w-28 h-auto object-contain opacity-20"
-                    />
-                  </div>
-
-                  {/* Architectural Landmarks: Stairs & Bar */}
-                  <div
-                    aria-hidden="true"
-                    style={{ left: '3%', bottom: '4%', width: '20%', height: '10%' }}
-                    className="absolute rounded-md bg-white/[0.03] border border-white/10 flex items-center justify-center text-[8.5px] font-bold uppercase tracking-widest text-purple-200/45"
-                  >
-                    Stairs
-                  </div>
-                  <div
-                    aria-hidden="true"
-                    style={{ left: '53%', bottom: '4%', width: '23%', height: '10%' }}
-                    className="absolute rounded-md bg-amber-500/[0.06] border border-amber-400/25 flex items-center justify-center text-[8.5px] font-bold uppercase tracking-widest text-amber-200/65"
-                  >
-                    VIP Bar
-                  </div>
-
-                  {/* 16 Clickable Upstairs VIP Booths */}
-                  {UPSTAIRS_SPATIAL_TILES.map((tile) => {
-                    const table = tableByCode.get(tile.code.toUpperCase());
-                    const status = table?.status ?? 'available';
-                    const isAvailable =
-                      status === 'available' ||
-                      (status === 'held' && table?.guest === 'In Checkout (You)');
-                    const isSelected =
-                      selectedTable?.id.toUpperCase() === tile.code.toUpperCase();
-                    const isOwners = Boolean(tile.isOwners);
-                    const minK = table ? `${(table.minSpend / 1000).toFixed(table.minSpend % 1000 === 0 ? 0 : 1)}k` : '6.5k';
-
-                    return (
-                      <button
-                        key={tile.code}
-                        type="button"
-                        onClick={() => handlePickTableOnMap(table, tile.code)}
-                        style={{
-                          left: tile.left,
-                          top: tile.top,
-                          width: tile.width,
-                          height: tile.height,
-                        }}
-                        className={`absolute rounded-lg border px-1.5 py-1 flex flex-col justify-between text-left transition-all cursor-pointer ${
-                          isSelected
-                            ? isOwners
-                              ? 'bg-[#261C0B] border-2 border-[#E5B869] shadow-[0_0_20px_rgba(229,184,105,0.5)] z-20 scale-[1.03]'
-                              : 'bg-purple-600/45 border-2 border-white shadow-[0_0_18px_rgba(168,85,247,0.65)] z-20 scale-[1.03]'
-                            : !isAvailable
-                              ? 'bg-[#0F0A1C]/75 border-white/10 opacity-45'
-                              : isOwners
-                                ? 'bg-[#161108] hover:bg-[#20180B] border-[#E5B869]/75 shadow-[0_0_16px_rgba(229,184,105,0.22)]'
-                                : 'bg-[#150D2A]/95 hover:bg-[#211340] border-purple-400/40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1 w-full">
-                          <span
-                            className={`text-[9px] font-extrabold tracking-tight leading-none whitespace-nowrap truncate ${
-                              isOwners ? 'text-[#F7DC9E]' : 'text-white'
-                            }`}
-                          >
-                            {tile.shortLabel}
-                          </span>
-                          <span
-                            className={`w-1.5 h-1.5 rounded-xs shrink-0 ${
-                              status === 'available'
-                                ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
-                                : status === 'held'
-                                  ? 'bg-amber-400'
-                                  : 'bg-purple-300/35'
-                            }`}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-1 w-full">
-                          <span
-                            className={`text-[8px] font-bold tabular-nums leading-none ${
-                              !isAvailable
-                                ? 'text-purple-300/50'
-                                : isOwners
-                                  ? 'text-[#E5B869]'
-                                  : 'text-purple-200/85'
-                            }`}
-                          >
-                            {isAvailable ? `₱${minK}` : status === 'held' ? 'HELD' : 'BOOKED'}
-                          </span>
-                          {table && (
-                            <span className="text-[7.5px] font-semibold text-purple-300/60 tabular-nums leading-none">
-                              {table.capacity}p
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
+              <div className="relative w-full h-full min-h-[348px] rounded-xl bg-[#080511] border border-purple-500/25 overflow-hidden select-none">
+                {/* DJ Booth Top-Center Landmark */}
+                <div
+                  aria-hidden="true"
+                  style={{ left: '35%', top: '5%', width: '26%', height: '13%' }}
+                  className="absolute rounded-lg bg-[#120A26] border border-fuchsia-400/45 shadow-[0_0_16px_rgba(217,70,239,0.22)] flex items-center justify-center"
+                >
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-fuchsia-200">
+                    DJ
+                  </span>
                 </div>
-              ) : (
-                /* DOWNSTAIRS COCKTAIL TABLES CT 1–18 */
-                <div className="rounded-xl bg-[#080511] border border-purple-500/25 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-200/80">
-                      Main Floor Cocktail High-Tops (CT 1–18)
-                    </span>
-                    <span className="text-[10px] font-bold text-purple-300/70">
-                      ₱3,000 Min • 4 Pax
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {downstairsTables.map((table) => {
-                      const isAvailable =
-                        table.status === 'available' ||
-                        (table.status === 'held' && table.guest === 'In Checkout (You)');
-                      const isSelected = selectedTable?.id === table.id;
-                      return (
-                        <button
-                          key={table.id}
-                          type="button"
-                          onClick={() => handlePickTableOnMap(table, table.id)}
-                          className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-purple-600/45 border-2 border-white shadow-[0_0_16px_rgba(168,85,247,0.55)]'
-                              : !isAvailable
-                                ? 'bg-[#0F0A1C]/70 border-white/10 opacity-45'
-                                : 'bg-[#150D2A] hover:bg-[#20143D] border-purple-400/35'
+
+                {/* Open Center Mezzanine Floor with INTERPOL Watermark */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center pr-12"
+                >
+                  <img
+                    src="/interpol-logo.png"
+                    alt=""
+                    className="w-32 h-auto object-contain opacity-25"
+                  />
+                </div>
+
+                {/* Architectural Landmarks: Stairs (Bottom-Left) & Bar (Bottom-Right) */}
+                <div
+                  aria-hidden="true"
+                  style={{ left: '4%', bottom: '4%', width: '20%', height: '10%' }}
+                  className="absolute rounded-md bg-white/[0.03] border border-white/10 flex items-center justify-center text-[8.5px] font-bold uppercase tracking-widest text-purple-200/50"
+                >
+                  Stairs
+                </div>
+                <div
+                  aria-hidden="true"
+                  style={{ right: '4%', bottom: '4%', width: '22%', height: '10%' }}
+                  className="absolute rounded-md bg-amber-500/[0.06] border border-amber-400/30 flex items-center justify-center text-[8.5px] font-extrabold uppercase tracking-widest text-amber-200/75"
+                >
+                  Bar
+                </div>
+
+                {/* 7 Clickable Upstairs VIP Booths */}
+                {UPSTAIRS_SPATIAL_TILES.map((tile) => {
+                  const table = tableByCode.get(tile.code.toUpperCase());
+                  const status = table?.status ?? 'available';
+                  const isAvailable =
+                    status === 'available' ||
+                    (status === 'held' && table?.guest === 'In Checkout (You)');
+                  const isSelected =
+                    selectedTable?.id.toUpperCase() === tile.code.toUpperCase();
+                  const isOwners = Boolean(tile.isOwners);
+                  const minK = table
+                    ? `${(table.minSpend / 1000).toFixed(table.minSpend % 1000 === 0 ? 0 : 1)}k`
+                    : '6.5k';
+
+                  return (
+                    <button
+                      key={tile.code}
+                      type="button"
+                      onClick={() => handlePickTableOnMap(table, tile.code)}
+                      style={{
+                        left: tile.left,
+                        top: tile.top,
+                        width: tile.width,
+                        height: tile.height,
+                      }}
+                      className={`absolute rounded-lg border px-2 py-1.5 flex flex-col justify-between text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? isOwners
+                            ? 'bg-[#261C0B] border-2 border-[#E5B869] shadow-[0_0_20px_rgba(229,184,105,0.5)] z-20 scale-[1.03]'
+                            : 'bg-purple-600/45 border-2 border-white shadow-[0_0_18px_rgba(168,85,247,0.65)] z-20 scale-[1.03]'
+                          : !isAvailable
+                            ? 'bg-[#0F0A1C]/75 border-white/10 opacity-45'
+                            : isOwners
+                              ? 'bg-[#161108] hover:bg-[#20180B] border-[#E5B869]/75 shadow-[0_0_16px_rgba(229,184,105,0.22)]'
+                              : 'bg-[#150D2A]/95 hover:bg-[#211340] border-purple-400/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 w-full">
+                        <span
+                          className={`text-[9.5px] font-extrabold tracking-tight leading-none whitespace-nowrap truncate ${
+                            isOwners ? 'text-[#F7DC9E]' : 'text-white'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-display font-extrabold text-xs text-white whitespace-nowrap">
-                              {table.id}
-                            </span>
-                            <span
-                              className={`w-1.5 h-1.5 rounded-xs ${
-                                table.status === 'available'
-                                  ? 'bg-emerald-400'
-                                  : table.status === 'held'
-                                    ? 'bg-amber-400'
-                                    : 'bg-purple-300/35'
-                              }`}
-                            />
-                          </div>
-                          <p className="text-[9.5px] font-semibold text-purple-200/75 mt-1 tabular-nums">
-                            {isAvailable
-                              ? `${formatPHP(table.minSpend)} min`
-                              : table.status.toUpperCase()}
-                          </p>
-                          <p className="text-[8.5px] text-purple-300/55 mt-0.5">
-                            Up to {table.capacity} guests
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                          {tile.shortLabel}
+                        </span>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-xs shrink-0 ${
+                            status === 'available'
+                              ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                              : status === 'held'
+                                ? 'bg-amber-400'
+                                : 'bg-purple-300/35'
+                          }`}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-1 w-full">
+                        <span
+                          className={`text-[8.5px] font-bold tabular-nums leading-none ${
+                            !isAvailable
+                              ? 'text-purple-300/50'
+                              : isOwners
+                                ? 'text-[#E5B869]'
+                                : 'text-purple-200/85'
+                          }`}
+                        >
+                          {isAvailable ? `₱${minK}` : status === 'held' ? 'HELD' : 'BOOKED'}
+                        </span>
+                        {table && (
+                          <span className="text-[8px] font-semibold text-purple-300/60 tabular-nums leading-none">
+                            {table.capacity}p
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Selected Table Summary Dock + Architectural CTA */}

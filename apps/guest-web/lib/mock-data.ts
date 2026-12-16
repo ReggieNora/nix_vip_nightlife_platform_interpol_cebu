@@ -298,7 +298,6 @@ const BASE_TABLES: BaseTableTemplate[] = [
       h: booth.svgH,
     };
   }),
-  ...EXTRA_UPSTAIRS_BOOTHS,
   ...DOWNSTAIRS_COCKTAIL_TABLES,
 ];
 
