@@ -313,8 +313,7 @@ export function EventOrbitLanding({
                 transform: `translate3d(calc(-50% + ${translateX.toFixed(1)}px), -50%, 0) scale(${scale.toFixed(4)})`,
                 opacity: Number(opacity.toFixed(3)),
                 zIndex: isCenterSelected ? 20 : 10,
-                background:
-                  'radial-gradient(circle at 50% 28%, rgba(44, 24, 86, 0.88) 0%, rgba(16, 9, 32, 0.95) 62%, rgba(7, 4, 15, 0.98) 100%)',
+                background: night.promoFallbackGradient,
               }}
               className={`group absolute w-[248px] h-[248px] rounded-full overflow-hidden flex flex-col items-center justify-center text-center cursor-pointer will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
                 isDragging
@@ -326,13 +325,27 @@ export function EventOrbitLanding({
                   : 'border border-purple-400/30 shadow-[0_0_32px_rgba(0,0,0,0.85)] hover:border-purple-300/55'
               }`}
             >
-              {/* Sleek Dark Vignette (No Photo Inside Orbs) */}
+              {/* Event Photo Inside Circular Orb */}
+              <img
+                src={night.promoImage}
+                alt=""
+                aria-hidden="true"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+                style={{
+                  filter: Number(backdropBlurPx) > 0.1 ? `blur(${backdropBlurPx}px)` : undefined,
+                }}
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55"
+              />
+
+              {/* Subtle Dark Gradient Overlay for Crisp Typography Contrast */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0"
                 style={{
                   background:
-                    'radial-gradient(circle at 50% 34%, rgba(30, 16, 62, 0.3) 0%, rgba(10, 6, 20, 0.82) 70%, rgba(5, 3, 12, 0.96) 100%)',
+                    'radial-gradient(circle at 50% 34%, rgba(16, 10, 32, 0.38) 0%, rgba(9, 5, 18, 0.78) 64%, rgba(5, 3, 12, 0.94) 100%)',
                 }}
               />
 
