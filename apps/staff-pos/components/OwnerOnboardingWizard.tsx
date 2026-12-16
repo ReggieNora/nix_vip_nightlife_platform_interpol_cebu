@@ -78,7 +78,13 @@ export function OwnerOnboardingWizard({
 }: OwnerOnboardingWizardProps) {
   // Slide 0 = Center Welcome Orb; Slides 1..4 = Docked Top Progress Orb
   const [step, setStep] = useState<0 | 1 | 2 | 3 | 4>(0);
+  const [slideDir, setSlideDir] = useState<'forward' | 'backward'>('forward');
   const [submitting, setSubmitting] = useState(false);
+
+  const navigateStep = (nextStep: 0 | 1 | 2 | 3 | 4) => {
+    setSlideDir(nextStep >= step ? 'forward' : 'backward');
+    setStep(nextStep);
+  };
 
   // Slide 1: Venue Profile (Slug auto-generated silently in background)
   const [venueName, setVenueName] = useState(initialVenueName);
@@ -233,7 +239,7 @@ export function OwnerOnboardingWizard({
           <button
             type="button"
             onClick={() => {
-              if (isWelcome) setStep(1);
+              if (isWelcome) navigateStep(1);
             }}
             aria-label={isWelcome ? 'Welcome! Tap to Begin Venue Onboarding' : activeStepMeta?.title}
             className={`relative rounded-full overflow-hidden flex flex-col items-center justify-center text-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -263,7 +269,10 @@ export function OwnerOnboardingWizard({
                 </span>
               </div>
             ) : (
-              <div className="relative z-10 flex flex-col items-center space-y-0.5">
+              <div
+                key={`orb-label-${step}`}
+                className="relative z-10 flex flex-col items-center space-y-0.5 animate-[nixStepFade_320ms_cubic-bezier(0.22,1,0.36,1)]"
+              >
                 <span className="text-[8.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300/95 tabular-nums">
                   Step {step} of 4
                 </span>
@@ -276,18 +285,67 @@ export function OwnerOnboardingWizard({
         </div>
 
         {!isWelcome && activeStepMeta && (
-          <p className="mt-2 text-[11px] font-medium text-purple-200/65 text-center">
+          <p
+            key={`orb-sub-${step}`}
+            className="mt-2 text-[11px] font-medium text-purple-200/65 text-center animate-[nixStepFade_320ms_cubic-bezier(0.22,1,0.36,1)]"
+          >
             {activeStepMeta.subtitle}
           </p>
         )}
       </div>
+
+      {/* Keyframes for soft directional slide & orb text crossfade */}
+      <style jsx>{`
+        @keyframes nixSlideFromRight {
+          from {
+            opacity: 0;
+            transform: translate3d(28px, 0, 0);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
+        @keyframes nixSlideFromLeft {
+          from {
+            opacity: 0;
+            transform: translate3d(-28px, 0, 0);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
+        @keyframes nixStepFade {
+          0% {
+            opacity: 0;
+            transform: scale(0.94);
+          }
+          60% {
+            opacity: 1;
+            transform: scale(1.03);
+          }
+          100% {
+            opacity: 1;
+            transform: scale(1);
+          }
+        }
+      `}</style>
 
       {/* =================================================================== */}
       {/* FULL-BLEED FOCUSED SLIDES (STEPS 1–4) DIRECTLY BENEATH DOCKED ORB  */}
       {/* =================================================================== */}
       {!isWelcome && (
         <div className="relative z-20 flex-1 min-h-0 w-full max-w-[430px] flex flex-col overflow-hidden px-5">
-          <div className="flex-1 min-h-0 overflow-y-auto thin-scroll flex flex-col justify-center py-2">
+          <div
+            key={`slide-${step}`}
+            style={{
+              animation: `${
+                slideDir === 'forward' ? 'nixSlideFromRight' : 'nixSlideFromLeft'
+              } 320ms cubic-bezier(0.22, 1, 0.36, 1)`,
+            }}
+            className="flex-1 min-h-0 overflow-y-auto thin-scroll flex flex-col justify-center py-2 will-change-transform"
+          >
             {/* SLIDE 1: VENUE PROFILE (AUTO-GENERATED SLUG) */}
             {step === 1 && (
               <div className="w-full space-y-4">
@@ -566,33 +624,72 @@ export function OwnerOnboardingWizard({
             )}
           </div>
 
-          {/* ARCHITECTURAL BOTTOM NAVIGATION (ZERO PILLS) */}
-          <div className="shrink-0 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
+          {/* MINIMALIST < AND > NUDGE CONTROLS (ZERO HEAVY BUTTON FILLS OR BORDERS) */}
+          <div className="shrink-0 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex items-center justify-between px-1">
             <button
               type="button"
-              onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 0 | 1 | 2 | 3 | 4) : 0))}
-              className="px-4 py-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-purple-400/25 text-xs font-bold text-purple-100 cursor-pointer transition-colors"
+              aria-label="Previous step"
+              onClick={() => navigateStep(step > 1 ? ((step - 1) as 0 | 1 | 2 | 3 | 4) : 0)}
+              className="w-12 h-12 rounded-xl flex items-center justify-center text-purple-200/65 hover:text-white hover:drop-shadow-[0_0_12px_rgba(255,255,255,0.45)] active:scale-90 transition-all cursor-pointer"
             >
-              ← Back
+              <svg
+                className="w-6 h-6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
             </button>
 
             {step < 4 ? (
               <button
                 type="button"
+                aria-label="Next step"
                 disabled={step === 1 && !venueName.trim()}
-                onClick={() => setStep((s) => (s < 4 ? ((s + 1) as 0 | 1 | 2 | 3 | 4) : s))}
-                className="flex-1 py-3 px-5 rounded-lg bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] text-xs font-display font-extrabold uppercase tracking-[0.16em] shadow-[0_8px_24px_rgba(229,184,105,0.3)] cursor-pointer disabled:opacity-45 transition-all"
+                onClick={() => navigateStep(step < 4 ? ((step + 1) as 0 | 1 | 2 | 3 | 4) : 4)}
+                className="w-12 h-12 rounded-xl flex items-center justify-center text-amber-200/85 hover:text-amber-100 hover:drop-shadow-[0_0_14px_rgba(229,184,105,0.65)] active:scale-90 disabled:opacity-25 disabled:cursor-not-allowed transition-all cursor-pointer"
               >
-                Continue →
+                <svg
+                  className="w-6 h-6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
               </button>
             ) : (
               <button
                 type="button"
+                aria-label="Launch Venue"
                 disabled={submitting || !venueName.trim()}
                 onClick={() => void handleFinish()}
-                className="flex-1 py-3 px-5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-400 text-[#04140D] text-xs font-display font-extrabold uppercase tracking-[0.16em] shadow-[0_8px_24px_rgba(16,185,129,0.35)] cursor-pointer disabled:opacity-45 transition-all"
+                className="h-12 px-2 rounded-xl inline-flex items-center gap-1 text-emerald-300/90 hover:text-emerald-200 hover:drop-shadow-[0_0_14px_rgba(52,211,153,0.65)] active:scale-95 disabled:opacity-35 transition-all cursor-pointer"
               >
-                {submitting ? 'Launching Venue…' : 'Launch Venue ✓'}
+                <span className="text-[11px] font-display font-extrabold uppercase tracking-[0.2em]">
+                  {submitting ? 'Launching…' : 'Launch'}
+                </span>
+                <svg
+                  className="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
               </button>
             )}
           </div>
