@@ -2144,7 +2144,8 @@ export function StaffPosApp() {
                       aria-label="Staff utilities"
                       className="absolute right-0 top-[calc(100%+8px)] z-50 w-[268px] rounded-2xl bg-[#120A24]/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
                     >
-                      {/* Workspace Views Navigation */}
+                      {/* Workspace Views Navigation (Hidden in Master Mode) */}
+                      {!(isSuperAdmin && superAdminMode === 'master') && (
                       <div className="p-1.5 space-y-0.5 bg-midnight/40">
                         {activeTab !== 'order' && (
                           <button
@@ -2293,9 +2294,10 @@ export function StaffPosApp() {
                           )}
                         </button>
                       </div>
+                      )}
 
-                      {/* Owner Mode Controls (Shown prominently when Owner Mode is unlocked) */}
-                      {ownerUnlocked && (
+                      {/* Owner Mode Controls (Hidden in Master Mode) */}
+                      {!(isSuperAdmin && superAdminMode === 'master') && ownerUnlocked && (
                         <div className="bg-amber-500/10 divide-y divide-amber-400/15">
                           <button
                             type="button"
@@ -2371,8 +2373,9 @@ export function StaffPosApp() {
                         </div>
                       )}
 
-                      {/* 1. Connection & Sync Status + Push Alerts */}
-                      <div className="p-1.5 space-y-1 bg-midnight/35">
+                      {/* 1. Push Diagnostics & Send Test Push (Master Only) */}
+                      {isSuperAdmin && (
+                        <div className="p-1.5 space-y-1 bg-midnight/35">
                         <div className="px-2.5 py-2 rounded-xl bg-black/35 border border-purple-500/20 font-mono text-[10px] leading-relaxed space-y-0.5">
                           <div className="flex items-center justify-between text-[9.5px] font-sans font-bold uppercase tracking-wider text-purple-300/80 mb-0.5">
                             <span>Push Status</span>
@@ -2436,6 +2439,7 @@ export function StaffPosApp() {
                           <span className="text-[10px] text-[#F7DC9E]/80">APNs / HTTP</span>
                         </button>
                       </div>
+                      )}
 
                       {/* 1. Connection & Sync Status */}
                       <div className="p-3 space-y-2 bg-midnight/45">
@@ -2465,26 +2469,28 @@ export function StaffPosApp() {
                                       : 'LOCAL BRIDGE • Synced'}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = !simulateOffline;
-                              setSimulateOffline(next);
-                              showToast(
-                                next
-                                  ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
-                                  : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
-                                next ? 'warn' : 'success'
-                              );
-                            }}
-                            className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
-                              isOnline
-                                ? 'bg-white/5 hover:bg-amber-500/20 border-purple-500/25 text-purple-200 hover:text-amber-200'
-                                : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
-                            }`}
-                          >
-                            {isOnline ? 'Sim Offline' : 'Go Online'}
-                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = !simulateOffline;
+                                setSimulateOffline(next);
+                                showToast(
+                                  next
+                                    ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
+                                    : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
+                                  next ? 'warn' : 'success'
+                                );
+                              }}
+                              className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                                isOnline
+                                  ? 'bg-white/5 hover:bg-amber-500/20 border-purple-500/25 text-purple-200 hover:text-amber-200'
+                                  : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
+                              }`}
+                            >
+                              {isOnline ? 'Sim Offline' : 'Go Online'}
+                            </button>
+                          )}
                         </div>
 
                         {pendingOfflineCount > 0 && (
@@ -2506,8 +2512,10 @@ export function StaffPosApp() {
                         )}
                       </div>
 
-                      {/* 2. Shift Status (Clock Out via Universal 3s Long-Press on Floor Hero Orb) */}
-                      {activeAttendance && activeAttendanceEligibility && (
+                      {/* 2. Shift Status (Hidden in Master Mode) */}
+                      {!(isSuperAdmin && superAdminMode === 'master') &&
+                        activeAttendance &&
+                        activeAttendanceEligibility && (
                         <div className="divide-y divide-purple-500/15">
                           <div className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left">
                             <div className="min-w-0">
@@ -2544,54 +2552,58 @@ export function StaffPosApp() {
                         </div>
                       )}
 
-                      {/* 3. Switch Staff / Lock Screen */}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          setStaffName(null);
-                          setPinGateResetNonce((n) => n + 1);
-                          setOwnerUnlocked(false);
-                          setOwnerPinModalOpen(false);
-                          setZReadOpen(false);
-                          setClockModalOpen(false);
-                          setWelcomeModalOpen(false);
-                          setActiveTab('order');
-                        }}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                      >
-                        <div>
-                          <span className="block text-xs font-bold text-white">
-                            Lock / Switch Staff
-                          </span>
-                          <span className="block text-[10px] text-purple-300/75">
-                            Marco • Ken • Elena • Bea • Owner
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-bold text-purple-300">Lock</span>
-                      </button>
+                      {/* 3. Switch Staff / Lock Screen (Hidden in Master Mode) */}
+                      {!(isSuperAdmin && superAdminMode === 'master') && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setStaffName(null);
+                            setPinGateResetNonce((n) => n + 1);
+                            setOwnerUnlocked(false);
+                            setOwnerPinModalOpen(false);
+                            setZReadOpen(false);
+                            setClockModalOpen(false);
+                            setWelcomeModalOpen(false);
+                            setActiveTab('order');
+                          }}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
+                        >
+                          <div>
+                            <span className="block text-xs font-bold text-white">
+                              Lock / Switch Staff
+                            </span>
+                            <span className="block text-[10px] text-purple-300/75">
+                              Return to staff PIN gate
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-bold text-purple-300">Lock</span>
+                        </button>
+                      )}
 
-                      {/* 4. Reset Demo */}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={resettingDemo}
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          void handleResetDemo();
-                        }}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
-                      >
-                        <div>
-                          <span className="block text-xs font-bold text-rose-200">
-                            {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
-                          </span>
-                          <span className="block text-[10px] text-purple-300/70">
-                            Clear tabs, 86s &amp; test tickets
-                          </span>
-                        </div>
-                      </button>
+                      {/* 4. Reset Demo (Master Only) */}
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={resettingDemo}
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            void handleResetDemo();
+                          }}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
+                        >
+                          <div>
+                            <span className="block text-xs font-bold text-rose-200">
+                              {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
+                            </span>
+                            <span className="block text-[10px] text-purple-300/70">
+                              Clear tabs, 86s &amp; test tickets
+                            </span>
+                          </div>
+                        </button>
+                      )}
 
                       {/* 5. Sign Out (Supabase OAuth + Local Session Reset) */}
                       <button
