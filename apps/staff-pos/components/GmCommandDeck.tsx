@@ -200,7 +200,17 @@ export function GmCommandDeck({
   const openHoldRafRef = useRef<number | null>(null);
   const openHoldStartRef = useRef<number | null>(null);
   const openHoldCompletedRef = useRef(false);
+  const didHoldRef = useRef(false);
+  const [isReadyForIgnition, setIsReadyForIgnition] = useState(false);
+  const [ignitionCountdownLabel, setIgnitionCountdownLabel] = useState<string | null>(null);
   const [endingDay, setEndingDay] = useState(false);
+
+  useEffect(() => {
+    if (nightlyPhase !== 'open') {
+      setIsReadyForIgnition(false);
+      setIgnitionCountdownLabel(null);
+    }
+  }, [nightlyPhase]);
 
   const handleAvatarError = (key: string) => {
     setFailedAvatars((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -693,7 +703,9 @@ export function GmCommandDeck({
     setKpiIndex((prev) => (prev + delta + ownerKpiSlides.length) % ownerKpiSlides.length);
   };
 
-  const OPEN_TO_RECONCILE_HOLD_MS = 1400;
+  const HOLD_ARM_DELAY_MS = 400;
+  const RECONCILE_HOLD_DURATION_MS = 1500;
+  const IGNITION_HOLD_DURATION_MS = 1800;
 
   const cancelOpenHold = () => {
     if (openHoldRafRef.current !== null) {
@@ -702,6 +714,7 @@ export function GmCommandDeck({
     }
     openHoldStartRef.current = null;
     setIsHoldingOpenOrb(false);
+    setIgnitionCountdownLabel(null);
     if (!openHoldCompletedRef.current) {
       setOpenHoldProgress(0);
     }
@@ -709,6 +722,7 @@ export function GmCommandDeck({
 
   const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    didHoldRef.current = false;
     orbDragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -723,24 +737,61 @@ export function GmCommandDeck({
 
     if (nightlyPhase === 'open' && !topPendingComp && onChangeNightlyPhase) {
       openHoldCompletedRef.current = false;
-      setIsHoldingOpenOrb(true);
       setOpenHoldProgress(0);
       openHoldStartRef.current = performance.now();
+
       const step = (now: number) => {
         if (openHoldStartRef.current === null) return;
-        const pct = Math.min(1, (now - openHoldStartRef.current) / OPEN_TO_RECONCILE_HOLD_MS);
-        setOpenHoldProgress(pct);
-        if (pct >= 1) {
-          openHoldCompletedRef.current = true;
-          openHoldStartRef.current = null;
-          openHoldRafRef.current = null;
-          setIsHoldingOpenOrb(false);
-          setOpenHoldProgress(0);
-          orbSuppressClickUntilRef.current = Date.now() + 400;
-          void onChangeNightlyPhase('reconciliation');
-          setDrawerSnap('expanded');
-          onToast('Closing mode active — review staff numbers & Bar CSV.', 'info');
+        const elapsed = now - openHoldStartRef.current;
+
+        if (isReadyForIgnition) {
+          if (elapsed >= 120) {
+            didHoldRef.current = true;
+            setIsHoldingOpenOrb(true);
+            const pct = Math.min(1, (elapsed - 120) / IGNITION_HOLD_DURATION_MS);
+            setOpenHoldProgress(pct);
+            if (pct < 0.33) setIgnitionCountdownLabel('3');
+            else if (pct < 0.66) setIgnitionCountdownLabel('2');
+            else if (pct < 0.96) setIgnitionCountdownLabel('1');
+            else setIgnitionCountdownLabel('Open!');
+
+            if (pct >= 1) {
+              openHoldCompletedRef.current = true;
+              openHoldStartRef.current = null;
+              openHoldRafRef.current = null;
+              orbSuppressClickUntilRef.current = Date.now() + 450;
+              setTimeout(() => {
+                setIsHoldingOpenOrb(false);
+                setOpenHoldProgress(0);
+                setIgnitionCountdownLabel(null);
+                setIsReadyForIgnition(false);
+                onToast('Night is Live!', 'success');
+              }, 260);
+              return;
+            }
+          }
+          openHoldRafRef.current = requestAnimationFrame(step);
           return;
+        }
+
+        // Live Open orb: wait HOLD_ARM_DELAY_MS (~400ms) before arming hold ring so quick taps stay clean
+        if (elapsed >= HOLD_ARM_DELAY_MS) {
+          didHoldRef.current = true;
+          setIsHoldingOpenOrb(true);
+          const pct = Math.min(1, (elapsed - HOLD_ARM_DELAY_MS) / RECONCILE_HOLD_DURATION_MS);
+          setOpenHoldProgress(pct);
+          if (pct >= 1) {
+            openHoldCompletedRef.current = true;
+            openHoldStartRef.current = null;
+            openHoldRafRef.current = null;
+            setIsHoldingOpenOrb(false);
+            setOpenHoldProgress(0);
+            orbSuppressClickUntilRef.current = Date.now() + 450;
+            void onChangeNightlyPhase('reconciliation');
+            setDrawerSnap('expanded');
+            onToast('Closing mode active — review staff numbers & Bar CSV.', 'info');
+            return;
+          }
         }
         openHoldRafRef.current = requestAnimationFrame(step);
       };
@@ -757,12 +808,13 @@ export function GmCommandDeck({
       drag.moved = true;
       cancelOpenHold();
     }
-    if (drag.moved && nightlyPhase === 'open' && Math.abs(dx) > Math.abs(dy)) {
+    if (drag.moved && nightlyPhase === 'open' && !isReadyForIgnition && Math.abs(dx) > Math.abs(dy)) {
       setOrbDragOffsetX(Math.max(-28, Math.min(28, dx * 0.45)));
     }
   };
 
   const handleOrbPointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const hadHeld = didHoldRef.current;
     cancelOpenHold();
     const drag = orbDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
@@ -779,9 +831,15 @@ export function GmCommandDeck({
     }
     setOrbDragOffsetX(0);
 
+    if (hadHeld) {
+      e.preventDefault();
+      orbSuppressClickUntilRef.current = Date.now() + 350;
+      return;
+    }
+
     if (wasMoved) {
       orbSuppressClickUntilRef.current = Date.now() + 240;
-      if (!isCancel && nightlyPhase === 'open') {
+      if (!isCancel && nightlyPhase === 'open' && !isReadyForIgnition) {
         if (dx < -32) {
           cycleKpi(1);
         } else if (dx > 32) {
@@ -792,7 +850,7 @@ export function GmCommandDeck({
   };
 
   const handleOrbWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (nightlyPhase !== 'open' || topPendingComp) return;
+    if (nightlyPhase !== 'open' || isReadyForIgnition || topPendingComp) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     if (Math.abs(e.deltaX) <= 22) return;
 
@@ -808,14 +866,17 @@ export function GmCommandDeck({
     }
   };
 
-  const handleOrbClick = () => {
-    if (Date.now() < orbSuppressClickUntilRef.current) return;
+  const handleOrbClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (didHoldRef.current || Date.now() < orbSuppressClickUntilRef.current) {
+      e.preventDefault();
+      didHoldRef.current = false;
+      return;
+    }
     if (nightlyPhase === 'pre_open') {
       if (onChangeNightlyPhase) {
         void onChangeNightlyPhase('staff_assignments');
       }
-      setDrawerTab('assignments');
-      setDrawerSnap('expanded');
+      setDrawerSnap('peek');
       return;
     }
     if (nightlyPhase === 'staff_assignments') {
@@ -825,6 +886,9 @@ export function GmCommandDeck({
     }
     if (nightlyPhase === 'reconciliation') {
       setDrawerSnap('expanded');
+      return;
+    }
+    if (isReadyForIgnition) {
       return;
     }
     if (topPendingComp) {
@@ -1084,16 +1148,8 @@ export function GmCommandDeck({
                   </div>
                 ) : nightlyPhase === 'staff_assignments' ? (
                   <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
-                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-cyan-100/90">
-                      STAFF ASSIGNMENT
-                    </span>
-                    <span className="font-display font-extrabold text-[26px] leading-tight text-white tabular-nums drop-shadow-sm mt-0.5">
-                      {activeServerProfiles.length > 0
-                        ? `${activeServerProfiles.length} Roster`
-                        : 'Ready to Begin?'}
-                    </span>
-                    <span className="mt-1 text-[9.5px] font-extrabold uppercase tracking-[0.15em] text-cyan-100/85">
-                      ASSIGN FLOOR SECTIONS
+                    <span className="font-display font-extrabold text-[22px] leading-tight text-white drop-shadow-sm">
+                      Staff Assignment
                     </span>
                     <span className="mt-2 text-[9px] font-extrabold uppercase tracking-[0.18em] text-white">
                       TAP TO OPEN ROSTER →
@@ -1177,6 +1233,28 @@ export function GmCommandDeck({
                       </span>
                     </div>
                   </>
+                ) : isReadyForIgnition ? (
+                  <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
+                    {ignitionCountdownLabel ? (
+                      <>
+                        <span className="font-display font-extrabold text-4xl leading-none text-white tabular-nums drop-shadow-sm">
+                          {ignitionCountdownLabel}
+                        </span>
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 mt-1">
+                          IGNITING NIGHT
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-display font-extrabold text-[28px] leading-tight text-white drop-shadow-sm">
+                          Ready
+                        </span>
+                        <span className="mt-2 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90">
+                          HOLD TO OPEN →
+                        </span>
+                      </>
+                    )}
+                  </div>
                 ) : isHoldingOpenOrb ? (
                   <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
                     <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-white">
@@ -2215,10 +2293,11 @@ export function GmCommandDeck({
                   onClick={() => {
                     setAssignBrushServerKey(null);
                     setDrawerSnap('peek');
+                    setIsReadyForIgnition(true);
                     if (onChangeNightlyPhase) {
                       void onChangeNightlyPhase('open');
                     }
-                    onToast('Staff assignments confirmed — Night is Open!', 'success');
+                    onToast('Staff assignments confirmed — hold orb to ignite Open.', 'success');
                   }}
                   className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#06B6D4] to-[#0284C7] text-white font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_22px_rgba(6,182,212,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
                 >
