@@ -394,6 +394,36 @@ input:focus-visible {
   animation: nixCountdownPop 0.36s cubic-bezier(0.22, 1.4, 0.36, 1) both;
 }
 
+@keyframes nixSlideFromRight {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes nixSlideFromLeft {
+  0% {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nix-slide-next {
+  animation: nixSlideFromRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nix-slide-prev {
+  animation: nixSlideFromLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .liquid-slosh-primary {
   transform-origin: 50% 25%;
   animation: nixConcaveSloshPrimary 3.2s ease-in-out infinite alternate;

@@ -204,6 +204,7 @@ export function GmCommandDeck({
   const [isReadyForIgnition, setIsReadyForIgnition] = useState(false);
   const [ignitionCountdownLabel, setIgnitionCountdownLabel] = useState<string | null>(null);
   const [reconcileModalStaffIndex, setReconcileModalStaffIndex] = useState<number | null>(null);
+  const [reconcileModalSlideDir, setReconcileModalSlideDir] = useState<'next' | 'prev'>('next');
   const reconcileSwipeStartXRef = useRef<number | null>(null);
   const [endingDay, setEndingDay] = useState(false);
 
@@ -1825,7 +1826,8 @@ export function GmCommandDeck({
           </div>
         )}
 
-        {/* PERSISTENT FIXED-POSITION STAGE TOGGLE PILL (FLOOR MAP <-> RETURN) */}
+        {/* PERSISTENT FIXED-POSITION STAGE TOGGLE PILL (HIDDEN IN RECONCILE) */}
+        {nightlyPhase !== 'reconciliation' && (
         <button
           type="button"
           onClick={() => {
@@ -1873,6 +1875,7 @@ export function GmCommandDeck({
             </>
           )}
         </button>
+        )}
       </div>
 
       {/* =================================================================== */}
@@ -1934,7 +1937,7 @@ export function GmCommandDeck({
             <div
               data-no-drawer-drag="true"
               onPointerDown={(e) => e.stopPropagation()}
-              className="px-4 py-0.5"
+              className="px-4 pt-1 pb-1"
             >
               <button
                 type="button"
@@ -1946,19 +1949,19 @@ export function GmCommandDeck({
                     onFinalizeMasterEodCsv?.();
                   }
                 }}
-                className={`w-full py-2.5 px-3.5 rounded-xl border flex items-center justify-between transition-all ${
+                className={`w-full py-3.5 px-4 rounded-2xl flex items-center justify-between transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
                   shiftStatus === 'RECONCILED'
-                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/50 cursor-pointer active:scale-[0.99]'
-                    : 'bg-white/[0.04] border-purple-400/20 cursor-not-allowed'
+                    ? 'bg-gradient-to-r from-[#115E46] via-[#16A36E] to-[#115E46] border border-emerald-300/45 cursor-pointer hover:brightness-110 active:scale-[0.99]'
+                    : 'bg-gradient-to-r from-[#28104E] via-[#3D1873] to-[#28104E] border border-purple-400/35 cursor-not-allowed'
                 }`}
               >
-                <span className="font-display font-extrabold text-xs tracking-wider text-white">
+                <span className="font-display font-extrabold text-xs uppercase tracking-wider text-white">
                   CSV
                 </span>
                 {shiftStatus === 'RECONCILED' ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-400">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
                     <span>Ready</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
@@ -2093,37 +2096,6 @@ export function GmCommandDeck({
           {/* --------------------------------------------------------------- */}
           {nightlyPhase === 'reconciliation' ? (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-6 space-y-3">
-              {/* Compact CSV Status Button Pinned at Top of Expanded Drawer */}
-              <button
-                type="button"
-                disabled={shiftStatus !== 'RECONCILED'}
-                onClick={() => {
-                  if (shiftStatus === 'RECONCILED') {
-                    onFinalizeMasterEodCsv?.();
-                  }
-                }}
-                className={`w-full py-2.5 px-3.5 rounded-xl border flex items-center justify-between transition-all ${
-                  shiftStatus === 'RECONCILED'
-                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/50 cursor-pointer active:scale-[0.99]'
-                    : 'bg-white/[0.04] border-purple-400/20 cursor-not-allowed'
-                }`}
-              >
-                <span className="font-display font-extrabold text-xs tracking-wider text-white">
-                  CSV
-                </span>
-                {shiftStatus === 'RECONCILED' ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-400">
-                    <span>Ready</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
-                    <span>Pending</span>
-                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                  </span>
-                )}
-              </button>
-
               {/* Top Summary: Total Sales Breakdown */}
               <div className="rounded-2xl bg-gradient-to-br from-[#1b1136] via-plum to-midnight border border-amber-400/35 p-3.5 space-y-2.5 tabular-nums">
                 <div className="flex items-start justify-between gap-2">
@@ -2736,14 +2708,18 @@ export function GmCommandDeck({
             (() => {
               const activeStat = serverRosterStats[reconcileModalStaffIndex];
               const totalStaff = serverRosterStats.length;
-              const goPrev = () =>
+              const goPrev = () => {
+                setReconcileModalSlideDir('prev');
                 setReconcileModalStaffIndex((prev) =>
                   prev === null ? null : (prev - 1 + totalStaff) % totalStaff
                 );
-              const goNext = () =>
+              };
+              const goNext = () => {
+                setReconcileModalSlideDir('next');
                 setReconcileModalStaffIndex((prev) =>
                   prev === null ? null : (prev + 1) % totalStaff
                 );
+              };
 
               return (
                 <div
@@ -2755,128 +2731,137 @@ export function GmCommandDeck({
                 >
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    onPointerDown={(e) => {
-                      reconcileSwipeStartXRef.current = e.clientX;
-                    }}
-                    onPointerUp={(e) => {
-                      if (reconcileSwipeStartXRef.current === null) return;
-                      const dx = e.clientX - reconcileSwipeStartXRef.current;
-                      reconcileSwipeStartXRef.current = null;
-                      if (totalStaff > 1) {
-                        if (dx < -40) goNext();
-                        else if (dx > 40) goPrev();
-                      }
-                    }}
-                    style={{ touchAction: 'pan-y' }}
-                    className="w-full max-w-[360px] rounded-2xl bg-[#120A24]/95 border border-amber-400/35 p-4 space-y-3.5 shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
+                    className="relative w-full max-w-[360px] flex items-center justify-center"
                   >
-                    {/* Header with Prev / Next Cycle & Close */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ServerAvatar
-                          server={activeStat.server}
-                          size="md"
-                          failedAvatars={failedAvatars}
-                          onAvatarError={handleAvatarError}
-                        />
-                        <div className="min-w-0">
-                          <h3 className="font-display font-extrabold text-sm text-white truncate">
-                            {activeStat.server.fullName}
-                          </h3>
-                          <p className="text-[10px] uppercase tracking-wider text-purple-300/80">
-                            {activeStat.server.role} •{' '}
-                            {isRestrictedGm
-                              ? `${activeStat.closedBoothsCount} closed`
-                              : formatPhpCurrency(activeStat.salesPhp)}
-                          </p>
-                        </div>
-                      </div>
+                    {/* Outer Left Cycle Arrow */}
+                    {totalStaff > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Previous staff member"
+                        onClick={goPrev}
+                        className="absolute -left-2.5 sm:-left-11 z-20 w-9 h-9 rounded-full bg-[#1a0f33]/90 hover:bg-purple-600/80 border border-amber-400/40 text-white text-lg font-bold flex items-center justify-center shadow-lg active:scale-90 transition-all cursor-pointer"
+                      >
+                        ‹
+                      </button>
+                    )}
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        {totalStaff > 1 && (
-                          <>
-                            <button
-                              type="button"
-                              aria-label="Previous staff member"
-                              onClick={goPrev}
-                              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-bold flex items-center justify-center cursor-pointer"
-                            >
-                              ‹
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Next staff member"
-                              onClick={goNext}
-                              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-bold flex items-center justify-center cursor-pointer"
-                            >
-                              ›
-                            </button>
-                          </>
-                        )}
+                    <div
+                      key={activeStat.server.key}
+                      onPointerDown={(e) => {
+                        reconcileSwipeStartXRef.current = e.clientX;
+                      }}
+                      onPointerUp={(e) => {
+                        if (reconcileSwipeStartXRef.current === null) return;
+                        const dx = e.clientX - reconcileSwipeStartXRef.current;
+                        reconcileSwipeStartXRef.current = null;
+                        if (totalStaff > 1) {
+                          if (dx < -40) goNext();
+                          else if (dx > 40) goPrev();
+                        }
+                      }}
+                      style={{ touchAction: 'pan-y' }}
+                      className={`w-full rounded-2xl bg-[#120A24]/95 border border-amber-400/35 p-4 space-y-3.5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] ${
+                        reconcileModalSlideDir === 'prev' ? 'nix-slide-prev' : 'nix-slide-next'
+                      }`}
+                    >
+                      {/* Header with Only × Close Button */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ServerAvatar
+                            server={activeStat.server}
+                            size="md"
+                            failedAvatars={failedAvatars}
+                            onAvatarError={handleAvatarError}
+                          />
+                          <div className="min-w-0">
+                            <h3 className="font-display font-extrabold text-sm text-white truncate">
+                              {activeStat.server.fullName}
+                            </h3>
+                            <p className="text-[10px] uppercase tracking-wider text-purple-300/80">
+                              {activeStat.server.role} •{' '}
+                              {isRestrictedGm
+                                ? `${activeStat.closedBoothsCount} closed`
+                                : formatPhpCurrency(activeStat.salesPhp)}
+                            </p>
+                          </div>
+                        </div>
+
                         <button
                           type="button"
                           aria-label="Close staff modal"
                           onClick={() => setReconcileModalStaffIndex(null)}
-                          className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                          className="shrink-0 w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
                         >
                           ×
                         </button>
                       </div>
-                    </div>
 
-                    {/* Biggest Ticket */}
-                    <div className="px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 flex items-center justify-between gap-2 text-xs">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
-                        Biggest Ticket
-                      </span>
-                      <span className="font-bold text-white tabular-nums">
-                        {activeStat.biggestTicket
-                          ? `${isRestrictedGm ? '' : `${formatPhpCurrency(activeStat.biggestTicket.amountPhp)} • `}${activeStat.biggestTicket.tableCode} (#${activeStat.biggestTicket.ticketRef})`
-                          : 'None yet'}
-                      </span>
-                    </div>
-
-                    {/* What They Sold */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-300/80">
-                          What They Sold
+                      {/* Biggest Ticket */}
+                      <div className="px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                          Biggest Ticket
                         </span>
-                        <span className="text-[10px] text-purple-300/70 tabular-nums">
-                          {activeStat.itemsSold.reduce((s, i) => s + i.qty, 0)} items •{' '}
-                          {activeStat.ticketCount} tickets
+                        <span className="font-bold text-white tabular-nums">
+                          {activeStat.biggestTicket
+                            ? `${isRestrictedGm ? '' : `${formatPhpCurrency(activeStat.biggestTicket.amountPhp)} • `}${activeStat.biggestTicket.tableCode} (#${activeStat.biggestTicket.ticketRef})`
+                            : 'None yet'}
                         </span>
                       </div>
 
-                      {activeStat.itemsSold.length === 0 ? (
-                        <p className="text-xs text-purple-300/60 py-4 text-center">
-                          No drink or bottle items sold on this shift.
-                        </p>
-                      ) : (
-                        <div className="space-y-1.5 max-h-[210px] overflow-y-auto thin-scroll pr-1">
-                          {activeStat.itemsSold.map((item) => (
-                            <div
-                              key={item.name}
-                              className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 flex items-center justify-between gap-2 text-xs tabular-nums"
-                            >
-                              <span className="text-purple-100 truncate">
-                                {item.qty}× {item.name}
-                              </span>
-                              {!isRestrictedGm && (
-                                <span className="text-amber-300 font-bold shrink-0">
-                                  {formatPhpCurrency(item.totalPhp)}
-                                </span>
-                              )}
-                            </div>
-                          ))}
+                      {/* What They Sold */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-300/80">
+                            What They Sold
+                          </span>
+                          <span className="text-[10px] text-purple-300/70 tabular-nums">
+                            {activeStat.itemsSold.reduce((s, i) => s + i.qty, 0)} items •{' '}
+                            {activeStat.ticketCount} tickets
+                          </span>
                         </div>
+
+                        {activeStat.itemsSold.length === 0 ? (
+                          <p className="text-xs text-purple-300/60 py-4 text-center">
+                            No drink or bottle items sold on this shift.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5 max-h-[210px] overflow-y-auto thin-scroll pr-1">
+                            {activeStat.itemsSold.map((item) => (
+                              <div
+                                key={item.name}
+                                className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 flex items-center justify-between gap-2 text-xs tabular-nums"
+                              >
+                                <span className="text-purple-100 truncate">
+                                  {item.qty}× {item.name}
+                                </span>
+                                {!isRestrictedGm && (
+                                  <span className="text-amber-300 font-bold shrink-0">
+                                    {formatPhpCurrency(item.totalPhp)}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {totalStaff > 1 && (
+                        <p className="text-[9.5px] text-center text-purple-300/60 uppercase tracking-widest">
+                          Swipe or tap ‹ › ({reconcileModalStaffIndex + 1} / {totalStaff})
+                        </p>
                       )}
                     </div>
 
+                    {/* Outer Right Cycle Arrow */}
                     {totalStaff > 1 && (
-                      <p className="text-[9.5px] text-center text-purple-300/60 uppercase tracking-widest">
-                        Swipe or tap ‹ › ({reconcileModalStaffIndex + 1} / {totalStaff})
-                      </p>
+                      <button
+                        type="button"
+                        aria-label="Next staff member"
+                        onClick={goNext}
+                        className="absolute -right-2.5 sm:-right-11 z-20 w-9 h-9 rounded-full bg-[#1a0f33]/90 hover:bg-purple-600/80 border border-amber-400/40 text-white text-lg font-bold flex items-center justify-center shadow-lg active:scale-90 transition-all cursor-pointer"
+                      >
+                        ›
+                      </button>
                     )}
                   </div>
                 </div>
