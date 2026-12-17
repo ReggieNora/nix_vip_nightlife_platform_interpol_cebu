@@ -203,7 +203,8 @@ export function GmCommandDeck({
   const didHoldRef = useRef(false);
   const [isReadyForIgnition, setIsReadyForIgnition] = useState(false);
   const [ignitionCountdownLabel, setIgnitionCountdownLabel] = useState<string | null>(null);
-  const [expandedReconcileStaffKey, setExpandedReconcileStaffKey] = useState<string | null>(null);
+  const [reconcileModalStaffIndex, setReconcileModalStaffIndex] = useState<number | null>(null);
+  const reconcileSwipeStartXRef = useRef<number | null>(null);
   const [endingDay, setEndingDay] = useState(false);
 
   useEffect(() => {
@@ -1933,31 +1934,39 @@ export function GmCommandDeck({
             <div
               data-no-drawer-drag="true"
               onPointerDown={(e) => e.stopPropagation()}
-              className="px-4 py-1"
+              className="px-4 py-0.5"
             >
-              {shiftStatus === 'RECONCILED' ? (
-                <button
-                  type="button"
-                  data-no-drawer-drag="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
+              <button
+                type="button"
+                data-no-drawer-drag="true"
+                disabled={shiftStatus !== 'RECONCILED'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (shiftStatus === 'RECONCILED') {
                     onFinalizeMasterEodCsv?.();
-                  }}
-                  className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-[#07140D] font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_22px_rgba(52,211,153,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-between"
-                >
-                  <span>Download Bar Sales CSV</span>
-                  <span className="text-[10px] font-extrabold opacity-80">Ready ✓</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="w-full py-3 px-4 rounded-2xl bg-white/[0.04] border border-purple-400/20 text-purple-200/65 font-display font-bold text-xs tracking-wide cursor-not-allowed flex items-center justify-between"
-                >
-                  <span>Bar Sales CSV • Pending from Bar</span>
-                  <span className="w-2 h-2 rounded-full bg-amber-400/75 animate-pulse" />
-                </button>
-              )}
+                  }
+                }}
+                className={`w-full py-2.5 px-3.5 rounded-xl border flex items-center justify-between transition-all ${
+                  shiftStatus === 'RECONCILED'
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/50 cursor-pointer active:scale-[0.99]'
+                    : 'bg-white/[0.04] border-purple-400/20 cursor-not-allowed'
+                }`}
+              >
+                <span className="font-display font-extrabold text-xs tracking-wider text-white">
+                  CSV
+                </span>
+                {shiftStatus === 'RECONCILED' ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-400">
+                    <span>Ready</span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
+                    <span>Pending</span>
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                  </span>
+                )}
+              </button>
             </div>
           ) : (
             <>
@@ -2084,6 +2093,37 @@ export function GmCommandDeck({
           {/* --------------------------------------------------------------- */}
           {nightlyPhase === 'reconciliation' ? (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-6 space-y-3">
+              {/* Compact CSV Status Button Pinned at Top of Expanded Drawer */}
+              <button
+                type="button"
+                disabled={shiftStatus !== 'RECONCILED'}
+                onClick={() => {
+                  if (shiftStatus === 'RECONCILED') {
+                    onFinalizeMasterEodCsv?.();
+                  }
+                }}
+                className={`w-full py-2.5 px-3.5 rounded-xl border flex items-center justify-between transition-all ${
+                  shiftStatus === 'RECONCILED'
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/50 cursor-pointer active:scale-[0.99]'
+                    : 'bg-white/[0.04] border-purple-400/20 cursor-not-allowed'
+                }`}
+              >
+                <span className="font-display font-extrabold text-xs tracking-wider text-white">
+                  CSV
+                </span>
+                {shiftStatus === 'RECONCILED' ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-400">
+                    <span>Ready</span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
+                    <span>Pending</span>
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                  </span>
+                )}
+              </button>
+
               {/* Top Summary: Total Sales Breakdown */}
               <div className="rounded-2xl bg-gradient-to-br from-[#1b1136] via-plum to-midnight border border-amber-400/35 p-3.5 space-y-2.5 tabular-nums">
                 <div className="flex items-start justify-between gap-2">
@@ -2164,103 +2204,40 @@ export function GmCommandDeck({
                 ) : (
                   <div className="space-y-2">
                     {serverRosterStats.map(
-                      ({ server, assignedCodes, salesPhp, ticketCount, itemsSold, biggestTicket, closedBoothsCount }) => {
-                        const isExpanded = expandedReconcileStaffKey === server.key;
-                        return (
-                          <div
-                            key={server.key}
-                            className={`rounded-xl border transition-all ${
-                              isExpanded
-                                ? 'bg-[#170E2E] border-amber-400/45'
-                                : 'bg-black/30 border-white/10'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedReconcileStaffKey((prev) =>
-                                  prev === server.key ? null : server.key
-                                )
-                              }
-                              className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <ServerAvatar
-                                  server={server}
-                                  size="sm"
-                                  failedAvatars={failedAvatars}
-                                  onAvatarError={handleAvatarError}
-                                />
-                                <div className="min-w-0">
-                                  <p className="font-display font-extrabold text-xs text-white truncate">
-                                    {server.fullName}
-                                  </p>
-                                  <p className="text-[10px] text-purple-300/75 truncate">
-                                    {assignedCodes.length > 0 ? assignedCodes.join(', ') : 'No tables'} •{' '}
-                                    {ticketCount} tickets • {closedBoothsCount} closed
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="font-display font-extrabold text-xs text-amber-300 tabular-nums">
-                                  {isRestrictedGm
-                                    ? `${closedBoothsCount} closed`
-                                    : formatPhpCurrency(salesPhp)}
-                                </span>
-                                <span className="text-[10px] text-purple-300/70">
-                                  {isExpanded ? '▾' : '▸'}
-                                </span>
-                              </div>
-                            </button>
-
-                            {isExpanded && (
-                              <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2 text-[11px]">
-                                {/* Biggest Ticket */}
-                                <div className="px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-2">
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
-                                    Biggest Ticket
-                                  </span>
-                                  <span className="font-bold text-white tabular-nums">
-                                    {biggestTicket
-                                      ? `${isRestrictedGm ? '' : `${formatPhpCurrency(biggestTicket.amountPhp)} • `}${biggestTicket.tableCode} (#${biggestTicket.ticketRef})`
-                                      : 'None yet'}
-                                  </span>
-                                </div>
-
-                                {/* What They Sold */}
-                                <div className="space-y-1">
-                                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/80 block">
-                                    Items Sold ({itemsSold.reduce((s, i) => s + i.qty, 0)})
-                                  </span>
-                                  {itemsSold.length === 0 ? (
-                                    <p className="text-[10.5px] text-purple-300/60">
-                                      No drink/bottle items sold on this shift.
-                                    </p>
-                                  ) : (
-                                    <div className="space-y-1 max-h-[140px] overflow-y-auto thin-scroll">
-                                      {itemsSold.map((item) => (
-                                        <div
-                                          key={item.name}
-                                          className="flex items-center justify-between gap-2 text-[11px] tabular-nums"
-                                        >
-                                          <span className="text-purple-100 truncate">
-                                            {item.qty}× {item.name}
-                                          </span>
-                                          {!isRestrictedGm && (
-                                            <span className="text-amber-200/90 font-semibold shrink-0">
-                                              {formatPhpCurrency(item.totalPhp)}
-                                            </span>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
+                      ({ server, assignedCodes, salesPhp, ticketCount, closedBoothsCount }, idx) => (
+                        <button
+                          key={server.key}
+                          type="button"
+                          onClick={() => setReconcileModalStaffIndex(idx)}
+                          className="w-full px-3 py-2.5 rounded-xl bg-black/30 hover:bg-white/[0.06] border border-white/10 hover:border-amber-400/35 flex items-center justify-between gap-2 text-left transition-all cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ServerAvatar
+                              server={server}
+                              size="sm"
+                              failedAvatars={failedAvatars}
+                              onAvatarError={handleAvatarError}
+                            />
+                            <div className="min-w-0">
+                              <p className="font-display font-extrabold text-xs text-white truncate">
+                                {server.fullName}
+                              </p>
+                              <p className="text-[10px] text-purple-300/75 truncate">
+                                {assignedCodes.length > 0 ? assignedCodes.join(', ') : 'No tables'} •{' '}
+                                {ticketCount} tickets • {closedBoothsCount} closed
+                              </p>
+                            </div>
                           </div>
-                        );
-                      }
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-display font-extrabold text-xs text-amber-300 tabular-nums">
+                              {isRestrictedGm
+                                ? `${closedBoothsCount} closed`
+                                : formatPhpCurrency(salesPhp)}
+                            </span>
+                            <span className="text-[10px] text-purple-300/70">›</span>
+                          </div>
+                        </button>
+                      )
                     )}
                   </div>
                 )}
@@ -2277,7 +2254,7 @@ export function GmCommandDeck({
                       volumePhp: nightTotalVolumePhp,
                       activeBooths: activeBoothCount,
                     });
-                    setExpandedReconcileStaffKey(null);
+                    setReconcileModalStaffIndex(null);
                     setDrawerSnap('peek');
                   } finally {
                     setEndingDay(false);
@@ -2753,6 +2730,158 @@ export function GmCommandDeck({
               </button>
             </div>
           )}
+          {/* GLASS-BLURRED SWIPEABLE PER-STAFF RECONCILE DRILLDOWN MODAL */}
+          {reconcileModalStaffIndex !== null &&
+            serverRosterStats[reconcileModalStaffIndex] &&
+            (() => {
+              const activeStat = serverRosterStats[reconcileModalStaffIndex];
+              const totalStaff = serverRosterStats.length;
+              const goPrev = () =>
+                setReconcileModalStaffIndex((prev) =>
+                  prev === null ? null : (prev - 1 + totalStaff) % totalStaff
+                );
+              const goNext = () =>
+                setReconcileModalStaffIndex((prev) =>
+                  prev === null ? null : (prev + 1) % totalStaff
+                );
+
+              return (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={`Sales breakdown for ${activeStat.server.fullName}`}
+                  onClick={() => setReconcileModalStaffIndex(null)}
+                  className="fixed inset-0 z-50 bg-black/50 backdrop-blur-md flex items-center justify-center p-4"
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      reconcileSwipeStartXRef.current = e.clientX;
+                    }}
+                    onPointerUp={(e) => {
+                      if (reconcileSwipeStartXRef.current === null) return;
+                      const dx = e.clientX - reconcileSwipeStartXRef.current;
+                      reconcileSwipeStartXRef.current = null;
+                      if (totalStaff > 1) {
+                        if (dx < -40) goNext();
+                        else if (dx > 40) goPrev();
+                      }
+                    }}
+                    style={{ touchAction: 'pan-y' }}
+                    className="w-full max-w-[360px] rounded-2xl bg-[#120A24]/95 border border-amber-400/35 p-4 space-y-3.5 shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
+                  >
+                    {/* Header with Prev / Next Cycle & Close */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ServerAvatar
+                          server={activeStat.server}
+                          size="md"
+                          failedAvatars={failedAvatars}
+                          onAvatarError={handleAvatarError}
+                        />
+                        <div className="min-w-0">
+                          <h3 className="font-display font-extrabold text-sm text-white truncate">
+                            {activeStat.server.fullName}
+                          </h3>
+                          <p className="text-[10px] uppercase tracking-wider text-purple-300/80">
+                            {activeStat.server.role} •{' '}
+                            {isRestrictedGm
+                              ? `${activeStat.closedBoothsCount} closed`
+                              : formatPhpCurrency(activeStat.salesPhp)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {totalStaff > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label="Previous staff member"
+                              onClick={goPrev}
+                              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-bold flex items-center justify-center cursor-pointer"
+                            >
+                              ‹
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Next staff member"
+                              onClick={goNext}
+                              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-bold flex items-center justify-center cursor-pointer"
+                            >
+                              ›
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Close staff modal"
+                          onClick={() => setReconcileModalStaffIndex(null)}
+                          className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Biggest Ticket */}
+                    <div className="px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                        Biggest Ticket
+                      </span>
+                      <span className="font-bold text-white tabular-nums">
+                        {activeStat.biggestTicket
+                          ? `${isRestrictedGm ? '' : `${formatPhpCurrency(activeStat.biggestTicket.amountPhp)} • `}${activeStat.biggestTicket.tableCode} (#${activeStat.biggestTicket.ticketRef})`
+                          : 'None yet'}
+                      </span>
+                    </div>
+
+                    {/* What They Sold */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-300/80">
+                          What They Sold
+                        </span>
+                        <span className="text-[10px] text-purple-300/70 tabular-nums">
+                          {activeStat.itemsSold.reduce((s, i) => s + i.qty, 0)} items •{' '}
+                          {activeStat.ticketCount} tickets
+                        </span>
+                      </div>
+
+                      {activeStat.itemsSold.length === 0 ? (
+                        <p className="text-xs text-purple-300/60 py-4 text-center">
+                          No drink or bottle items sold on this shift.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-[210px] overflow-y-auto thin-scroll pr-1">
+                          {activeStat.itemsSold.map((item) => (
+                            <div
+                              key={item.name}
+                              className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 flex items-center justify-between gap-2 text-xs tabular-nums"
+                            >
+                              <span className="text-purple-100 truncate">
+                                {item.qty}× {item.name}
+                              </span>
+                              {!isRestrictedGm && (
+                                <span className="text-amber-300 font-bold shrink-0">
+                                  {formatPhpCurrency(item.totalPhp)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {totalStaff > 1 && (
+                      <p className="text-[9.5px] text-center text-purple-300/60 uppercase tracking-widest">
+                        Swipe or tap ‹ › ({reconcileModalStaffIndex + 1} / {totalStaff})
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
         </div>
       </div>
     </div>
