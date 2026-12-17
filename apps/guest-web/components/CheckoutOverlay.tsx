@@ -28,6 +28,7 @@ export interface CheckoutFormPayload {
 
 interface CheckoutOverlayProps {
   open: boolean;
+  venueSlug?: string;
   table: FloorplanTable | null;
   dateLabel: string;
   doorsOpen: string;
@@ -40,6 +41,7 @@ interface CheckoutOverlayProps {
 
 export function CheckoutOverlay({
   open,
+  venueSlug = 'interpol-cebu',
   table,
   dateLabel,
   doorsOpen,
@@ -120,7 +122,7 @@ export function CheckoutOverlay({
     () => Object.values(bottleQty).reduce((sum, q) => sum + q, 0),
     [bottleQty]
   );
-  const { items: liveMenuItems } = useLiveMenuCatalog();
+  const { items: liveMenuItems } = useLiveMenuCatalog(venueSlug);
 
   const liveOutOfStockKeys = useMemo(() => {
     const set = new Set<string>();

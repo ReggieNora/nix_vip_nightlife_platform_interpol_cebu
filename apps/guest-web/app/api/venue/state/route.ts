@@ -11,7 +11,12 @@ export const dynamic = 'force-dynamic';
  * data with zero console 404 errors.
  */
 export async function GET(request: Request) {
-  if (isDemoMode()) {
+  const { searchParams } = new URL(request.url);
+  const venueId = (searchParams.get('venueId') || getVenueId()).trim();
+  const passCode = (searchParams.get('passCode') || '').trim().toUpperCase();
+  const isLiveVenueQuery = Boolean(venueId && venueId !== 'interpol-cebu');
+
+  if (isDemoMode() && !isLiveVenueQuery) {
     return NextResponse.json({
       ok: true,
       live: false,
@@ -29,10 +34,6 @@ export async function GET(request: Request) {
       promoters: null,
     });
   }
-
-  const { searchParams } = new URL(request.url);
-  const venueId = (searchParams.get('venueId') || getVenueId()).trim();
-  const passCode = (searchParams.get('passCode') || '').trim().toUpperCase();
 
   let tables: Record<string, unknown>[] | null = null;
   let promoters: Record<string, unknown>[] | null = null;

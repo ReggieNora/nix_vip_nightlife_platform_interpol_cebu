@@ -40,6 +40,7 @@ export interface StaffBoothViewModel extends StaffTableSnapshot {
 export type FloorDrawerSubView = 'menu' | 'tab';
 
 interface StaffFloorStageProps {
+  venueSlug?: string;
   booths: StaffBoothViewModel[];
   allBooths?: StaffBoothViewModel[];
   focusedBoothCode: string;
@@ -321,6 +322,7 @@ type HeroOrbAction =
     };
 
 export function StaffFloorStage({
+  venueSlug = 'interpol-cebu',
   booths,
   allBooths,
   focusedBoothCode,
@@ -361,7 +363,7 @@ export function StaffFloorStage({
   onInspectTicket,
 }: StaffFloorStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const { items: menuCatalog } = useLiveMenuCatalog();
+  const { items: menuCatalog } = useLiveMenuCatalog(venueSlug);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded' | 'overview'>('peek');
   const [drawerSubView, setDrawerSubView] = useState<FloorDrawerSubView>('tab');
   const [selectedCategory, setSelectedCategory] = useState<'all' | DrinkCatalogCategory>('all');
@@ -3692,7 +3694,7 @@ export function StaffFloorStage({
                   setGreetingInFlight(true);
                   try {
                     const resolvedServer =
-                      activeServerProfile?.name || staffName.split(' ')[0] || 'Marco';
+                      activeServerProfile?.name || staffName.split(' ')[0] || 'Server';
                     await recordTableGreetingScan({
                       tableCode: focusedBooth.code,
                       passCode: greetPassInput.trim() || null,

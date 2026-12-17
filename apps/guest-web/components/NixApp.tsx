@@ -46,6 +46,7 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
     ? tenantVenues.find((v) => v.slug === targetSlug || v.id === targetSlug)
     : null;
   const resolvedVenueId = liveMatchedVenue?.id || venueOverride?.id || undefined;
+  const resolvedVenueSlug = liveMatchedVenue?.slug || venueOverride?.slug || queryVenueSlug || 'interpol-cebu';
   const resolvedVenueName = liveMatchedVenue?.name || venueOverride?.name || 'Interpol';
   const resolvedLogoUrl = liveMatchedVenue?.logo_url ?? venueOverride?.logoUrl ?? null;
   const resolvedIsDemo = liveMatchedVenue
@@ -509,6 +510,7 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
 
             <UnifiedReservationModal
               open={reservationModalOpen}
+              venueSlug={resolvedVenueSlug}
               initialView={reservationModalView}
               eventNight={currentNight}
               tables={store.tables}
@@ -532,6 +534,7 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
 
             <VipPassOverlay
               open={effectiveShowVipPass}
+              venueSlug={resolvedVenueSlug}
               booking={store.activeBooking}
               tableZone={
                 store.activeBooking

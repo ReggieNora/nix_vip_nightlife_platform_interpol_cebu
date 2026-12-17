@@ -162,6 +162,7 @@ const MENISCUS_FIZZ_CLUSTERS: ReadonlyArray<{
 
 interface VipPassOverlayProps {
   open: boolean;
+  venueSlug?: string;
   booking: ConfirmedBooking | null;
   tableZone?: BoothZone;
   onCloseToMap: () => void;
@@ -197,6 +198,7 @@ function legacyCopy(text: string): boolean {
 
 export function VipPassOverlay({
   open,
+  venueSlug = 'interpol-cebu',
   booking,
   tableZone,
   onCloseToMap,
@@ -257,7 +259,7 @@ export function VipPassOverlay({
   const [guestMenuServeMode, setGuestMenuServeMode] = useState<Record<string, CartServeMode>>({});
   const [guestCart, setGuestCart] = useState<Record<string, number>>({});
   const [submittingGuestOrder, setSubmittingGuestOrder] = useState(false);
-  const { items: guestMenuCatalog } = useLiveMenuCatalog();
+  const { items: guestMenuCatalog } = useLiveMenuCatalog(venueSlug);
 
   const filteredGuestMenu = useMemo(() => {
     const query = guestMenuSearch.trim().toLowerCase();

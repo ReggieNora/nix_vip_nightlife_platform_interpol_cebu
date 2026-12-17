@@ -25,6 +25,10 @@ import type {
 const STORAGE_KEY = 'nix_interpol_cebu_store_v3_orbit';
 const CHECKIN_SESSION_KEY = 'nix_interpol_vip_checkin_v1';
 
+function getScopedStoreKey(venueId: string): string {
+  return venueId === 'interpol-cebu' ? STORAGE_KEY : `${STORAGE_KEY}:${venueId}`;
+}
+
 export interface PersistedCheckInSession {
   status: 'checked_in';
   pass_code: string;
@@ -245,7 +249,7 @@ function loadDemoState(venueId: string): PersistedDemoState {
   if (typeof window === 'undefined') return fallback;
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(getScopedStoreKey(venueId));
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedDemoState>;
     if (!parsed.tablesByNight || !parsed.tablesByNight['sat-5']) return fallback;
@@ -263,10 +267,10 @@ function loadDemoState(venueId: string): PersistedDemoState {
   }
 }
 
-function saveDemoState(state: PersistedDemoState) {
+function saveDemoState(state: PersistedDemoState, venueId = 'interpol-cebu') {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(getScopedStoreKey(venueId), JSON.stringify(state));
   } catch {
     // Ignore storage quota errors in restricted browsing modes
   }
@@ -300,7 +304,7 @@ function mapSupabaseTableRow(row: Record<string, unknown>): FloorplanTable {
 
 export function useNixStore(selectedDate: string, venueIdOverride?: string | null) {
   const venueId = venueIdOverride || getVenueId();
-  const demoMode = isDemoMode();
+  const demoMode = isDemoMode() && venueId === 'interpol-cebu';
 
   const [tablesByNight, setTablesByNight] = useState<Record<string, FloorplanTable[]>>(() =>
     createSeedTablesByNight(venueId)
@@ -656,10 +660,10 @@ export function useNixStore(selectedDate: string, venueIdOverride?: string | nul
   useEffect(() => {
     if (!localHydrated) return;
     if (demoMode || !liveTablesAvailable) {
-      saveDemoState({ tablesByNight, bookings, lastBookingPassCode, promoters });
+      saveDemoState({ tablesByNight, bookings, lastBookingPassCode, promoters }, venueId);
     } else if (bookings.length > 0) {
       const existing = loadDemoState(venueId);
-      saveDemoState({ ...existing, bookings, lastBookingPassCode });
+      saveDemoState({ ...existing, bookings, lastBookingPassCode }, venueId);
     }
   }, [
     localHydrated,

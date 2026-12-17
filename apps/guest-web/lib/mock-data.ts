@@ -303,10 +303,36 @@ const BASE_TABLES: BaseTableTemplate[] = [
 
 export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Record<string, FloorplanTable[]> {
   const result: Record<string, FloorplanTable[]> = {};
+  const isDefaultInterpolDemo = venueId === VENUE_CONFIG.id;
   const tenMinsFromNow = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
   for (const night of EVENT_NIGHTS) {
     result[night.id] = BASE_TABLES.map((t) => {
+      // Live venues (e.g. interpol-live) start with all tables clean & available — never demo bookings
+      if (!isDefaultInterpolDemo) {
+        return {
+          id: t.id,
+          venueId,
+          eventNightSlug: night.id,
+          name: t.name,
+          zone: t.zone,
+          floorLevel: t.floorLevel,
+          capacity: t.capacity,
+          minSpend: t.minSpend,
+          deposit: t.deposit,
+          vibe: t.vibe,
+          status: 'available',
+          heldUntil: null,
+          holdToken: null,
+          guest: null,
+          promoter: null,
+          x: t.x,
+          y: t.y,
+          w: t.w,
+          h: t.h,
+        };
+      }
+
       // Sat Dec 5 matches the exact prototype occupancy; Fri nights have slightly lighter pre-bookings
       if (night.id === 'sat-5') {
         return {

@@ -24,6 +24,7 @@ export type ReservationModalView = 'floorplan' | 'details' | 'payment' | 'pass';
 
 interface UnifiedReservationModalProps {
   open: boolean;
+  venueSlug?: string;
   initialView?: ReservationModalView;
   eventNight: EventNight;
   tables: FloorplanTable[];
@@ -84,6 +85,7 @@ function detectDevicePlatform(): DevicePlatform {
 
 export function UnifiedReservationModal({
   open,
+  venueSlug = 'interpol-cebu',
   initialView = 'floorplan',
   eventNight,
   tables,
@@ -213,7 +215,7 @@ export function UnifiedReservationModal({
   );
 
   // Live 86'd menu enforcement for pre-order bottles
-  const { items: liveMenuItems } = useLiveMenuCatalog();
+  const { items: liveMenuItems } = useLiveMenuCatalog(venueSlug);
   const liveOutOfStockKeys = useMemo(() => {
     const set = new Set<string>();
     for (const item of liveMenuItems) {

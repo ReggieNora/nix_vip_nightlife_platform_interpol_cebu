@@ -2929,6 +2929,7 @@ export function StaffPosApp() {
             {/* =============================================================== */}
             {activeTab === 'order' && (
               <StaffFloorStage
+                venueSlug={activeTenantVenue?.slug || 'interpol-cebu'}
                 booths={activeBooths}
                 allBooths={tablesWithLiveSpend}
                 focusedBoothCode={activeTableCode}
