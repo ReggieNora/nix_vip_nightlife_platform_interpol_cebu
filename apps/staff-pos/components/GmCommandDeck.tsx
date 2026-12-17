@@ -1937,7 +1937,7 @@ export function GmCommandDeck({
             <div
               data-no-drawer-drag="true"
               onPointerDown={(e) => e.stopPropagation()}
-              className="px-4 pt-1 pb-1"
+              className="mx-4 my-2"
             >
               <button
                 type="button"
@@ -1949,24 +1949,44 @@ export function GmCommandDeck({
                     onFinalizeMasterEodCsv?.();
                   }
                 }}
-                className={`w-full py-3.5 px-4 rounded-2xl flex items-center justify-between transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
+                className={`w-full py-3.5 px-4 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all ${
                   shiftStatus === 'RECONCILED'
-                    ? 'bg-gradient-to-r from-[#115E46] via-[#16A36E] to-[#115E46] border border-emerald-300/45 cursor-pointer hover:brightness-110 active:scale-[0.99]'
-                    : 'bg-gradient-to-r from-[#28104E] via-[#3D1873] to-[#28104E] border border-purple-400/35 cursor-not-allowed'
+                    ? 'bg-emerald-950/20 hover:bg-emerald-950/30 border-emerald-500/40 shadow-[0_0_24px_rgba(16,185,129,0.18)] cursor-pointer active:scale-[0.98]'
+                    : 'bg-[#1A1429] border-amber-500/30 shadow-[0_0_24px_rgba(245,158,11,0.12)] cursor-not-allowed'
                 }`}
               >
-                <span className="font-display font-extrabold text-xs uppercase tracking-wider text-white">
-                  CSV
+                <span className="inline-flex items-center justify-center gap-2 font-display font-extrabold text-sm tracking-wide text-white">
+                  <svg
+                    className={`w-4 h-4 shrink-0 ${
+                      shiftStatus === 'RECONCILED' ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                    <path d="M8 13h2" />
+                    <path d="M14 13h2" />
+                    <path d="M8 17h2" />
+                    <path d="M14 17h2" />
+                  </svg>
+                  <span>Nightly Sales Report</span>
                 </span>
+
                 {shiftStatus === 'RECONCILED' ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-emerald-400">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.9)]" />
                     <span>Ready</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
-                    <span>Pending</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-amber-400">
                     <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                    <span>Pending</span>
                   </span>
                 )}
               </button>
