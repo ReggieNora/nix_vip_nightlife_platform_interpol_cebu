@@ -250,7 +250,7 @@ const SEED_VENUES: VenueRecord[] = [
     created_at: new Date().toISOString(),
   },
   {
-    id: 'interpol-live',
+    id: '00000000-0000-4000-8000-000000000002',
     name: 'Interpol Cebu',
     slug: 'interpol-live',
     city: 'Cebu City',
@@ -870,8 +870,13 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
         .replace(/[^a-z0-9-]+/g, '-')
         .replace(/(^-|-$)/g, '') || `venue-${Date.now()}`;
 
+      const generatedId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : '00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0').slice(-12);
+
       const record: VenueRecord = {
-        id: cleanSlug,
+        id: generatedId,
         name: params.name.trim(),
         slug: cleanSlug,
         city: params.city.trim() || 'Cebu City',
@@ -889,7 +894,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
       };
 
       setVenues((prev) => {
-        const filtered = prev.filter((v) => v.id !== record.id);
+        const filtered = prev.filter((v) => v.slug !== record.slug && v.id !== record.id);
         const next = [...filtered, record];
         const local = readLocalTenantStore();
         writeLocalTenantStore({ ...local, venues: next });
@@ -899,7 +904,7 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
       const supabase = createNixSupabaseClient();
       if (supabase) {
         try {
-          await supabase.from('venues').upsert(record, { onConflict: 'id' });
+          await supabase.from('venues').upsert(record, { onConflict: 'slug' });
         } catch {
           // Ignore
         }

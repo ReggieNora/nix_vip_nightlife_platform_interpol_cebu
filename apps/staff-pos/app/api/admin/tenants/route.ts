@@ -154,7 +154,6 @@ export async function POST(request: Request) {
       const cleanOwnerEmail = body.newOwnerEmail ? body.newOwnerEmail.trim().toLowerCase() : null;
 
       const venuePayload = {
-        id: cleanSlug,
         name: cleanName,
         slug: cleanSlug,
         city: String(body.city || 'Cebu City').trim() || 'Cebu City',
@@ -176,16 +175,23 @@ export async function POST(request: Request) {
         updated_at: nowIso,
       };
 
-      const { error: upsertErr } = await supabase
+      const { data: upsertedVenue, error: upsertErr } = await supabase
         .from('venues')
-        .upsert(venuePayload, { onConflict: 'id' });
-      if (upsertErr) {
-        return NextResponse.json({ ok: false, error: upsertErr.message }, { status: 500 });
+        .upsert(venuePayload, { onConflict: 'slug' })
+        .select('id, slug')
+        .single();
+      if (upsertErr || !upsertedVenue) {
+        return NextResponse.json(
+          { ok: false, error: upsertErr?.message || 'Failed to provision venue.' },
+          { status: 500 }
+        );
       }
+
+      const targetVenueId = String(upsertedVenue.id);
 
       if (cleanOwnerEmail) {
         await supabase.from('venue_members').insert({
-          venue_id: cleanSlug,
+          venue_id: targetVenueId,
           email: cleanOwnerEmail,
           full_name: `${cleanName} Owner`,
           role: 'owner',
@@ -195,19 +201,24 @@ export async function POST(request: Request) {
       }
 
       await supabase.from('venue_shifts').upsert(
-        { venue_id: cleanSlug, shift_status: 'OPEN', nightly_phase: 'pre_open' },
+        { venue_id: targetVenueId, shift_status: 'OPEN', nightly_phase: 'pre_open' },
         { onConflict: 'venue_id' }
       );
 
       if (body.cloneFromDemo) {
-        const { data: demoTables } = await supabase
-          .from('floorplan_tables')
-          .select('*')
-          .eq('venue_id', 'interpol-cebu');
+        const { data: demoVenue } = await supabase
+          .from('venues')
+          .select('id')
+          .eq('slug', 'interpol-cebu')
+          .maybeSingle();
+        const demoVenueId = demoVenue?.id ? String(demoVenue.id) : null;
+        const { data: demoTables } = demoVenueId
+          ? await supabase.from('floorplan_tables').select('*').eq('venue_id', demoVenueId)
+          : { data: null };
         if (Array.isArray(demoTables) && demoTables.length > 0) {
           await supabase.from('floorplan_tables').upsert(
             demoTables.map((t) => ({
-              venue_id: cleanSlug,
+              venue_id: targetVenueId,
               event_night_slug: t.event_night_slug,
               code: t.code,
               name: t.name,
@@ -227,7 +238,11 @@ export async function POST(request: Request) {
         }
       }
 
-      return NextResponse.json({ ok: true, action: 'create_venue', venue: venuePayload });
+      return NextResponse.json({
+        ok: true,
+        action: 'create_venue',
+        venue: { ...venuePayload, id: targetVenueId },
+      });
     }
 
     if (body.action === 'reset_live_venue') {

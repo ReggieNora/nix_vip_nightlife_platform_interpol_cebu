@@ -529,8 +529,7 @@ export function NixMasterConsole({
                 {visibleVenues.map((venue) => {
                   const isSelected = selectedVenue?.id === venue.id;
                   const isBusy = busyVenueId === venue.id;
-                  const isInterpolLive =
-                    venue.slug === 'interpol-live' || venue.id === 'interpol-live';
+                  const isInterpolLive = venue.slug === 'interpol-live';
 
                   const statusBadge = venue.is_demo
                     ? { label: 'DEMO', cls: 'bg-[#E5B869]/20 border-[#E5B869]/50 text-[#F7DC9E]' }
