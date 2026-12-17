@@ -5,7 +5,7 @@ import { createNixSupabaseClient, isNixDemoMode } from './client';
 import { isSupabaseMissingTableError } from './offlineQueue';
 
 export type VenueShiftStatus = 'OPEN' | 'LAST_CALL' | 'BAR_CLOSED' | 'RECONCILED';
-export type NightlyPhase = 'pre_open' | 'staff_assignments' | 'open' | 'reconciliation';
+export type NightlyPhase = 'pre_open' | 'staff_assignments' | 'ready' | 'open' | 'reconciliation';
 
 export interface VenueShiftState {
   venue_id: string;
@@ -43,6 +43,7 @@ const VENUE_SHIFT_SELECT_COLUMNS =
 export function normalizeNightlyPhase(value: unknown): NightlyPhase {
   const lower = String(value || 'pre_open').trim().toLowerCase();
   if (lower === 'staff_assignments') return 'staff_assignments';
+  if (lower === 'ready') return 'ready';
   if (lower === 'open') return 'open';
   if (lower === 'reconciliation' || lower === 'reconcile') return 'reconciliation';
   return 'pre_open';

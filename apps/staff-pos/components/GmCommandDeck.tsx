@@ -201,19 +201,19 @@ export function GmCommandDeck({
   const openHoldStartRef = useRef<number | null>(null);
   const openHoldCompletedRef = useRef(false);
   const didHoldRef = useRef(false);
-  const [isReadyForIgnition, setIsReadyForIgnition] = useState(false);
   const [ignitionCountdownLabel, setIgnitionCountdownLabel] = useState<string | null>(null);
   const [reconcileModalStaffIndex, setReconcileModalStaffIndex] = useState<number | null>(null);
   const [reconcileModalSlideDir, setReconcileModalSlideDir] = useState<'next' | 'prev'>('next');
   const reconcileSwipeStartXRef = useRef<number | null>(null);
   const [endingDay, setEndingDay] = useState(false);
 
+  const isReadyPhase = nightlyPhase === 'ready';
+
   useEffect(() => {
-    if (nightlyPhase !== 'open') {
-      setIsReadyForIgnition(false);
+    if (!isReadyPhase) {
       setIgnitionCountdownLabel(null);
     }
-  }, [nightlyPhase]);
+  }, [isReadyPhase]);
 
   const handleAvatarError = (key: string) => {
     setFailedAvatars((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -769,7 +769,7 @@ export function GmCommandDeck({
       // Ignore synthetic capture failures
     }
 
-    if (nightlyPhase === 'open' && !topPendingComp && onChangeNightlyPhase) {
+    if ((nightlyPhase === 'ready' || nightlyPhase === 'open') && !topPendingComp && onChangeNightlyPhase) {
       openHoldCompletedRef.current = false;
       setOpenHoldProgress(0);
       openHoldStartRef.current = performance.now();
@@ -778,7 +778,7 @@ export function GmCommandDeck({
         if (openHoldStartRef.current === null) return;
         const elapsed = now - openHoldStartRef.current;
 
-        if (isReadyForIgnition) {
+        if (nightlyPhase === 'ready') {
           if (elapsed >= 120) {
             didHoldRef.current = true;
             setIsHoldingOpenOrb(true);
@@ -798,7 +798,7 @@ export function GmCommandDeck({
                 setIsHoldingOpenOrb(false);
                 setOpenHoldProgress(0);
                 setIgnitionCountdownLabel(null);
-                setIsReadyForIgnition(false);
+                void onChangeNightlyPhase('open');
                 onToast('Night is Live!', 'success');
               }, 260);
               return;
@@ -842,7 +842,7 @@ export function GmCommandDeck({
       drag.moved = true;
       cancelOpenHold();
     }
-    if (drag.moved && nightlyPhase === 'open' && !isReadyForIgnition && Math.abs(dx) > Math.abs(dy)) {
+    if (drag.moved && nightlyPhase === 'open' && Math.abs(dx) > Math.abs(dy)) {
       setOrbDragOffsetX(Math.max(-28, Math.min(28, dx * 0.45)));
     }
   };
@@ -873,7 +873,7 @@ export function GmCommandDeck({
 
     if (wasMoved) {
       orbSuppressClickUntilRef.current = Date.now() + 240;
-      if (!isCancel && nightlyPhase === 'open' && !isReadyForIgnition) {
+      if (!isCancel && nightlyPhase === 'open') {
         if (dx < -32) {
           cycleKpi(1);
         } else if (dx > 32) {
@@ -884,7 +884,7 @@ export function GmCommandDeck({
   };
 
   const handleOrbWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (nightlyPhase !== 'open' || isReadyForIgnition || topPendingComp) return;
+    if (nightlyPhase !== 'open' || topPendingComp) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     if (Math.abs(e.deltaX) <= 22) return;
 
@@ -922,7 +922,7 @@ export function GmCommandDeck({
       setDrawerSnap('expanded');
       return;
     }
-    if (isReadyForIgnition) {
+    if (isReadyPhase) {
       return;
     }
     if (topPendingComp) {
@@ -1085,7 +1085,7 @@ export function GmCommandDeck({
                     className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(6,182,212,0.22)_0%,rgba(2,132,199,0.08)_55%,transparent_74%)] blur-md"
                   />
                 </>
-              ) : nightlyPhase === 'open' && isReadyForIgnition ? (
+              ) : isReadyPhase ? (
                 <>
                   <span
                     aria-hidden="true"
@@ -1161,7 +1161,7 @@ export function GmCommandDeck({
                       ? 'bg-gradient-to-b from-[#06B6D4] via-[#0284C7] to-[#0F3F66] border border-cyan-200/55 shadow-[inset_0_2px_18px_rgba(255,255,255,0.35),0_0_48px_rgba(6,182,212,0.42)] cursor-pointer'
                       : nightlyPhase === 'reconciliation'
                         ? 'bg-[#07050F] border border-amber-300/30 shadow-[0_0_44px_rgba(217,155,78,0.28)] cursor-pointer'
-                        : isReadyForIgnition
+                        : isReadyPhase
                           ? 'bg-gradient-to-b from-orange-500 via-amber-600 to-rose-700 border border-rose-300/60 shadow-[inset_0_2px_18px_rgba(255,255,255,0.4),0_0_52px_rgba(244,63,94,0.42)] cursor-pointer'
                           : 'bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] cursor-grab active:cursor-grabbing'
                 }`}
@@ -1280,7 +1280,7 @@ export function GmCommandDeck({
                       </span>
                     </div>
                   </>
-                ) : isReadyForIgnition ? (
+                ) : isReadyPhase ? (
                   <div className="relative z-20 pointer-events-none flex flex-col items-center justify-center gap-1">
                     {ignitionCountdownLabel ? (
                       <div
@@ -2458,11 +2458,10 @@ export function GmCommandDeck({
                   onClick={() => {
                     setAssignBrushServerKey(null);
                     setDrawerSnap('peek');
-                    setIsReadyForIgnition(true);
                     if (onChangeNightlyPhase) {
-                      void onChangeNightlyPhase('open');
+                      void onChangeNightlyPhase('ready');
                     }
-                    onToast('Staff assignments confirmed — hold orb to ignite Open.', 'success');
+                    onToast('Staff assignments confirmed — hold orb to start night.', 'success');
                   }}
                   className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#06B6D4] to-[#0284C7] text-white font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_22px_rgba(6,182,212,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
                 >
