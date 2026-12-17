@@ -508,14 +508,40 @@ export function StaffPosApp() {
   // Google OAuth session listener for Master Super-Admin & Multi-Venue Club Owners
   useEffect(() => {
     const supabase = createNixSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthHydrating(false);
+      setOnboardingCompleted(true);
+      return;
+    }
+
+    let cancelled = false;
 
     const applyOAuthEmail = async (email: string | null | undefined) => {
       const cleanEmail = (email || '').trim().toLowerCase();
-      if (!cleanEmail) return;
-      setOauthUserEmail(cleanEmail);
+      if (!cleanEmail) {
+        if (!cancelled) {
+          setOauthUserEmail(null);
+          setIsSuperAdmin(false);
+          setOnboardingCompleted(true);
+          setShowOnboardingWizard(false);
+          if (hasSavedOAuthSession) {
+            setStaffName(null);
+            setOwnerUnlocked(false);
+          }
+        }
+        return;
+      }
+      if (!cancelled) {
+        setOauthUserEmail(cleanEmail);
+      }
 
-      const savedMemory = await loadRemoteSessionMemory(cleanEmail);
+      let savedMemory: Awaited<ReturnType<typeof loadRemoteSessionMemory>> = null;
+      try {
+        savedMemory = await loadRemoteSessionMemory(cleanEmail);
+      } catch {
+        savedMemory = null;
+      }
+      if (cancelled) return;
 
       if (isSuperAdminEmail(cleanEmail)) {
         setIsSuperAdmin(true);
@@ -562,11 +588,18 @@ export function StaffPosApp() {
 
     void supabase.auth
       .getSession()
-      .then(({ data }) => {
-        void applyOAuthEmail(data.session?.user?.email);
+      .then(async ({ data }) => {
+        await applyOAuthEmail(data.session?.user?.email);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOnboardingCompleted((prev) => prev ?? true);
+        }
       })
       .finally(() => {
-        setAuthHydrating(false);
+        if (!cancelled) {
+          setAuthHydrating(false);
+        }
       });
 
     const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -574,9 +607,10 @@ export function StaffPosApp() {
     });
 
     return () => {
+      cancelled = true;
       authSub.subscription.unsubscribe();
     };
-  }, [tenantHydrated, tenantVenues]);
+  }, [hasSavedOAuthSession, tenantHydrated, tenantVenues]);
 
   // Support ?venue=<slug> query parameter on POS launch so direct venue POS links open that venue
   useEffect(() => {
@@ -1954,10 +1988,43 @@ export function StaffPosApp() {
     };
   }, [isSuperAdmin, ownerUnlocked, showToast]);
 
+  const [bootTimeoutReached, setBootTimeoutReached] = useState(false);
+
   const venueLoading = !tenantHydrated;
+  const effectiveShiftHydrated = !staffName || shiftHydrated;
   const sessionHydrated =
-    shiftHydrated && (!oauthUserEmail || isSuperAdmin || onboardingCompleted !== null);
-  const isAppReady = !authHydrating && !venueLoading && sessionHydrated;
+    effectiveShiftHydrated && (!oauthUserEmail || isSuperAdmin || onboardingCompleted !== null);
+  const isAppReady = bootTimeoutReached || (!authHydrating && !venueLoading && sessionHydrated);
+
+  useEffect(() => {
+    if (isAppReady) return;
+    const timeoutId = window.setTimeout(() => {
+      console.debug('[Nix Boot] Safety timeout reached; forcing isAppReady', {
+        authHydrating,
+        venueLoading,
+        tenantHydrated,
+        shiftHydrated,
+        effectiveShiftHydrated,
+        oauthUserEmail,
+        isSuperAdmin,
+        onboardingCompleted,
+        staffName,
+      });
+      setBootTimeoutReached(true);
+    }, 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    authHydrating,
+    effectiveShiftHydrated,
+    isAppReady,
+    isSuperAdmin,
+    oauthUserEmail,
+    onboardingCompleted,
+    shiftHydrated,
+    staffName,
+    tenantHydrated,
+    venueLoading,
+  ]);
 
   if (!isAppReady) {
     return (

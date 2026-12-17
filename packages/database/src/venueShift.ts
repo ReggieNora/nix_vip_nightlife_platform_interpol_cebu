@@ -374,7 +374,10 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
 
   // 1. Local hydration, cross-tab listeners & polling fallback
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
+    if (!enabled || typeof window === 'undefined') {
+      setShiftHydrated(true);
+      return;
+    }
 
     const cached = readLocalVenueShift(venueId);
     if (cached) {
