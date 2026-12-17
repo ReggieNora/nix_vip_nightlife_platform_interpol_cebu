@@ -1051,6 +1051,17 @@ export function GmCommandDeck({
                     className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(6,182,212,0.22)_0%,rgba(2,132,199,0.08)_55%,transparent_74%)] blur-md"
                   />
                 </>
+              ) : nightlyPhase === 'open' && isReadyForIgnition ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-rose-400/65 shadow-[0_0_54px_rgba(244,63,94,0.45)] animate-pulse"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(244,63,94,0.24)_0%,rgba(249,115,22,0.1)_55%,transparent_74%)] blur-md animate-pulse"
+                  />
+                </>
               ) : nightlyPhase === 'reconciliation' ? (
                 <span
                   aria-hidden="true"
@@ -1116,7 +1127,9 @@ export function GmCommandDeck({
                       ? 'bg-gradient-to-b from-[#06B6D4] via-[#0284C7] to-[#0F3F66] border border-cyan-200/55 shadow-[inset_0_2px_18px_rgba(255,255,255,0.35),0_0_48px_rgba(6,182,212,0.42)] cursor-pointer'
                       : nightlyPhase === 'reconciliation'
                         ? 'bg-[#07050F] border border-amber-300/30 shadow-[0_0_44px_rgba(217,155,78,0.28)] cursor-pointer'
-                        : 'bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] cursor-grab active:cursor-grabbing'
+                        : isReadyForIgnition
+                          ? 'bg-gradient-to-b from-orange-500 via-amber-600 to-rose-700 border border-rose-300/60 shadow-[inset_0_2px_18px_rgba(255,255,255,0.4),0_0_52px_rgba(244,63,94,0.42)] cursor-pointer'
+                          : 'bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] cursor-grab active:cursor-grabbing'
                 }`}
               >
                 {/* Luminous Top Specular Dome Highlight (non-moon stages) */}
@@ -1143,7 +1156,7 @@ export function GmCommandDeck({
                         : 'PREV NIGHT • ₱0'}
                     </span>
                     <span className="mt-2 text-[9px] font-extrabold uppercase tracking-[0.18em] text-amber-300">
-                      TAP TO START →
+                      TAP TO START
                     </span>
                   </div>
                 ) : nightlyPhase === 'staff_assignments' ? (
@@ -1152,10 +1165,21 @@ export function GmCommandDeck({
                       Staff Assignment
                     </span>
                     <span className="mt-2 text-[9px] font-extrabold uppercase tracking-[0.18em] text-white">
-                      TAP TO OPEN ROSTER →
+                      TAP TO OPEN ROSTER
                     </span>
                   </div>
-                ) : nightlyPhase === 'reconciliation' ? (
+                ) : nightlyPhase === 'open' && isReadyForIgnition ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-rose-400/65 shadow-[0_0_54px_rgba(244,63,94,0.45)] animate-pulse"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(244,63,94,0.24)_0%,rgba(249,115,22,0.1)_55%,transparent_74%)] blur-md animate-pulse"
+                  />
+                </>
+              ) : nightlyPhase === 'reconciliation' ? (
                   <>
                     {/* Astronomical Waning Crescent Moon SVG (Borrowed from Staff Clock-Out Orb) */}
                     <svg
@@ -1234,25 +1258,28 @@ export function GmCommandDeck({
                     </div>
                   </>
                 ) : isReadyForIgnition ? (
-                  <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
+                  <div className="relative z-10 flex flex-col items-center justify-center gap-1">
                     {ignitionCountdownLabel ? (
-                      <>
+                      <div
+                        key={ignitionCountdownLabel}
+                        className="gm-kpi-fade flex flex-col items-center justify-center gap-1 transform scale-110 transition-transform duration-150"
+                      >
                         <span className="font-display font-extrabold text-4xl leading-none text-white tabular-nums drop-shadow-sm">
                           {ignitionCountdownLabel}
                         </span>
                         <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 mt-1">
                           IGNITING NIGHT
                         </span>
-                      </>
+                      </div>
                     ) : (
-                      <>
+                      <div className="gm-kpi-fade flex flex-col items-center justify-center gap-1">
                         <span className="font-display font-extrabold text-[28px] leading-tight text-white drop-shadow-sm">
-                          Ready
+                          Ready?
                         </span>
                         <span className="mt-2 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90">
-                          HOLD TO OPEN →
+                          Push to Start
                         </span>
-                      </>
+                      </div>
                     )}
                   </div>
                 ) : isHoldingOpenOrb ? (
