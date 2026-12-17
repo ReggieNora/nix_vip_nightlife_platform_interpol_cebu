@@ -41,6 +41,8 @@ interface GmCommandDeckProps {
   staffRole?: 'owner' | 'gm' | 'staff';
   nightlyPhase?: NightlyPhase;
   onChangeNightlyPhase?: (phase: NightlyPhase) => Promise<unknown> | void;
+  previousDayStats?: { volumePhp: number; activeBooths: number; closedAt: string } | null;
+  onEndDay?: (summary: { volumePhp: number; activeBooths: number }) => Promise<void> | void;
   pendingEscalations?: TablePageRequest[];
   onAcknowledgeEscalation?: (page: TablePageRequest) => Promise<void>;
   isSuperAdmin?: boolean;
@@ -139,6 +141,8 @@ export function GmCommandDeck({
   staffRole = 'owner',
   nightlyPhase = 'pre_open',
   onChangeNightlyPhase,
+  previousDayStats = null,
+  onEndDay,
   pendingEscalations = [],
   onAcknowledgeEscalation,
   isSuperAdmin = false,
@@ -191,6 +195,12 @@ export function GmCommandDeck({
   const orbWheelCooldownUntilRef = useRef<number>(0);
   const suppressClickUntilRef = useRef<number>(0);
   const prevVolumeRef = useRef<number | null>(null);
+  const [openHoldProgress, setOpenHoldProgress] = useState(0);
+  const [isHoldingOpenOrb, setIsHoldingOpenOrb] = useState(false);
+  const openHoldRafRef = useRef<number | null>(null);
+  const openHoldStartRef = useRef<number | null>(null);
+  const openHoldCompletedRef = useRef(false);
+  const [endingDay, setEndingDay] = useState(false);
 
   const handleAvatarError = (key: string) => {
     setFailedAvatars((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -683,8 +693,21 @@ export function GmCommandDeck({
     setKpiIndex((prev) => (prev + delta + ownerKpiSlides.length) % ownerKpiSlides.length);
   };
 
+  const OPEN_TO_RECONCILE_HOLD_MS = 1400;
+
+  const cancelOpenHold = () => {
+    if (openHoldRafRef.current !== null) {
+      cancelAnimationFrame(openHoldRafRef.current);
+      openHoldRafRef.current = null;
+    }
+    openHoldStartRef.current = null;
+    setIsHoldingOpenOrb(false);
+    if (!openHoldCompletedRef.current) {
+      setOpenHoldProgress(0);
+    }
+  };
+
   const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (topPendingComp) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     orbDragRef.current = {
       pointerId: e.pointerId,
@@ -697,6 +720,32 @@ export function GmCommandDeck({
     } catch {
       // Ignore synthetic capture failures
     }
+
+    if (nightlyPhase === 'open' && !topPendingComp && onChangeNightlyPhase) {
+      openHoldCompletedRef.current = false;
+      setIsHoldingOpenOrb(true);
+      setOpenHoldProgress(0);
+      openHoldStartRef.current = performance.now();
+      const step = (now: number) => {
+        if (openHoldStartRef.current === null) return;
+        const pct = Math.min(1, (now - openHoldStartRef.current) / OPEN_TO_RECONCILE_HOLD_MS);
+        setOpenHoldProgress(pct);
+        if (pct >= 1) {
+          openHoldCompletedRef.current = true;
+          openHoldStartRef.current = null;
+          openHoldRafRef.current = null;
+          setIsHoldingOpenOrb(false);
+          setOpenHoldProgress(0);
+          orbSuppressClickUntilRef.current = Date.now() + 400;
+          void onChangeNightlyPhase('reconciliation');
+          setDrawerSnap('expanded');
+          onToast('Closing mode active — review staff numbers & Bar CSV.', 'info');
+          return;
+        }
+        openHoldRafRef.current = requestAnimationFrame(step);
+      };
+      openHoldRafRef.current = requestAnimationFrame(step);
+    }
   };
 
   const handleOrbPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -704,15 +753,17 @@ export function GmCommandDeck({
     if (!drag || drag.pointerId !== e.pointerId) return;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    if (!drag.moved && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+    if (!drag.moved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
       drag.moved = true;
+      cancelOpenHold();
     }
-    if (drag.moved) {
+    if (drag.moved && nightlyPhase === 'open' && Math.abs(dx) > Math.abs(dy)) {
       setOrbDragOffsetX(Math.max(-28, Math.min(28, dx * 0.45)));
     }
   };
 
   const handleOrbPointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    cancelOpenHold();
     const drag = orbDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     const dx = e.clientX - drag.startX;
@@ -730,7 +781,7 @@ export function GmCommandDeck({
 
     if (wasMoved) {
       orbSuppressClickUntilRef.current = Date.now() + 240;
-      if (!isCancel) {
+      if (!isCancel && nightlyPhase === 'open') {
         if (dx < -32) {
           cycleKpi(1);
         } else if (dx > 32) {
@@ -741,7 +792,7 @@ export function GmCommandDeck({
   };
 
   const handleOrbWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (topPendingComp) return;
+    if (nightlyPhase !== 'open' || topPendingComp) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     if (Math.abs(e.deltaX) <= 22) return;
 
@@ -759,6 +810,23 @@ export function GmCommandDeck({
 
   const handleOrbClick = () => {
     if (Date.now() < orbSuppressClickUntilRef.current) return;
+    if (nightlyPhase === 'pre_open') {
+      if (onChangeNightlyPhase) {
+        void onChangeNightlyPhase('staff_assignments');
+      }
+      setDrawerTab('assignments');
+      setDrawerSnap('expanded');
+      return;
+    }
+    if (nightlyPhase === 'staff_assignments') {
+      setDrawerTab('assignments');
+      setDrawerSnap('expanded');
+      return;
+    }
+    if (nightlyPhase === 'reconciliation') {
+      setDrawerSnap('expanded');
+      return;
+    }
     if (topPendingComp) {
       onOpenLegacyOps();
       return;
@@ -884,8 +952,8 @@ export function GmCommandDeck({
             }`}
           >
             <div className="relative flex items-center justify-center">
-              {/* Warm Amber Ambient Breathing Halo (+ Urgent Sonar When Comp Approval Pending) */}
-              {topPendingComp ? (
+              {/* Stage-Specific Ambient Breathing Halo */}
+              {nightlyPhase === 'open' && topPendingComp ? (
                 <>
                   <span
                     aria-hidden="true"
@@ -897,6 +965,33 @@ export function GmCommandDeck({
                     style={{ animationDelay: '0.65s' }}
                   />
                 </>
+              ) : nightlyPhase === 'pre_open' ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-purple-400/45 shadow-[0_0_54px_rgba(139,92,246,0.38)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(139,92,246,0.22)_0%,rgba(91,33,182,0.08)_55%,transparent_74%)] blur-md"
+                  />
+                </>
+              ) : nightlyPhase === 'staff_assignments' ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-cyan-300/45 shadow-[0_0_54px_rgba(6,182,212,0.38)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(6,182,212,0.22)_0%,rgba(2,132,199,0.08)_55%,transparent_74%)] blur-md"
+                  />
+                </>
+              ) : nightlyPhase === 'reconciliation' ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-amber-300/30 shadow-[0_0_48px_rgba(217,155,78,0.24)]"
+                />
               ) : (
                 <>
                   <span
@@ -910,7 +1005,28 @@ export function GmCommandDeck({
                 </>
               )}
 
-              {volumePulseKey > 0 && (
+              {/* Hold-to-Reconcile Progress Ring During Open Stage */}
+              {nightlyPhase === 'open' && isHoldingOpenOrb && openHoldProgress > 0 && (
+                <svg
+                  viewBox="0 0 220 220"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[224px] h-[224px] -rotate-90 z-20"
+                >
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r="104"
+                    fill="none"
+                    stroke="rgba(251,191,36,0.95)"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 104}
+                    strokeDashoffset={(2 * Math.PI * 104) * (1 - openHoldProgress)}
+                  />
+                </svg>
+              )}
+
+              {volumePulseKey > 0 && nightlyPhase === 'open' && (
                 <span
                   key={`gm-pulse-${volumePulseKey}`}
                   aria-hidden="true"
@@ -918,7 +1034,7 @@ export function GmCommandDeck({
                 />
               )}
 
-              {/* Signature w-52 h-52 Solid Amber-Gold Core Hero Orb (Tap or Swipe Horizontally) */}
+              {/* Stage-Aware Central Hero Orb */}
               <button
                 type="button"
                 onPointerDown={handleOrbPointerDown}
@@ -928,20 +1044,152 @@ export function GmCommandDeck({
                 onClick={handleOrbClick}
                 onDragStart={(e) => e.preventDefault()}
                 style={{ touchAction: 'none', userSelect: 'none' }}
-                aria-label={
-                  topPendingComp
-                    ? `Pending comp request for Booth ${topPendingComp.tableCode} (${formatPhpCurrency(topPendingComp.discountAmountPhp)}). Tap to review.`
-                    : `${activeKpiSlide.eyebrow}: ${activeKpiSlide.value}, ${activeKpiSlide.sublabel}. Tap or swipe left/right to cycle nightly KPI stats.`
-                }
-                className="relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] hover:brightness-105 active:scale-95 transition-all duration-200 cursor-grab active:cursor-grabbing select-none"
+                aria-label={`Nightly stage: ${nightlyPhase}`}
+                className={`relative z-10 w-52 h-52 rounded-full overflow-hidden flex flex-col items-center justify-center px-5 hover:brightness-105 active:scale-95 transition-all duration-200 select-none ${
+                  nightlyPhase === 'pre_open'
+                    ? 'bg-gradient-to-b from-[#4C1D95] via-[#2E1065] to-[#160836] border border-purple-300/45 shadow-[inset_0_2px_18px_rgba(255,255,255,0.28),0_0_48px_rgba(124,58,237,0.45)] cursor-pointer'
+                    : nightlyPhase === 'staff_assignments'
+                      ? 'bg-gradient-to-b from-[#06B6D4] via-[#0284C7] to-[#0F3F66] border border-cyan-200/55 shadow-[inset_0_2px_18px_rgba(255,255,255,0.35),0_0_48px_rgba(6,182,212,0.42)] cursor-pointer'
+                      : nightlyPhase === 'reconciliation'
+                        ? 'bg-[#07050F] border border-amber-300/30 shadow-[0_0_44px_rgba(217,155,78,0.28)] cursor-pointer'
+                        : 'bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 border border-amber-200/50 shadow-[inset_0_2px_18px_rgba(255,255,255,0.45),0_0_48px_rgba(245,158,11,0.45)] cursor-grab active:cursor-grabbing'
+                }`}
               >
-                {/* Luminous Top Specular Dome Highlight */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_8%,rgba(255,255,255,0.34)_0%,rgba(254,243,199,0.08)_38%,transparent_64%)]"
-                />
+                {/* Luminous Top Specular Dome Highlight (non-moon stages) */}
+                {nightlyPhase !== 'reconciliation' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_8%,rgba(255,255,255,0.34)_0%,rgba(254,243,199,0.08)_38%,transparent_64%)]"
+                  />
+                )}
 
-                {topPendingComp ? (
+                {nightlyPhase === 'pre_open' ? (
+                  <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-purple-200/90">
+                      PRE-OPEN
+                    </span>
+                    <span className="font-display font-extrabold text-[24px] leading-tight text-white tabular-nums drop-shadow-sm mt-0.5">
+                      {previousDayStats && !isRestrictedGm
+                        ? formatPhpCurrency(previousDayStats.volumePhp)
+                        : 'Ready to Begin?'}
+                    </span>
+                    <span className="mt-1 text-[9.5px] font-extrabold uppercase tracking-[0.15em] text-purple-200/80">
+                      {previousDayStats && !isRestrictedGm
+                        ? `PREV NIGHT • ${previousDayStats.activeBooths} BOOTHS`
+                        : 'PREV NIGHT • ₱0'}
+                    </span>
+                    <span className="mt-2 text-[9px] font-extrabold uppercase tracking-[0.18em] text-amber-300">
+                      TAP TO START →
+                    </span>
+                  </div>
+                ) : nightlyPhase === 'staff_assignments' ? (
+                  <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-cyan-100/90">
+                      STAFF ASSIGNMENT
+                    </span>
+                    <span className="font-display font-extrabold text-[26px] leading-tight text-white tabular-nums drop-shadow-sm mt-0.5">
+                      {activeServerProfiles.length > 0
+                        ? `${activeServerProfiles.length} Roster`
+                        : 'Ready to Begin?'}
+                    </span>
+                    <span className="mt-1 text-[9.5px] font-extrabold uppercase tracking-[0.15em] text-cyan-100/85">
+                      ASSIGN FLOOR SECTIONS
+                    </span>
+                    <span className="mt-2 text-[9px] font-extrabold uppercase tracking-[0.18em] text-white">
+                      TAP TO OPEN ROSTER →
+                    </span>
+                  </div>
+                ) : nightlyPhase === 'reconciliation' ? (
+                  <>
+                    {/* Astronomical Waning Crescent Moon SVG (Borrowed from Staff Clock-Out Orb) */}
+                    <svg
+                      viewBox="0 0 192 192"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full z-[6]"
+                    >
+                      <defs>
+                        <clipPath id="gm-lunar-sphere">
+                          <circle cx="96" cy="96" r="95" />
+                        </clipPath>
+                        <linearGradient id="gm-lunar-lit" x1="0%" y1="12%" x2="45%" y2="88%">
+                          <stop offset="0%" stopColor="#E6AF65" />
+                          <stop offset="45%" stopColor="#D99B4E" />
+                          <stop offset="100%" stopColor="#8C5319" />
+                        </linearGradient>
+                        <linearGradient id="gm-lunar-rim-stroke" x1="0%" y1="50%" x2="100%" y2="50%">
+                          <stop offset="0%" stopColor="#F3C67A" stopOpacity="0.82" />
+                          <stop offset="28%" stopColor="#D99B4E" stopOpacity="0.4" />
+                          <stop offset="68%" stopColor="#8B5CF6" stopOpacity="0.16" />
+                          <stop offset="100%" stopColor="#07050F" stopOpacity="0.5" />
+                        </linearGradient>
+                        <radialGradient id="gm-terminator-shadow" cx="56%" cy="50%" r="54%">
+                          <stop offset="0%" stopColor="#07050F" stopOpacity="0.99" />
+                          <stop offset="72%" stopColor="#07050F" stopOpacity="0.96" />
+                          <stop offset="88%" stopColor="#1B100A" stopOpacity="0.68" />
+                          <stop offset="100%" stopColor="#07050F" stopOpacity="0" />
+                        </radialGradient>
+                        <filter id="gm-terminator-feather" x="-20%" y="-20%" width="140%" height="140%">
+                          <feGaussianBlur stdDeviation="7.5" />
+                        </filter>
+                      </defs>
+
+                      <g clipPath="url(#gm-lunar-sphere)">
+                        <rect x="0" y="0" width="192" height="192" fill="#07050F" />
+                        <circle cx="96" cy="96" r="95" fill="url(#gm-lunar-lit)" />
+                        <g opacity="0.28" fill="#5C340D">
+                          <ellipse cx="24" cy="54" rx="14" ry="9" transform="rotate(-22 24 54)" />
+                          <circle cx="14" cy="88" r="10" />
+                          <ellipse cx="26" cy="118" rx="12" ry="8" transform="rotate(18 26 118)" />
+                          <circle cx="38" cy="34" r="6" />
+                          <circle cx="18" cy="138" r="7" />
+                        </g>
+                        <ellipse
+                          cx="125"
+                          cy="96"
+                          rx="92"
+                          ry="110"
+                          fill="#07050F"
+                          filter="url(#gm-terminator-feather)"
+                        />
+                        <rect x="38" y="0" width="154" height="192" fill="url(#gm-terminator-shadow)" />
+                      </g>
+                      <circle
+                        cx="96"
+                        cy="96"
+                        r="95"
+                        fill="none"
+                        stroke="url(#gm-lunar-rim-stroke)"
+                        strokeWidth="2"
+                      />
+                    </svg>
+
+                    <div className="relative z-20 flex flex-col items-center justify-center gap-1 pl-3 gm-kpi-fade">
+                      <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-amber-200/85">
+                        RECONCILE
+                      </span>
+                      <span className="font-display font-extrabold text-[24px] leading-tight text-white tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                        {isRestrictedGm
+                          ? 'Closing Ops'
+                          : formatPhpCurrency(nightTotalVolumePhp)}
+                      </span>
+                      <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-amber-200/80">
+                        {shiftStatus === 'RECONCILED' ? 'BAR CSV READY' : 'CLOSING LEDGER'}
+                      </span>
+                    </div>
+                  </>
+                ) : isHoldingOpenOrb ? (
+                  <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-white">
+                      CLOSING NIGHT
+                    </span>
+                    <span className="font-display font-extrabold text-[28px] leading-none text-white tabular-nums">
+                      {Math.round(openHoldProgress * 100)}%
+                    </span>
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-white/90">
+                      HOLD FOR RECONCILE
+                    </span>
+                  </div>
+                ) : topPendingComp ? (
                   <div
                     key={`pending-comp-${topPendingComp.id}`}
                     className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1"
@@ -989,21 +1237,26 @@ export function GmCommandDeck({
                       </span>
                     </div>
 
-                    {/* 5 Compact KPI Indicator Dots Inside Bottom Edge of Orb */}
+                    {/* KPI Indicator Dots + Hold Hint */}
                     <div
                       aria-hidden="true"
-                      className="absolute bottom-5 inset-x-0 z-10 flex items-center justify-center gap-1.5"
+                      className="absolute bottom-4 inset-x-0 z-10 flex flex-col items-center justify-center gap-1"
                     >
-                      {ownerKpiSlides.map((slide, idx) => (
-                        <span
-                          key={slide.id}
-                          className={`h-1.5 rounded-full transition-all duration-200 ${
-                            idx === kpiIndex
-                              ? 'w-3.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]'
-                              : 'w-1.5 bg-white/40'
-                          }`}
-                        />
-                      ))}
+                      <div className="flex items-center justify-center gap-1.5">
+                        {ownerKpiSlides.map((slide, idx) => (
+                          <span
+                            key={slide.id}
+                            className={`h-1.5 rounded-full transition-all duration-200 ${
+                              idx === kpiIndex
+                                ? 'w-3.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]'
+                                : 'w-1.5 bg-white/40'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <span className="text-[7.5px] font-extrabold uppercase tracking-[0.16em] text-white/70">
+                        Hold to Reconcile
+                      </span>
                     </div>
                   </>
                 )}
@@ -1423,48 +1676,6 @@ export function GmCommandDeck({
           </div>
         )}
 
-        {/* NIGHTLY FLOW STEP ACTION STRIP */}
-        {onChangeNightlyPhase && (
-          <div className="mt-3 w-full max-w-[340px] flex items-center justify-center gap-2">
-            {nightlyPhase === 'pre_open' && (
-              <button
-                type="button"
-                onClick={() => {
-                  void onChangeNightlyPhase('staff_assignments');
-                  setDrawerTab('assignments');
-                  setDrawerSnap('expanded');
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-purple-600/35 hover:bg-purple-600/50 border border-purple-400/45 text-[10.5px] font-extrabold uppercase tracking-wider text-purple-100 cursor-pointer"
-              >
-                Next: Staff Assignments →
-              </button>
-            )}
-            {nightlyPhase === 'staff_assignments' && (
-              <button
-                type="button"
-                onClick={() => void onChangeNightlyPhase('open')}
-                className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 text-[#140D04] text-[10.5px] font-extrabold uppercase tracking-wider shadow-[0_0_20px_rgba(245,158,11,0.35)] cursor-pointer"
-              >
-                Ignite Night to Open →
-              </button>
-            )}
-            {nightlyPhase === 'open' && shiftStatus !== 'RECONCILED' && (
-              <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-300/85">
-                Night Live • Floor &amp; Bar Active
-              </span>
-            )}
-            {nightlyPhase === 'open' && shiftStatus === 'RECONCILED' && (
-              <button
-                type="button"
-                onClick={() => void onChangeNightlyPhase('reconciliation')}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-200 cursor-pointer"
-              >
-                Proceed to Closing Reconciliation →
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Ready-to-Export Master EOD CSV Signal When Bar Completes Reconciliation */}
         {shiftStatus === 'RECONCILED' && onFinalizeMasterEodCsv && (
           <div className="mt-3 w-full max-w-[360px] rounded-2xl bg-gradient-to-r from-emerald-950/90 via-[#152019]/90 to-[#1F170A]/90 border border-emerald-400/55 shadow-[0_0_32px_rgba(52,211,153,0.24)] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
@@ -1708,7 +1919,104 @@ export function GmCommandDeck({
               : 'opacity-0 pointer-events-none'
           }`}
         >
-          {/* Compact Top Tab Toggle */}
+          {/* --------------------------------------------------------------- */}
+          {/* STAGE 4: RECONCILIATION DRAWER (STAFF NUMBERS + BAR CSV + END)  */}
+          {/* --------------------------------------------------------------- */}
+          {nightlyPhase === 'reconciliation' ? (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-6 space-y-3">
+              {/* Per-Staff Performance / Numbers */}
+              <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300">
+                    Per-Staff Performance
+                  </span>
+                  <span className="text-[10px] text-purple-300/75">
+                    {serverRosterStats.length} Staff
+                  </span>
+                </div>
+                {serverRosterStats.length === 0 ? (
+                  <p className="text-xs text-purple-200/70 py-2 text-center">
+                    No staff roster recorded for this shift.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {serverRosterStats.map(({ server, assignedCodes, salesPhp, closedBoothsCount }) => (
+                      <div
+                        key={server.key}
+                        className="px-3 py-2.5 rounded-xl bg-black/30 border border-white/10 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ServerAvatar
+                            server={server}
+                            size="sm"
+                            failedAvatars={failedAvatars}
+                            onAvatarError={handleAvatarError}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-display font-extrabold text-xs text-white truncate">
+                              {server.fullName}
+                            </p>
+                            <p className="text-[10px] text-purple-300/75 truncate">
+                              {assignedCodes.length > 0 ? assignedCodes.join(', ') : 'No tables'} •{' '}
+                              {closedBoothsCount} closed
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-display font-extrabold text-xs text-amber-300 tabular-nums shrink-0">
+                          {isRestrictedGm ? `${closedBoothsCount} closed` : formatPhpCurrency(salesPhp)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Bar Sales CSV Section */}
+              <div className="rounded-2xl bg-[#131F18]/90 border border-emerald-400/40 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-300 block">
+                    Bar Sales CSV
+                  </span>
+                  <p className="text-[11px] text-emerald-100/80 truncate mt-0.5">
+                    {shiftStatus === 'RECONCILED'
+                      ? `Reconciled by ${barReconciledBy || 'Bar Lead'} • Ready`
+                      : 'Awaiting Bar reconciliation / CSV upload'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!onFinalizeMasterEodCsv || shiftStatus !== 'RECONCILED'}
+                  onClick={() => onFinalizeMasterEodCsv?.()}
+                  className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#07140D] text-[10.5px] font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Download CSV
+                </button>
+              </div>
+
+              {/* Bottom CTA: End Day */}
+              <button
+                type="button"
+                disabled={endingDay}
+                onClick={async () => {
+                  setEndingDay(true);
+                  try {
+                    await onEndDay?.({
+                      volumePhp: nightTotalVolumePhp,
+                      activeBooths: activeBoothCount,
+                    });
+                    setDrawerSnap('peek');
+                  } finally {
+                    setEndingDay(false);
+                  }
+                }}
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_24px_rgba(229,184,105,0.3)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+              >
+                {endingDay ? 'Closing Shift…' : 'End Day'}
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Compact Top Tab Toggle */}
           <div className="shrink-0 px-4 pt-2 pb-2.5 flex flex-col gap-2">
             {isSuperAdmin && (
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-amber-500/10 border border-amber-300/35">
@@ -1900,17 +2208,34 @@ export function GmCommandDeck({
                 );
               })}
 
-              {/* Quick Link to Full Ops / Comp Approval Queue & Z-Read */}
-              <button
-                type="button"
-                onClick={onOpenLegacyOps}
-                className="w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-purple-500/20 flex items-center justify-between text-xs font-bold text-purple-200 transition-colors"
-              >
-                <span>Comp Approvals, 86 SKUs &amp; Shift Z-Read</span>
-                <span className="text-amber-300 font-extrabold">
-                  {pendingCompCount > 0 ? `${pendingCompCount} Pending →` : 'Open →'}
-                </span>
-              </button>
+              {/* Dynamic Bottom CTA: Confirm (Staff Assignment) vs Comp Approvals & Z-Read (Open) */}
+              {nightlyPhase === 'staff_assignments' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssignBrushServerKey(null);
+                    setDrawerSnap('peek');
+                    if (onChangeNightlyPhase) {
+                      void onChangeNightlyPhase('open');
+                    }
+                    onToast('Staff assignments confirmed — Night is Open!', 'success');
+                  }}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#06B6D4] to-[#0284C7] text-white font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_22px_rgba(6,182,212,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  Confirm
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenLegacyOps}
+                  className="w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-purple-500/20 flex items-center justify-between text-xs font-bold text-purple-200 transition-colors"
+                >
+                  <span>Comp Approvals, 86 SKUs &amp; Shift Z-Read</span>
+                  <span className="text-amber-300 font-extrabold">
+                    {pendingCompCount > 0 ? `${pendingCompCount} Pending →` : 'Open →'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
@@ -2034,6 +2359,8 @@ export function GmCommandDeck({
                 </div>
               )}
             </div>
+          )}
+            </>
           )}
 
           {/* SLEEK SERVER SELECTOR SHEET OVERLAY (FOR SECTION / BOOTH ASSIGNMENT) */}

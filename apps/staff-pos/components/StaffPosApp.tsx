@@ -2060,34 +2060,6 @@ export function StaffPosApp() {
                       </button>
                     </div>
                   )}
-                  {!(isSuperAdmin && superAdminMode === 'master') && isOwnerView && (
-                    <div className="mt-2 inline-grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[#0D071B]/90 border border-purple-500/25">
-                      {(
-                        [
-                          { id: 'pre_open', label: 'Pre-Open' },
-                          { id: 'staff_assignments', label: 'Staff' },
-                          { id: 'open', label: 'Open' },
-                          { id: 'reconciliation', label: 'Reconcile' },
-                        ] as Array<{ id: NightlyPhase; label: string }>
-                      ).map((phase) => {
-                        const active = venueShift.nightly_phase === phase.id;
-                        return (
-                          <button
-                            key={phase.id}
-                            type="button"
-                            onClick={() => void setNightlyPhase(phase.id)}
-                            className={`px-2 py-0.5 rounded-md text-[8.5px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${
-                              active
-                                ? 'bg-amber-400 text-[#140D04]'
-                                : 'text-purple-200/65 hover:text-white'
-                            }`}
-                          >
-                            {phase.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
 
                 {/* Quiet Top-Right Utility Hamburger Menu Button with Live Sync Dot */}
@@ -3227,6 +3199,34 @@ export function StaffPosApp() {
                 staffRole={staffRole}
                 nightlyPhase={venueShift.nightly_phase}
                 onChangeNightlyPhase={setNightlyPhase}
+                previousDayStats={(() => {
+                  if (typeof window === 'undefined') return null;
+                  try {
+                    const raw = window.localStorage.getItem(`nix_prev_day_stats:${scopedVenueId}`);
+                    return raw ? (JSON.parse(raw) as { volumePhp: number; activeBooths: number; closedAt: string }) : null;
+                  } catch {
+                    return null;
+                  }
+                })()}
+                onEndDay={async (summary) => {
+                  if (typeof window !== 'undefined') {
+                    try {
+                      window.localStorage.setItem(
+                        `nix_prev_day_stats:${scopedVenueId}`,
+                        JSON.stringify({
+                          volumePhp: summary.volumePhp,
+                          activeBooths: summary.activeBooths,
+                          closedAt: new Date().toISOString(),
+                        })
+                      );
+                    } catch {
+                      // Ignore
+                    }
+                  }
+                  await reopenVenueShift();
+                  await setNightlyPhase('pre_open');
+                  showToast('Day ended & archived. Ready for next shift.', 'success');
+                }}
                 pendingEscalations={visiblePendingTablePages.filter(
                   (p) => p.kind === 'manager_escalation'
                 )}
