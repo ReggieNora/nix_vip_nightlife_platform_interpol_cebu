@@ -11,10 +11,13 @@ import {
   INTERPOL_VIP_TABLES,
   isSpiritBottleCategory,
   isSuperAdminEmail,
+  loadRemoteSessionMemory,
   logPlatformError,
   parseCartSkuKey,
+  readLocalSessionMemory,
   resolveCartLineItem,
   resolveFloorServer,
+  saveUserSessionMemory,
   sendPushNotification,
   syncPilotApprovedComps,
   uploadVenueLogoFile,
@@ -29,6 +32,7 @@ import {
   VIP_DRINK_CATALOG,
   type DrinkTicket,
   type DrinkTicketItem,
+  type NightlyPhase,
   type TablePageRequest,
   type VenueMemberRole,
 } from '@nix/database';
@@ -397,11 +401,18 @@ export function StaffPosApp() {
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
-  const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(null);
+  const initialSessionMemory = useMemo(() => readLocalSessionMemory(null), []);
+  const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(
+    initialSessionMemory?.user_email ?? null
+  );
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
-  const [superAdminMode, setSuperAdminMode] = useState<'master' | 'sandbox'>('master');
+  const [superAdminMode, setSuperAdminMode] = useState<'master' | 'sandbox'>(
+    initialSessionMemory?.super_admin_mode ?? 'master'
+  );
   const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
-  const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>('interpol-cebu');
+  const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>(
+    initialSessionMemory?.active_venue_id || 'interpol-cebu'
+  );
   const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [logoModalOpen, setLogoModalOpen] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
@@ -466,53 +477,82 @@ export function StaffPosApp() {
   const isDemoVenue = !activeTenantVenue || activeTenantVenue.is_demo === true;
   const scopedVenueId = isDemoVenue ? INTERPOL_CEBU_BRAND.venueId : activeTenantVenue.id;
 
-  // Google OAuth session listener for Master Super-Admin & Blank-Slate Club Owners
+  const ownerVenues = useMemo(() => {
+    if (!oauthUserEmail || isSuperAdmin) return [];
+    const clean = oauthUserEmail.trim().toLowerCase();
+    return tenantVenues.filter(
+      (v) => !v.is_demo && v.owner_email?.toLowerCase() === clean
+    );
+  }, [isSuperAdmin, oauthUserEmail, tenantVenues]);
+
+  // Google OAuth session listener for Master Super-Admin & Multi-Venue Club Owners
   useEffect(() => {
     const supabase = createNixSupabaseClient();
     if (!supabase) return;
 
-    const applyOAuthEmail = (email: string | null | undefined) => {
+    const applyOAuthEmail = async (email: string | null | undefined) => {
       const cleanEmail = (email || '').trim().toLowerCase();
       if (!cleanEmail) return;
       setOauthUserEmail(cleanEmail);
 
+      const savedMemory = await loadRemoteSessionMemory(cleanEmail);
+
       if (isSuperAdminEmail(cleanEmail)) {
         setIsSuperAdmin(true);
-        setSuperAdminMode('master');
+        setSuperAdminMode(savedMemory?.super_admin_mode ?? 'master');
+        if (savedMemory?.active_venue_id) {
+          setActiveTenantVenueId(savedMemory.active_venue_id);
+        }
         setOwnerUnlocked(true);
         setStaffName('Nix Master');
-        setActiveTab('owner');
+        setActiveTab((savedMemory?.active_tab as StaffNavTab) || 'owner');
         setShowOnboardingWizard(false);
         return;
       }
 
       setIsSuperAdmin(false);
-      const matchedVenue = tenantVenues.find(
+      const ownedList = tenantVenues.filter(
         (v) => !v.is_demo && v.owner_email?.toLowerCase() === cleanEmail
       );
-      if (!matchedVenue || !matchedVenue.onboarding_completed) {
+      const rememberedVenue = savedMemory?.active_venue_id
+        ? ownedList.find((v) => v.id === savedMemory.active_venue_id)
+        : null;
+      const targetVenue = rememberedVenue || ownedList[0] || null;
+
+      if (!targetVenue || !targetVenue.onboarding_completed) {
         setShowOnboardingWizard(true);
       } else {
-        setActiveTenantVenueId(matchedVenue.id);
+        setActiveTenantVenueId(targetVenue.id);
         setOwnerUnlocked(true);
-        setStaffName(matchedVenue.name);
-        setActiveTab('owner');
+        setStaffName(targetVenue.name);
+        setActiveTab((savedMemory?.active_tab as StaffNavTab) || 'owner');
         setShowOnboardingWizard(false);
       }
     };
 
     void supabase.auth.getSession().then(({ data }) => {
-      applyOAuthEmail(data.session?.user?.email);
+      void applyOAuthEmail(data.session?.user?.email);
     });
 
     const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
-      applyOAuthEmail(session?.user?.email);
+      void applyOAuthEmail(session?.user?.email);
     });
 
     return () => {
       authSub.subscription.unsubscribe();
     };
   }, [tenantVenues]);
+
+  // Persist active venue, mode, and tab to Supabase + localStorage whenever changed
+  useEffect(() => {
+    if (!oauthUserEmail) return;
+    void saveUserSessionMemory({
+      user_email: oauthUserEmail,
+      active_venue_id: activeTenantVenueId,
+      super_admin_mode: superAdminMode,
+      active_tab: activeTab,
+    });
+  }, [activeTab, activeTenantVenueId, oauthUserEmail, superAdminMode]);
 
   const {
     tickets,
@@ -581,6 +621,7 @@ export function StaffPosApp() {
     shift: venueShift,
     lastCallRemainingMs,
     lastCallCountdownLabel,
+    setNightlyPhase,
     reopenShift: reopenVenueShift,
   } = useVenueShift({
     venueId: scopedVenueId,
@@ -749,40 +790,42 @@ export function StaffPosApp() {
     };
   }, [headerMenuOpen]);
 
-  // Hydrate persisted settled VIP tabs, 86'd SKUs, and dynamic booth minimums
+  // Hydrate persisted settled VIP tabs, 86'd SKUs, and dynamic booth minimums strictly scoped by venue_id
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const suffix = isDemoVenue ? '' : `::${scopedVenueId}`;
     try {
-      const raw = window.localStorage.getItem(SETTLED_TABS_STORAGE_KEY);
-      if (raw) {
-        setSettledTabs(JSON.parse(raw) as Record<string, SettledTabRecord>);
+      const raw = window.localStorage.getItem(`${SETTLED_TABS_STORAGE_KEY}${suffix}`);
+      setSettledTabs(raw ? (JSON.parse(raw) as Record<string, SettledTabRecord>) : {});
+
+      const raw86 = window.localStorage.getItem(`${OUT_OF_STOCK_STORAGE_KEY}${suffix}`);
+      setOutOfStockSkus(raw86 ? (JSON.parse(raw86) as Record<string, true>) : {});
+
+      const rawMins = window.localStorage.getItem(`${CUSTOM_MIN_SPENDS_STORAGE_KEY}${suffix}`);
+      setCustomMinSpends(rawMins ? (JSON.parse(rawMins) as Record<string, number>) : {});
+
+      if (isDemoVenue) {
+        const rawAttendance = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+        if (rawAttendance) {
+          const parsed = JSON.parse(rawAttendance) as Partial<
+            Record<StaffProfileId, StaffAttendanceRecord>
+          >;
+          const defaults = createDefaultAttendanceRecords();
+          setAttendanceRecords({
+            marco: parsed.marco ? { ...defaults.marco, ...parsed.marco } : defaults.marco,
+            ken: parsed.ken ? { ...defaults.ken, ...parsed.ken } : defaults.ken,
+            elena: parsed.elena ? { ...defaults.elena, ...parsed.elena } : defaults.elena,
+            bea: parsed.bea ? { ...defaults.bea, ...parsed.bea } : defaults.bea,
+          });
+        }
+        setCompRequests(loadStoredCompRequests(demoZeroBaseSpend));
+      } else {
+        setCompRequests([]);
       }
-      const raw86 = window.localStorage.getItem(OUT_OF_STOCK_STORAGE_KEY);
-      if (raw86) {
-        setOutOfStockSkus(JSON.parse(raw86) as Record<string, true>);
-      }
-      const rawMins = window.localStorage.getItem(CUSTOM_MIN_SPENDS_STORAGE_KEY);
-      if (rawMins) {
-        setCustomMinSpends(JSON.parse(rawMins) as Record<string, number>);
-      }
-      const rawAttendance = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
-      if (rawAttendance) {
-        const parsed = JSON.parse(rawAttendance) as Partial<
-          Record<StaffProfileId, StaffAttendanceRecord>
-        >;
-        const defaults = createDefaultAttendanceRecords();
-        setAttendanceRecords({
-          marco: parsed.marco ? { ...defaults.marco, ...parsed.marco } : defaults.marco,
-          ken: parsed.ken ? { ...defaults.ken, ...parsed.ken } : defaults.ken,
-          elena: parsed.elena ? { ...defaults.elena, ...parsed.elena } : defaults.elena,
-          bea: parsed.bea ? { ...defaults.bea, ...parsed.bea } : defaults.bea,
-        });
-      }
-      setCompRequests(loadStoredCompRequests(demoZeroBaseSpend));
     } catch {
       // Ignore storage errors
     }
-  }, [demoZeroBaseSpend]);
+  }, [demoZeroBaseSpend, isDemoVenue, scopedVenueId]);
 
   // Keep comp/discount requests synced across tabs via BroadcastChannel & storage events
   useEffect(() => {
@@ -1164,7 +1207,8 @@ export function StaffPosApp() {
         delete next[skuId];
       }
       try {
-        window.localStorage.setItem(OUT_OF_STOCK_STORAGE_KEY, JSON.stringify(next));
+        const suffix = isDemoVenue ? '' : `::${scopedVenueId}`;
+        window.localStorage.setItem(`${OUT_OF_STOCK_STORAGE_KEY}${suffix}`, JSON.stringify(next));
       } catch {
         // Ignore
       }
@@ -1404,7 +1448,8 @@ export function StaffPosApp() {
     setSettledTabs((prev) => {
       const next = { ...prev, [record.tableCode]: record };
       try {
-        window.localStorage.setItem(SETTLED_TABS_STORAGE_KEY, JSON.stringify(next));
+        const suffix = isDemoVenue ? '' : `::${scopedVenueId}`;
+        window.localStorage.setItem(`${SETTLED_TABS_STORAGE_KEY}${suffix}`, JSON.stringify(next));
       } catch {
         // Ignore
       }
@@ -2000,21 +2045,33 @@ export function StaffPosApp() {
                       </button>
                     </div>
                   )}
-                  {!(isSuperAdmin && superAdminMode === 'master') && venueShift.shift_status === 'LAST_CALL' && (
-                    <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-300/70 text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.38)] tabular-nums animate-pulse">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
-                      LAST CALL • {lastCallCountdownLabel}
-                    </span>
-                  )}
-                  {venueShift.shift_status === 'BAR_CLOSED' && (
-                    <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/55 text-[10px] font-extrabold uppercase tracking-[0.16em] text-rose-100">
-                      BAR CLOSED FOR THE NIGHT
-                    </span>
-                  )}
-                  {venueShift.shift_status === 'RECONCILED' && (
-                    <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/55 text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-100">
-                      BAR RECONCILED ✓
-                    </span>
+                  {!(isSuperAdmin && superAdminMode === 'master') && isOwnerView && (
+                    <div className="mt-2 inline-grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[#0D071B]/90 border border-purple-500/25">
+                      {(
+                        [
+                          { id: 'pre_open', label: 'Pre-Open' },
+                          { id: 'staff_assignments', label: 'Staff' },
+                          { id: 'open', label: 'Open' },
+                          { id: 'reconciliation', label: 'Reconcile' },
+                        ] as Array<{ id: NightlyPhase; label: string }>
+                      ).map((phase) => {
+                        const active = venueShift.nightly_phase === phase.id;
+                        return (
+                          <button
+                            key={phase.id}
+                            type="button"
+                            onClick={() => void setNightlyPhase(phase.id)}
+                            className={`px-2 py-0.5 rounded-md text-[8.5px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${
+                              active
+                                ? 'bg-amber-400 text-[#140D04]'
+                                : 'text-purple-200/65 hover:text-white'
+                            }`}
+                          >
+                            {phase.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
 
@@ -2157,6 +2214,43 @@ export function StaffPosApp() {
                               {activeTenantVenue?.logo_url ? 'Replace' : 'Upload'}
                             </span>
                           </button>
+                        )}
+                        {!isSuperAdmin && ownerUnlocked && (
+                          <div className="pt-1 mt-1 border-t border-purple-500/15 space-y-0.5">
+                            {ownerVenues.length > 1 &&
+                              ownerVenues.map((v) => (
+                                <button
+                                  key={v.id}
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    setActiveTenantVenueId(v.id);
+                                    setStaffName(v.name);
+                                    showToast(`Switched to ${v.name}`, 'info');
+                                  }}
+                                  className={`w-full px-3 py-1.5 rounded-lg flex items-center justify-between text-left text-[11px] font-bold transition-colors ${
+                                    v.id === activeTenantVenueId
+                                      ? 'bg-amber-500/20 text-amber-200'
+                                      : 'text-purple-200/80 hover:bg-white/5'
+                                  }`}
+                                >
+                                  <span className="truncate">{v.name}</span>
+                                  {v.id === activeTenantVenueId && <span>✓</span>}
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setHeaderMenuOpen(false);
+                                setShowOnboardingWizard(true);
+                              }}
+                              className="w-full px-3 py-1.5 rounded-lg text-left text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/10 transition-colors"
+                            >
+                              + Add New Venue
+                            </button>
+                          </div>
                         )}
                         <button
                           type="button"
@@ -2551,7 +2645,7 @@ export function StaffPosApp() {
                 <button
                   type="button"
                   onClick={() => setActiveTab(activeTab === 'owner_ops' ? 'owner' : 'order')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-purple-400/25 text-xs font-bold text-purple-100 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-purple-400/25 text-xs font-bold text-purple-100 transition-colors"
                 >
                   <svg
                     className="w-3.5 h-3.5"
@@ -2564,33 +2658,9 @@ export function StaffPosApp() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
                   <span>
-                    {activeTab === 'owner_ops' ? 'GM Command Deck' : 'Floor Action Stage'}
+                    {activeTab === 'owner_ops' ? 'GM Command Deck' : 'Floor Stage'}
                   </span>
                 </button>
-                {activeTablePage && (() => {
-                  const visual = getTablePageVisual(
-                    activeTablePage.request_type ?? activeTablePage.kind
-                  );
-                  return (
-                    <button
-                      type="button"
-                      disabled={acknowledgingPageId === activeTablePage.id}
-                      onClick={() => {
-                        setSelectedTableId(activeTablePage.table_code);
-                        void handleAcknowledgeTablePage(activeTablePage);
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold tracking-wide uppercase animate-pulse transition-all ${visual.pillClass}`}
-                    >
-                      <TablePageIcon
-                        requestType={activeTablePage.request_type ?? activeTablePage.kind}
-                        className="w-3.5 h-3.5 shrink-0"
-                      />
-                      <span>
-                        {activeTablePage.table_code} • {visual.headlineSuffix}
-                      </span>
-                    </button>
-                  );
-                })()}
               </div>
             )}
 
@@ -3461,9 +3531,10 @@ export function StaffPosApp() {
                   onChange={(e) => setNewTeamRole(e.target.value as VenueMemberRole)}
                   className="px-2 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white"
                 >
+                  <option value="gm">GM (Elevated Staff)</option>
+                  <option value="manager">Manager</option>
                   <option value="server">Server</option>
                   <option value="bartender">Bartender</option>
-                  <option value="manager">Manager</option>
                 </select>
                 <input
                   type="text"

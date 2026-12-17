@@ -5,12 +5,14 @@ import { createNixSupabaseClient, isNixDemoMode } from './client';
 import { isSupabaseMissingTableError } from './offlineQueue';
 
 export type VenueShiftStatus = 'OPEN' | 'LAST_CALL' | 'BAR_CLOSED' | 'RECONCILED';
+export type NightlyPhase = 'pre_open' | 'staff_assignments' | 'open' | 'reconciliation';
 
 export interface VenueShiftState {
   venue_id: string;
   venue_closing_time: string; // 24h HH:MM local venue time (e.g., '03:00')
   last_call_window_minutes: number; // default 90 minutes before closing
   shift_status: VenueShiftStatus;
+  nightly_phase: NightlyPhase;
   last_call_started_at: string | null;
   last_call_ends_at: string | null;
   reconciled_at: string | null;
@@ -29,8 +31,22 @@ export const VENUE_SHIFT_STORAGE_KEY = 'nix_interpol_venue_shift_v1';
 export const VENUE_SHIFT_CHANNEL_NAME = 'nix_interpol_venue_shift_sync_v1';
 export const VENUE_SHIFT_LOCAL_EVENT = 'nix:venue_shift:updated';
 
+export function getScopedShiftStorageKey(venueId = 'interpol-cebu'): string {
+  return venueId === 'interpol-cebu'
+    ? VENUE_SHIFT_STORAGE_KEY
+    : `${VENUE_SHIFT_STORAGE_KEY}::${venueId}`;
+}
+
 const VENUE_SHIFT_SELECT_COLUMNS =
-  'venue_id, venue_closing_time, last_call_window_minutes, shift_status, last_call_started_at, last_call_ends_at, reconciled_at, reconciled_by, updated_at';
+  'venue_id, venue_closing_time, last_call_window_minutes, shift_status, nightly_phase, last_call_started_at, last_call_ends_at, reconciled_at, reconciled_by, updated_at';
+
+export function normalizeNightlyPhase(value: unknown): NightlyPhase {
+  const lower = String(value || 'pre_open').trim().toLowerCase();
+  if (lower === 'staff_assignments') return 'staff_assignments';
+  if (lower === 'open') return 'open';
+  if (lower === 'reconciliation') return 'reconciliation';
+  return 'pre_open';
+}
 
 export function createDefaultVenueShiftState(venueId = 'interpol-cebu'): VenueShiftState {
   return {
@@ -38,6 +54,7 @@ export function createDefaultVenueShiftState(venueId = 'interpol-cebu'): VenueSh
     venue_closing_time: '03:00',
     last_call_window_minutes: 90,
     shift_status: 'OPEN',
+    nightly_phase: venueId === 'interpol-cebu' ? 'open' : 'pre_open',
     last_call_started_at: null,
     last_call_ends_at: null,
     reconciled_at: null,
@@ -71,6 +88,7 @@ export function normalizeVenueShiftRow(
     venue_closing_time: validClosing,
     last_call_window_minutes: safeWindow,
     shift_status: normalizeVenueShiftStatus(r.shift_status),
+    nightly_phase: normalizeNightlyPhase(r.nightly_phase),
     last_call_started_at: r.last_call_started_at ? String(r.last_call_started_at) : null,
     last_call_ends_at: r.last_call_ends_at ? String(r.last_call_ends_at) : null,
     reconciled_at: r.reconciled_at ? String(r.reconciled_at) : null,
@@ -132,7 +150,7 @@ export function formatLastCallCountdown(remainingMs: number): string {
 function readLocalVenueShift(venueId: string): VenueShiftState | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(VENUE_SHIFT_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getScopedShiftStorageKey(venueId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (parsed && parsed.venue_id === venueId) {
@@ -147,7 +165,7 @@ function readLocalVenueShift(venueId: string): VenueShiftState | null {
 function writeLocalVenueShift(state: VenueShiftState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(VENUE_SHIFT_STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(getScopedShiftStorageKey(state.venue_id), JSON.stringify(state));
   } catch {
     // Ignore storage quota errors
   }
@@ -204,7 +222,7 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
         const next = pickNewerShift(prev, incoming);
         if (writeLocal && typeof window !== 'undefined') {
           try {
-            window.localStorage.setItem(VENUE_SHIFT_STORAGE_KEY, JSON.stringify(next));
+            window.localStorage.setItem(getScopedShiftStorageKey(next.venue_id), JSON.stringify(next));
           } catch {
             // Ignore
           }
@@ -513,6 +531,26 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
     [persistShift, shift]
   );
 
+  const setNightlyPhase = useCallback(
+    async (nightlyPhase: NightlyPhase): Promise<VenueShiftState> => {
+      const nowIso = new Date().toISOString();
+      return persistShift({
+        ...shift,
+        nightly_phase: nightlyPhase,
+        shift_status:
+          nightlyPhase === 'reconciliation'
+            ? shift.shift_status === 'OPEN'
+              ? 'BAR_CLOSED'
+              : shift.shift_status
+            : nightlyPhase === 'open'
+              ? 'OPEN'
+              : shift.shift_status,
+        updated_at: nowIso,
+      });
+    },
+    [persistShift, shift]
+  );
+
   return {
     shift,
     closingWindow,
@@ -523,6 +561,7 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
     markShiftReconciled,
     reopenShift,
     updateSchedule,
+    setNightlyPhase,
     refreshShift: fetchFromServer,
   };
 }

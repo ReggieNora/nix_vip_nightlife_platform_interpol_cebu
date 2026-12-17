@@ -1160,12 +1160,46 @@ export function StaffPinGate({
                     TAP TO LOGIN
                   </span>
                   <span className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-purple-100/85">
-                    TOUCH ORB TO CLOCK IN
+                    STAFF • GM • OWNER
                   </span>
                 </div>
               )}
             </button>
           </div>
+
+          {/* Single Central Google OAuth Entry Point for Master & Club Owners */}
+          {authStage === 'idle' && (
+            <div className="absolute inset-x-0 top-[calc(50%+126px)] z-30 flex justify-center px-6">
+              <button
+                type="button"
+                onClick={async () => {
+                  const supabase = createNixSupabaseClient();
+                  if (!supabase) {
+                    setPinError('Configure Supabase Auth to enable Google OAuth.');
+                    return;
+                  }
+                  const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'google',
+                    options: {
+                      redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+                    },
+                  });
+                  if (error) {
+                    setPinError(error.message);
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-amber-300/30 text-xs font-display font-bold text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+                  />
+                </svg>
+                <span>Master / Owner Sign In</span>
+              </button>
+            </div>
+          )}
 
           {/* Secondary Subtle Escape Links Centered Directly Along Vertical Centerline Below Orb */}
           {isClockInReady && (

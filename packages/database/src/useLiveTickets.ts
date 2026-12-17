@@ -190,36 +190,43 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
     let cancelled = false;
 
     const hydrate = async () => {
-      let zeroSpend = readDemoZeroSpendFlag();
+      const isDefaultDemo = venueId === 'interpol-cebu';
+      let zeroSpend = isDefaultDemo ? readDemoZeroSpendFlag() : true;
       const hasStoredKey = window.localStorage.getItem(TICKETS_STORAGE_KEY) !== null;
-      let local = readLocalTickets();
-      const queued = await getPendingOfflineTickets();
+      let local = readLocalTickets().filter((t) =>
+        rowMatchesVenue(t as unknown as Record<string, unknown>, venueId)
+      );
+      const queued = (await getPendingOfflineTickets()).filter((t) =>
+        rowMatchesVenue(t as unknown as Record<string, unknown>, venueId)
+      );
 
       if (demoMode) {
         setSupabaseSyncStatus('local_demo');
-        const bridge = await fetchLocalBridgeTickets(venueId);
-        if (cancelled) return;
+        if (isDefaultDemo) {
+          const bridge = await fetchLocalBridgeTickets(venueId);
+          if (cancelled) return;
 
-        if (bridge) {
-          if (bridge.resetVersion > 0) {
-            lastResetVersionRef.current = bridge.resetVersion;
+          if (bridge) {
+            if (bridge.resetVersion > 0) {
+              lastResetVersionRef.current = bridge.resetVersion;
+            }
+            if (bridge.zeroBaseSpend) {
+              zeroSpend = true;
+              writeDemoZeroSpendFlag(true);
+            }
+            if (bridge.tickets.length > 0) {
+              local = mergeTicketLists(local, bridge.tickets);
+              writeLocalTickets(local, false);
+            } else if (bridge.zeroBaseSpend && bridge.resetVersion > 0) {
+              local = [];
+              writeLocalTickets([], false);
+            }
           }
-          if (bridge.zeroBaseSpend) {
-            zeroSpend = true;
-            writeDemoZeroSpendFlag(true);
-          }
-          if (bridge.tickets.length > 0) {
-            local = mergeTicketLists(local, bridge.tickets);
+
+          if (!hasStoredKey && !zeroSpend && local.length === 0 && options.seedDemoTickets?.length) {
+            local = sortTicketsOldestFirst(options.seedDemoTickets);
             writeLocalTickets(local, false);
-          } else if (bridge.zeroBaseSpend && bridge.resetVersion > 0) {
-            local = [];
-            writeLocalTickets([], false);
           }
-        }
-
-        if (!hasStoredKey && !zeroSpend && local.length === 0 && options.seedDemoTickets?.length) {
-          local = sortTicketsOldestFirst(options.seedDemoTickets);
-          writeLocalTickets(local, false);
         }
 
         setDemoZeroBaseSpend(zeroSpend);

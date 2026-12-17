@@ -539,8 +539,8 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
     if (!enabled || typeof window === 'undefined') return;
     setIsOnline(navigator.onLine);
 
-    setPages(readLocalTablePages());
-    setApprovedComps(readLocalApprovedComps());
+    setPages(readLocalTablePages().filter((p) => p.venue_id === venueId));
+    setApprovedComps(venueId === 'interpol-cebu' ? readLocalApprovedComps() : []);
     void fetchFromServer();
 
     const handleOnline = () => {
@@ -553,9 +553,9 @@ export function useTablePages(options: UseTablePagesOptions = {}) {
 
     const handleStorage = (event: StorageEvent) => {
       if (event.key === TABLE_PAGES_STORAGE_KEY) {
-        setPages(readLocalTablePages());
+        setPages(readLocalTablePages().filter((p) => p.venue_id === venueId));
       } else if (event.key === TABLE_PAGES_COMPS_STORAGE_KEY) {
-        setApprovedComps(readLocalApprovedComps());
+        setApprovedComps(venueId === 'interpol-cebu' ? readLocalApprovedComps() : []);
       }
     };
 

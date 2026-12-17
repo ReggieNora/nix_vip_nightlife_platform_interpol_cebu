@@ -48,7 +48,13 @@ export interface VenueTableDraft {
   status: 'available' | 'held' | 'booked' | 'seated';
 }
 
-export type VenueMemberRole = 'super_admin' | 'owner' | 'manager' | 'server' | 'bartender';
+export type VenueMemberRole =
+  | 'super_admin'
+  | 'owner'
+  | 'gm'
+  | 'manager'
+  | 'server'
+  | 'bartender';
 
 export interface VenueMemberRecord {
   id: string;
@@ -363,6 +369,99 @@ function writeLocalTenantTables(next: Record<string, VenueTableDraft[]>): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+const SESSION_MEMORY_STORAGE_KEY = 'nix_user_session_memory_v1';
+
+export interface UserSessionMemory {
+  user_email: string;
+  active_venue_id: string | null;
+  super_admin_mode: 'master' | 'sandbox';
+  active_tab: string;
+  updated_at: string;
+}
+
+export function readLocalSessionMemory(userEmail?: string | null): UserSessionMemory | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_MEMORY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserSessionMemory;
+    if (userEmail && parsed.user_email && parsed.user_email !== userEmail.trim().toLowerCase()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveUserSessionMemory(
+  memory: Omit<UserSessionMemory, 'updated_at'>
+): Promise<void> {
+  const cleanEmail = memory.user_email.trim().toLowerCase();
+  if (!cleanEmail) return;
+  const payload: UserSessionMemory = {
+    ...memory,
+    user_email: cleanEmail,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(SESSION_MEMORY_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  const supabase = createNixSupabaseClient();
+  if (supabase) {
+    try {
+      await supabase
+        .from('user_session_memory')
+        .upsert(payload, { onConflict: 'user_email' });
+    } catch {
+      // Optional table not yet migrated
+    }
+  }
+}
+
+export async function loadRemoteSessionMemory(
+  userEmail: string
+): Promise<UserSessionMemory | null> {
+  const cleanEmail = userEmail.trim().toLowerCase();
+  if (!cleanEmail) return null;
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return readLocalSessionMemory(cleanEmail);
+  try {
+    const { data, error } = await supabase
+      .from('user_session_memory')
+      .select('*')
+      .eq('user_email', cleanEmail)
+      .maybeSingle();
+    if (!error && data) {
+      const mapped: UserSessionMemory = {
+        user_email: String(data.user_email),
+        active_venue_id: data.active_venue_id ? String(data.active_venue_id) : null,
+        super_admin_mode:
+          data.super_admin_mode === 'sandbox' ? 'sandbox' : 'master',
+        active_tab: String(data.active_tab || 'owner'),
+        updated_at: String(data.updated_at || new Date().toISOString()),
+      };
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(SESSION_MEMORY_STORAGE_KEY, JSON.stringify(mapped));
+        } catch {
+          // Ignore
+        }
+      }
+      return mapped;
+    }
+  } catch {
+    // Fallback to local
+  }
+  return readLocalSessionMemory(cleanEmail);
 }
 
 export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
