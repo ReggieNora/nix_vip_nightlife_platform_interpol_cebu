@@ -203,6 +203,7 @@ export function GmCommandDeck({
   const didHoldRef = useRef(false);
   const [isReadyForIgnition, setIsReadyForIgnition] = useState(false);
   const [ignitionCountdownLabel, setIgnitionCountdownLabel] = useState<string | null>(null);
+  const [expandedReconcileStaffKey, setExpandedReconcileStaffKey] = useState<string | null>(null);
   const [endingDay, setEndingDay] = useState(false);
 
   useEffect(() => {
@@ -567,21 +568,49 @@ export function GmCommandDeck({
       // Compute VIP sales attributed either by ticket.staff_name OR by booth assignment
       const serverBoothSet = new Set(assignedCodes);
       let salesPhp = 0;
+      let ticketCount = 0;
+      const itemMap = new Map<string, { name: string; qty: number; totalPhp: number }>();
+      let biggestTicket: { amountPhp: number; tableCode: string; ticketRef: string } | null = null;
       const countedTicketKeys = new Set<string>();
 
       for (const t of tickets) {
         const statusLower = String(t.status || '').toLowerCase();
         if (['canceled', 'cancelled', 'void'].includes(statusLower)) continue;
-        const staffMatch = resolveFloorServer(t.staff_name).key === server.key;
+        const staffMatch =
+          resolveFloorServer(t.staff_name).key === server.key ||
+          String(t.staff_name || '').trim().toLowerCase() === server.fullName.toLowerCase() ||
+          String(t.staff_name || '').trim().toLowerCase() === server.name.toLowerCase();
         const boothMatch = serverBoothSet.has(normalizeBoothCode(t.table_id));
         if (staffMatch || boothMatch) {
           const key = t.idempotency_key || t.id;
           if (!countedTicketKeys.has(key)) {
             countedTicketKeys.add(key);
-            salesPhp += t.items.reduce((sum, item) => sum + item.qty * item.unit_price_php, 0);
+            ticketCount += 1;
+            const ticketTotal = t.items.reduce(
+              (sum, item) => sum + item.qty * item.unit_price_php,
+              0
+            );
+            salesPhp += ticketTotal;
+            const tableCode = normalizeBoothCode(t.table_id) || t.table_id || 'VIP';
+            if (!biggestTicket || ticketTotal > biggestTicket.amountPhp) {
+              biggestTicket = {
+                amountPhp: ticketTotal,
+                tableCode,
+                ticketRef: String(t.id || key).slice(0, 8).toUpperCase(),
+              };
+            }
+            for (const item of t.items) {
+              const itemName = item.name || item.sku_id || 'Bottle';
+              const prev = itemMap.get(itemName) || { name: itemName, qty: 0, totalPhp: 0 };
+              prev.qty += item.qty;
+              prev.totalPhp += item.qty * item.unit_price_php;
+              itemMap.set(itemName, prev);
+            }
           }
         }
       }
+
+      const itemsSold = Array.from(itemMap.values()).sort((a, b) => b.totalPhp - a.totalPhp);
 
       // Include base booth spend for booths assigned to this server
       for (const code of assignedCodes) {
@@ -610,6 +639,9 @@ export function GmCommandDeck({
         server,
         assignedCodes,
         salesPhp,
+        ticketCount,
+        itemsSold,
+        biggestTicket,
         closedBoothsCount: isDemoVenue ? server.baseClosedBooths + liveClosedCount : liveClosedCount,
         ratingSummary,
       };
@@ -788,8 +820,8 @@ export function GmCommandDeck({
             setOpenHoldProgress(0);
             orbSuppressClickUntilRef.current = Date.now() + 450;
             void onChangeNightlyPhase('reconciliation');
-            setDrawerSnap('expanded');
-            onToast('Closing mode active — review staff numbers & Bar CSV.', 'info');
+            setDrawerSnap('peek');
+            onToast('Closing mode active — tap Bar Sales CSV or pull drawer up.', 'info');
             return;
           }
         }
@@ -1897,109 +1929,143 @@ export function GmCommandDeck({
             </div>
           )}
 
-          <div className="px-4 flex items-center justify-between gap-2 mb-2">
-            {drawerSnap === 'expanded' && activeBrushServer ? (
-              <span className="text-[10px] font-extrabold tracking-wide text-amber-300 truncate">
-                Assigning {activeBrushServer.name} • Tap any booth or section
-              </span>
-            ) : (
-              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
-                On-Shift Staff Roster
-              </span>
-            )}
-
-            {drawerSnap === 'expanded' && activeBrushServer && (
-              <button
-                type="button"
-                data-no-drawer-drag="true"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAssignBrushServerKey(null);
-                }}
-                className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[9.5px] font-extrabold text-amber-200"
-              >
-                Done
-              </button>
-            )}
-          </div>
-
-          {/* Horizontal Scrollable On-Shift Staff Strip */}
-          <div
-            data-no-drawer-drag="true"
-            onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5"
-          >
-            {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
-              const isPaintActive =
-                drawerSnap === 'expanded' && assignBrushServerKey === server.key;
-              const isPeekHighlighted =
-                drawerSnap === 'peek' && highlightedServerKey === server.key;
-              const isSelected = isPaintActive || isPeekHighlighted;
-              const visibleCodes = assignedCodes.slice(0, 2);
-              const extraCodes = Math.max(0, assignedCodes.length - visibleCodes.length);
-
-              return (
+          {nightlyPhase === 'reconciliation' ? (
+            <div
+              data-no-drawer-drag="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              className="px-4 py-1"
+            >
+              {shiftStatus === 'RECONCILED' ? (
                 <button
-                  key={server.key}
                   type="button"
                   data-no-drawer-drag="true"
-                  aria-pressed={isSelected}
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleStaffStripTap(server.key);
+                    onFinalizeMasterEodCsv?.();
                   }}
-                  className={`shrink-0 flex items-center gap-2.5 pl-2 pr-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
-                    isPaintActive
-                      ? 'ring-2 ring-amber-400 bg-amber-500/10 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
-                      : isPeekHighlighted
-                        ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
-                        : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
-                  }`}
+                  className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-[#07140D] font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_22px_rgba(52,211,153,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-between"
                 >
-                  <ServerAvatar
-                    server={server}
-                    size="md"
-                    failedAvatars={failedAvatars}
-                    onAvatarError={handleAvatarError}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display font-extrabold text-xs text-white leading-none">
-                        {server.name}
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-300 tabular-nums">
-                        ★ {ratingSummary.average.toFixed(1)}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-1">
-                      {visibleCodes.length > 0 ? (
-                        <>
-                          {visibleCodes.map((code) => (
-                            <span
-                              key={code}
-                              className="px-1.5 py-0.5 rounded-md bg-purple-500/25 border border-purple-400/30 text-[9px] font-extrabold text-purple-100 leading-none"
-                            >
-                              {code}
-                            </span>
-                          ))}
-                          {extraCodes > 0 && (
-                            <span className="text-[9px] font-bold text-purple-300/80 tabular-nums">
-                              +{extraCodes}
+                  <span>Download Bar Sales CSV</span>
+                  <span className="text-[10px] font-extrabold opacity-80">Ready ✓</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3 px-4 rounded-2xl bg-white/[0.04] border border-purple-400/20 text-purple-200/65 font-display font-bold text-xs tracking-wide cursor-not-allowed flex items-center justify-between"
+                >
+                  <span>Bar Sales CSV • Pending from Bar</span>
+                  <span className="w-2 h-2 rounded-full bg-amber-400/75 animate-pulse" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="px-4 flex items-center justify-between gap-2 mb-2">
+                {drawerSnap === 'expanded' && activeBrushServer ? (
+                  <span className="text-[10px] font-extrabold tracking-wide text-amber-300 truncate">
+                    Assigning {activeBrushServer.name} • Tap any booth or section
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
+                    On-Shift Staff Roster
+                  </span>
+                )}
+
+                {drawerSnap === 'expanded' && activeBrushServer && (
+                  <button
+                    type="button"
+                    data-no-drawer-drag="true"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAssignBrushServerKey(null);
+                    }}
+                    className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[9.5px] font-extrabold text-amber-200"
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
+
+              {/* Horizontal Scrollable On-Shift Staff Strip */}
+              <div
+                data-no-drawer-drag="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5"
+              >
+                {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
+                  const isPaintActive =
+                    drawerSnap === 'expanded' && assignBrushServerKey === server.key;
+                  const isPeekHighlighted =
+                    drawerSnap === 'peek' && highlightedServerKey === server.key;
+                  const isSelected = isPaintActive || isPeekHighlighted;
+                  const visibleCodes = assignedCodes.slice(0, 2);
+                  const extraCodes = Math.max(0, assignedCodes.length - visibleCodes.length);
+
+                  return (
+                    <button
+                      key={server.key}
+                      type="button"
+                      data-no-drawer-drag="true"
+                      aria-pressed={isSelected}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStaffStripTap(server.key);
+                      }}
+                      className={`shrink-0 flex items-center gap-2.5 pl-2 pr-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
+                        isPaintActive
+                          ? 'ring-2 ring-amber-400 bg-amber-500/10 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
+                          : isPeekHighlighted
+                            ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
+                            : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
+                      }`}
+                    >
+                      <ServerAvatar
+                        server={server}
+                        size="md"
+                        failedAvatars={failedAvatars}
+                        onAvatarError={handleAvatarError}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display font-extrabold text-xs text-white leading-none">
+                            {server.name}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-300 tabular-nums">
+                            ★ {ratingSummary.average.toFixed(1)}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1">
+                          {visibleCodes.length > 0 ? (
+                            <>
+                              {visibleCodes.map((code) => (
+                                <span
+                                  key={code}
+                                  className="px-1.5 py-0.5 rounded-md bg-purple-500/25 border border-purple-400/30 text-[9px] font-extrabold text-purple-100 leading-none"
+                                >
+                                  {code}
+                                </span>
+                              ))}
+                              {extraCodes > 0 && (
+                                <span className="text-[9px] font-bold text-purple-300/80 tabular-nums">
+                                  +{extraCodes}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[9px] font-semibold text-purple-300/60">
+                              Floating
                             </span>
                           )}
-                        </>
-                      ) : (
-                        <span className="text-[9px] font-semibold text-purple-300/60">
-                          Floating
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
 
         {/* ================================================================= */}
@@ -2018,14 +2084,77 @@ export function GmCommandDeck({
           {/* --------------------------------------------------------------- */}
           {nightlyPhase === 'reconciliation' ? (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-6 space-y-3">
-              {/* Per-Staff Performance / Numbers */}
+              {/* Top Summary: Total Sales Breakdown */}
+              <div className="rounded-2xl bg-gradient-to-br from-[#1b1136] via-plum to-midnight border border-amber-400/35 p-3.5 space-y-2.5 tabular-nums">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 block">
+                      Total Sales Breakdown
+                    </span>
+                    <span className="font-display font-extrabold text-2xl text-white block mt-0.5">
+                      {isRestrictedGm ? 'Restricted' : formatPhpCurrency(nightTotalVolumePhp)}
+                    </span>
+                  </div>
+                  <div className="text-right text-[10px] text-purple-200/80">
+                    <span className="block font-bold">
+                      {tickets.filter((t) => !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())).length} Orders
+                    </span>
+                    <span className="block text-amber-300/90 font-bold">
+                      {isRestrictedGm ? `${approvedCompsCount} Comps` : `${formatPhpCurrency(approvedCompsTotalPhp)} Comps`}
+                    </span>
+                  </div>
+                </div>
+
+                {!isRestrictedGm && (
+                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/10">
+                    <div className="rounded-xl bg-black/30 border border-cyan-400/25 px-2.5 py-1.5">
+                      <span className="text-[8.5px] font-bold uppercase text-cyan-300 block">
+                        InstaPay
+                      </span>
+                      <span className="font-display font-extrabold text-xs text-white">
+                        {formatPhpCurrency(
+                          Object.values(settledTabs)
+                            .filter((r) => r.method === 'instapay' || r.method === 'gcash')
+                            .reduce((s, r) => s + r.amountPaidPhp, 0)
+                        )}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-black/30 border border-emerald-400/25 px-2.5 py-1.5">
+                      <span className="text-[8.5px] font-bold uppercase text-emerald-300 block">
+                        Cash
+                      </span>
+                      <span className="font-display font-extrabold text-xs text-white">
+                        {formatPhpCurrency(
+                          Object.values(settledTabs)
+                            .filter((r) => r.method === 'cash')
+                            .reduce((s, r) => s + r.amountPaidPhp, 0)
+                        )}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-black/30 border border-fuchsia-400/25 px-2.5 py-1.5">
+                      <span className="text-[8.5px] font-bold uppercase text-fuchsia-300 block">
+                        Card POS
+                      </span>
+                      <span className="font-display font-extrabold text-xs text-white">
+                        {formatPhpCurrency(
+                          Object.values(settledTabs)
+                            .filter((r) => r.method === 'card_terminal')
+                            .reduce((s, r) => s + r.amountPaidPhp, 0)
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Per-Staff Sales Breakdown (Interactive Drilldown) */}
               <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300">
-                    Per-Staff Performance
+                    Per-Staff Sales Breakdown
                   </span>
                   <span className="text-[10px] text-purple-300/75">
-                    {serverRosterStats.length} Staff
+                    Tap staff for drilldown
                   </span>
                 </div>
                 {serverRosterStats.length === 0 ? (
@@ -2034,57 +2163,107 @@ export function GmCommandDeck({
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {serverRosterStats.map(({ server, assignedCodes, salesPhp, closedBoothsCount }) => (
-                      <div
-                        key={server.key}
-                        className="px-3 py-2.5 rounded-xl bg-black/30 border border-white/10 flex items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <ServerAvatar
-                            server={server}
-                            size="sm"
-                            failedAvatars={failedAvatars}
-                            onAvatarError={handleAvatarError}
-                          />
-                          <div className="min-w-0">
-                            <p className="font-display font-extrabold text-xs text-white truncate">
-                              {server.fullName}
-                            </p>
-                            <p className="text-[10px] text-purple-300/75 truncate">
-                              {assignedCodes.length > 0 ? assignedCodes.join(', ') : 'No tables'} •{' '}
-                              {closedBoothsCount} closed
-                            </p>
+                    {serverRosterStats.map(
+                      ({ server, assignedCodes, salesPhp, ticketCount, itemsSold, biggestTicket, closedBoothsCount }) => {
+                        const isExpanded = expandedReconcileStaffKey === server.key;
+                        return (
+                          <div
+                            key={server.key}
+                            className={`rounded-xl border transition-all ${
+                              isExpanded
+                                ? 'bg-[#170E2E] border-amber-400/45'
+                                : 'bg-black/30 border-white/10'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedReconcileStaffKey((prev) =>
+                                  prev === server.key ? null : server.key
+                                )
+                              }
+                              className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <ServerAvatar
+                                  server={server}
+                                  size="sm"
+                                  failedAvatars={failedAvatars}
+                                  onAvatarError={handleAvatarError}
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-display font-extrabold text-xs text-white truncate">
+                                    {server.fullName}
+                                  </p>
+                                  <p className="text-[10px] text-purple-300/75 truncate">
+                                    {assignedCodes.length > 0 ? assignedCodes.join(', ') : 'No tables'} •{' '}
+                                    {ticketCount} tickets • {closedBoothsCount} closed
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-display font-extrabold text-xs text-amber-300 tabular-nums">
+                                  {isRestrictedGm
+                                    ? `${closedBoothsCount} closed`
+                                    : formatPhpCurrency(salesPhp)}
+                                </span>
+                                <span className="text-[10px] text-purple-300/70">
+                                  {isExpanded ? '▾' : '▸'}
+                                </span>
+                              </div>
+                            </button>
+
+                            {isExpanded && (
+                              <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2 text-[11px]">
+                                {/* Biggest Ticket */}
+                                <div className="px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                                    Biggest Ticket
+                                  </span>
+                                  <span className="font-bold text-white tabular-nums">
+                                    {biggestTicket
+                                      ? `${isRestrictedGm ? '' : `${formatPhpCurrency(biggestTicket.amountPhp)} • `}${biggestTicket.tableCode} (#${biggestTicket.ticketRef})`
+                                      : 'None yet'}
+                                  </span>
+                                </div>
+
+                                {/* What They Sold */}
+                                <div className="space-y-1">
+                                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/80 block">
+                                    Items Sold ({itemsSold.reduce((s, i) => s + i.qty, 0)})
+                                  </span>
+                                  {itemsSold.length === 0 ? (
+                                    <p className="text-[10.5px] text-purple-300/60">
+                                      No drink/bottle items sold on this shift.
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-1 max-h-[140px] overflow-y-auto thin-scroll">
+                                      {itemsSold.map((item) => (
+                                        <div
+                                          key={item.name}
+                                          className="flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                                        >
+                                          <span className="text-purple-100 truncate">
+                                            {item.qty}× {item.name}
+                                          </span>
+                                          {!isRestrictedGm && (
+                                            <span className="text-amber-200/90 font-semibold shrink-0">
+                                              {formatPhpCurrency(item.totalPhp)}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                        <span className="font-display font-extrabold text-xs text-amber-300 tabular-nums shrink-0">
-                          {isRestrictedGm ? `${closedBoothsCount} closed` : formatPhpCurrency(salesPhp)}
-                        </span>
-                      </div>
-                    ))}
+                        );
+                      }
+                    )}
                   </div>
                 )}
-              </div>
-
-              {/* Bar Sales CSV Section */}
-              <div className="rounded-2xl bg-[#131F18]/90 border border-emerald-400/40 p-3.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-300 block">
-                    Bar Sales CSV
-                  </span>
-                  <p className="text-[11px] text-emerald-100/80 truncate mt-0.5">
-                    {shiftStatus === 'RECONCILED'
-                      ? `Reconciled by ${barReconciledBy || 'Bar Lead'} • Ready`
-                      : 'Awaiting Bar reconciliation / CSV upload'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={!onFinalizeMasterEodCsv || shiftStatus !== 'RECONCILED'}
-                  onClick={() => onFinalizeMasterEodCsv?.()}
-                  className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#07140D] text-[10.5px] font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Download CSV
-                </button>
               </div>
 
               {/* Bottom CTA: End Day */}
@@ -2098,6 +2277,7 @@ export function GmCommandDeck({
                       volumePhp: nightTotalVolumePhp,
                       activeBooths: activeBoothCount,
                     });
+                    setExpandedReconcileStaffKey(null);
                     setDrawerSnap('peek');
                   } finally {
                     setEndingDay(false);
