@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { demoConfirmBooking } from '@/lib/demo-server-state';
 import { getVenueId, hasPayMongoWebhookSecret, isDemoMode } from '@/lib/env';
-import { generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
+import { EVENT_NIGHTS, generatePassCode, resolvePromoterHandle } from '@/lib/mock-data';
 import { verifyPayMongoSignature } from '@/lib/paymongo';
 import { getSupabaseAdminClient, getSupabaseBrowserClient } from '@/lib/supabase';
 
@@ -61,9 +61,10 @@ export async function POST(request: Request) {
       payload?.data?.attributes?.data?.attributes || payload?.attributes || payload;
     const meta: WebhookMetadata = resourceAttributes?.metadata || payload?.metadata || {};
 
+    const fallbackNight = EVENT_NIGHTS[1] || EVENT_NIGHTS[0];
     const venueId = String(meta.venue_id || getVenueId());
-    const eventNightSlug = String(meta.event_night_slug || 'sat-5');
-    const dateLabel = String(meta.date_label || 'Sat, Dec 5');
+    const eventNightSlug = String(meta.event_night_slug || fallbackNight?.id || 'sat-dec-19');
+    const dateLabel = String(meta.date_label || fallbackNight?.label || 'Upcoming Night');
     const tableCode = String(meta.table_code || '').trim();
     const tableName = String(meta.table_name || `VIP Booth ${tableCode}`);
     const minSpend = Number(meta.min_spend_php ?? 15000);

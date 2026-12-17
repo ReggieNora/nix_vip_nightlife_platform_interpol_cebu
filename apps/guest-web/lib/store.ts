@@ -60,7 +60,7 @@ function loadCheckInSession(): PersistedCheckInSession | null {
       pass_code: String(parsed.pass_code),
       booth_id: String(parsed.booth_id),
       booth_label: String(parsed.booth_label || `VIP Booth ${parsed.booth_id}`),
-      event_date: String(parsed.event_date || 'sat-5'),
+      event_date: String(parsed.event_date || EVENT_NIGHTS[1]?.id || EVENT_NIGHTS[0]?.id || ''),
       checked_in_at: String(parsed.checked_in_at || new Date().toISOString()),
       scan_count: Math.max(1, Number(parsed.scan_count ?? 1)),
       server_name: typeof parsed.server_name === 'string' ? parsed.server_name : null,
@@ -164,8 +164,10 @@ function mapSupabaseBookingRow(
   row: Record<string, unknown>,
   existing?: ConfirmedBooking | null
 ): ConfirmedBooking {
-  const eventNightSlug = String(row.event_night_slug || existing?.eventNightSlug || 'sat-5');
-  const night = EVENT_NIGHTS.find((n) => n.id === eventNightSlug) || EVENT_NIGHTS[1];
+  const eventNightSlug = String(
+    row.event_night_slug || existing?.eventNightSlug || EVENT_NIGHTS[1]?.id || EVENT_NIGHTS[0]?.id || ''
+  );
+  const night = EVENT_NIGHTS.find((n) => n.id === eventNightSlug) || EVENT_NIGHTS[1] || EVENT_NIGHTS[0];
   const checkedInAt = row.checked_in_at ? String(row.checked_in_at) : existing?.checkedInAt ?? null;
   const promoterRef = String(row.promoter_ref || existing?.promoterRef || 'marco');
   const promoterInfo = resolvePromoterHandle(promoterRef);
@@ -252,7 +254,7 @@ function loadDemoState(venueId: string): PersistedDemoState {
     const raw = window.localStorage.getItem(getScopedStoreKey(venueId));
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedDemoState>;
-    if (!parsed.tablesByNight || !parsed.tablesByNight['sat-5']) return fallback;
+    if (!parsed.tablesByNight || !parsed.tablesByNight[EVENT_NIGHTS[0]?.id || '']) return fallback;
     return {
       tablesByNight: parsed.tablesByNight,
       bookings: Array.isArray(parsed.bookings) ? parsed.bookings : [],

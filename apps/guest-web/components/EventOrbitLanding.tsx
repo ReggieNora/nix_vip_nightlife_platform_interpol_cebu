@@ -239,7 +239,7 @@ export function EventOrbitLanding({
       {/* Subtle Top Venue Caption */}
       <div className="shrink-0 px-4 text-center space-y-0.5">
         <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-purple-300/75">
-          Upcoming Nights • Cebu IT Park
+          Upcoming Nights • A.S. Fortuna St.
         </p>
         <p className="text-[11px] text-purple-200/55 font-medium">
           Swipe or tap side orbs to switch nights

@@ -6,16 +6,14 @@ export const VENUE_CONFIG = {
   name: 'INTERPOL',
   subtitle: 'VIP',
   legalEntity: 'Interpol Cebu Hospitality Inc.',
-  address: 'Cebu IT Park, Lahug, Cebu City 6000, Philippines',
+  address: 'A.S. Fortuna Street, Mandaue City, Cebu 6014, Philippines',
   supportEmail: 'vip@interpolcebu.ph',
   supportPhone: '+63 (32) 412-8890',
   staffPin: '1234',
 } as const;
 
-export const EVENT_NIGHTS: EventNight[] = [
+const WEEKEND_EVENT_TEMPLATES = [
   {
-    id: 'fri-4',
-    label: 'Fri, Dec 4',
     tag: 'Ladies Night',
     doorsOpen: '10:30 PM',
     promoTitle: 'LADIES NIGHT',
@@ -27,8 +25,6 @@ export const EVENT_NIGHTS: EventNight[] = [
       'radial-gradient(ellipse at 50% 65%, rgba(236, 72, 153, 0.36) 0%, rgba(126, 34, 206, 0.28) 45%, #100c1c 100%)',
   },
   {
-    id: 'sat-5',
-    label: 'Sat, Dec 5',
     tag: 'DJ Kiko Live',
     doorsOpen: '10:30 PM',
     promoTitle: 'DJ KIKO LIVE',
@@ -40,8 +36,6 @@ export const EVENT_NIGHTS: EventNight[] = [
       'radial-gradient(ellipse at 50% 65%, rgba(168, 85, 247, 0.42) 0%, rgba(14, 165, 233, 0.25) 48%, #100c1c 100%)',
   },
   {
-    id: 'fri-11',
-    label: 'Fri, Dec 11',
     tag: 'Midnight Bass',
     doorsOpen: '10:30 PM',
     promoTitle: 'MIDNIGHT BASS',
@@ -53,8 +47,6 @@ export const EVENT_NIGHTS: EventNight[] = [
       'radial-gradient(ellipse at 50% 65%, rgba(109, 40, 217, 0.45) 0%, rgba(30, 64, 175, 0.3) 50%, #100c1c 100%)',
   },
   {
-    id: 'sat-12',
-    label: 'Sat, Dec 12',
     tag: 'Velvet Noir',
     doorsOpen: '10:30 PM',
     promoTitle: 'VELVET NOIR',
@@ -66,9 +58,7 @@ export const EVENT_NIGHTS: EventNight[] = [
       'radial-gradient(ellipse at 50% 65%, rgba(229, 184, 105, 0.28) 0%, rgba(126, 34, 206, 0.32) 48%, #100c1c 100%)',
   },
   {
-    id: 'fri-18',
-    label: 'Fri, Dec 18',
-    tag: 'Sinulog Warmup',
+    tag: 'Neon Horizon',
     doorsOpen: '10:00 PM',
     promoTitle: 'NEON HORIZON',
     promoSubtitle: 'HOUSE & OPEN-FORMAT ANTHEMS • FULL MEZZANINE & MAIN FLOOR',
@@ -78,7 +68,63 @@ export const EVENT_NIGHTS: EventNight[] = [
     promoFallbackGradient:
       'radial-gradient(ellipse at 50% 65%, rgba(147, 51, 234, 0.4) 0%, rgba(219, 39, 119, 0.24) 48%, #100c1c 100%)',
   },
-];
+] as const;
+
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Generates upcoming Friday & Saturday nights in Asia/Manila time starting from today
+ * (if today is Friday or Saturday) or the upcoming Friday, spanning 4 weekends (8 nights).
+ */
+export function generateUpcomingWeekendNights(totalNights = 8): EventNight[] {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+
+  const year = Number(parts.find((p) => p.type === 'year')?.value || 2026);
+  const month = Number(parts.find((p) => p.type === 'month')?.value || 12);
+  const day = Number(parts.find((p) => p.type === 'day')?.value || 18);
+
+  const cursor = new Date(Date.UTC(year, month - 1, day));
+  const dow = cursor.getUTCDay(); // 0=Sun, 5=Fri, 6=Sat
+  if (dow !== 5 && dow !== 6) {
+    const daysUntilFri = (5 - dow + 7) % 7;
+    cursor.setUTCDate(cursor.getUTCDate() + daysUntilFri);
+  }
+
+  const nights: EventNight[] = [];
+  let templateIdx = cursor.getUTCDay() === 6 ? 1 : 0;
+
+  while (nights.length < totalNights) {
+    const d = cursor.getUTCDay();
+    if (d === 5 || d === 6) {
+      const mName = MONTH_ABBR[cursor.getUTCMonth()];
+      const dayNum = cursor.getUTCDate();
+      const dayName = d === 5 ? 'Fri' : 'Sat';
+      const tpl = WEEKEND_EVENT_TEMPLATES[templateIdx % WEEKEND_EVENT_TEMPLATES.length];
+      nights.push({
+        id: `${dayName.toLowerCase()}-${mName.toLowerCase()}-${dayNum}`,
+        label: `${dayName}, ${mName} ${dayNum}`,
+        tag: tpl.tag,
+        doorsOpen: tpl.doorsOpen,
+        promoTitle: tpl.promoTitle,
+        promoSubtitle: tpl.promoSubtitle,
+        promoImage: tpl.promoImage,
+        promoGlowCss: tpl.promoGlowCss,
+        promoFallbackGradient: tpl.promoFallbackGradient,
+      });
+      templateIdx += 1;
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return nights;
+}
+
+export const EVENT_NIGHTS: EventNight[] = generateUpcomingWeekendNights(8);
 
 export const ZONES = [{ id: 'all' as const, label: 'Mezzanine VIP' }];
 
@@ -306,7 +352,8 @@ export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Reco
   const isDefaultInterpolDemo = venueId === VENUE_CONFIG.id;
   const tenMinsFromNow = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-  for (const night of EVENT_NIGHTS) {
+  for (let nightIdx = 0; nightIdx < EVENT_NIGHTS.length; nightIdx += 1) {
+    const night = EVENT_NIGHTS[nightIdx];
     result[night.id] = BASE_TABLES.map((t) => {
       // Live venues (e.g. interpol-live) start with all tables clean & available — never demo bookings
       if (!isDefaultInterpolDemo) {
@@ -333,8 +380,8 @@ export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Reco
         };
       }
 
-      // Sat Dec 5 matches the exact prototype occupancy; Fri nights have slightly lighter pre-bookings
-      if (night.id === 'sat-5') {
+      // Cycle prototype occupancy across upcoming weekend nights
+      if (nightIdx === 1 || (nightIdx === 0 && night.id.startsWith('sat-'))) {
         return {
           id: t.id,
           venueId,
@@ -359,9 +406,9 @@ export function createSeedTablesByNight(venueId: string = VENUE_CONFIG.id): Reco
       }
 
       const prebookedFri =
-        night.id === 'fri-4' && (t.id === 'VIP 1' || t.id === 'VIP 5')
+        nightIdx === 0 && (t.id === 'VIP 1' || t.id === 'VIP 5')
           ? 'booked'
-          : night.id === 'fri-11' && t.id === "OWNER'S TABLE"
+          : nightIdx === 2 && t.id === "OWNER'S TABLE"
             ? 'booked'
             : 'available';
 

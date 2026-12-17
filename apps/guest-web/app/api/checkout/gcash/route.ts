@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getAppUrl, getVenueId, hasLivePayMongo, isDemoMode } from '@/lib/env';
 import { calculateCheckoutAmounts } from '@/lib/paymongo';
+import { EVENT_NIGHTS } from '@/lib/mock-data';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const venueId = String(body.venueId || getVenueId());
-    const eventNightSlug = String(body.eventNightSlug || 'sat-5');
-    const dateLabel = String(body.dateLabel || 'Sat, Dec 5');
+    const fallbackNight = EVENT_NIGHTS[1] || EVENT_NIGHTS[0];
+    const eventNightSlug = String(body.eventNightSlug || fallbackNight?.id || 'sat-dec-19');
+    const dateLabel = String(body.dateLabel || fallbackNight?.label || 'Upcoming Night');
     const tableCode = String(body.tableCode || '').trim();
     const tableName = String(body.tableName || `VIP Booth ${tableCode}`);
     const depositPhp = Number(body.depositPhp ?? 0);

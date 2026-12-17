@@ -5,7 +5,7 @@ export const INTERPOL_CEBU_BRAND = {
   subtitle: 'VIP',
   city: 'Cebu City',
   legalEntity: 'Interpol Cebu Hospitality Inc.',
-  address: 'Cebu IT Park, Lahug, Cebu City 6000, Philippines',
+  address: 'A.S. Fortuna Street, Mandaue City, Cebu 6014, Philippines',
   supportEmail: 'vip@interpolcebu.ph',
   supportPhone: '+63 (32) 412-8890',
 } as const;

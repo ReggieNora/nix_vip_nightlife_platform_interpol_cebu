@@ -31,7 +31,9 @@ export interface NixAppVenueOverride {
 
 export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride | null } = {}) {
   const [appMode, setAppMode] = useState<AppMode>('guest');
-  const [selectedDate, setSelectedDate] = useState<string>('sat-5');
+  const [selectedDate, setSelectedDate] = useState<string>(
+    () => EVENT_NIGHTS[1]?.id || EVENT_NIGHTS[0]?.id || 'sat-dec-19'
+  );
   const [promoterRef, setPromoterRef] = useState<string>('marco');
   const [queryVenueSlug, setQueryVenueSlug] = useState<string | null>(null);
   useEffect(() => {

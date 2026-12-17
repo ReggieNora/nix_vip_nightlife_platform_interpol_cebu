@@ -1,5 +1,6 @@
 import {
   createSeedTablesByNight,
+  EVENT_NIGHTS,
   generatePassCode,
   resolvePromoterHandle,
   SEED_PROMOTERS,
@@ -213,8 +214,8 @@ export function demoScanPass(params: {
       id: crypto.randomUUID(),
       passCode: normalized,
       venueId: VENUE_CONFIG.id,
-      eventNightSlug: params.fallbackBooking.eventNightSlug || 'sat-5',
-      dateLabel: 'Sat, Dec 5',
+      eventNightSlug: params.fallbackBooking.eventNightSlug || EVENT_NIGHTS[1]?.id || EVENT_NIGHTS[0]?.id || 'sat-dec-19',
+      dateLabel: EVENT_NIGHTS[1]?.label || EVENT_NIGHTS[0]?.label || 'Upcoming Night',
       tableId: params.fallbackBooking.tableId || 'V4',
       tableName: params.fallbackBooking.tableName,
       minSpend: 15000,
