@@ -453,7 +453,24 @@ export function StaffFloorStage({
     return idx >= 0 ? idx : 0;
   }, [booths, focusedBoothCode]);
 
-  const focusedBooth = booths[focusedIndex] || booths[0];
+  const focusedBooth: StaffBoothViewModel = booths[focusedIndex] ||
+    booths[0] || {
+      id: 'empty-booth',
+      code: focusedBoothCode || 'VIP 1',
+      name: 'No Tables',
+      zone: 'vip',
+      guestName: 'Open Booth',
+      minSpendPhp: 0,
+      baseSpendPhp: 0,
+      depositPhp: 0,
+      capacity: 4,
+      status: 'available',
+      grossSpendPhp: 0,
+      approvedCompPhp: 0,
+      pendingCompCount: 0,
+      currentSpendPhp: 0,
+      pct: 0,
+    };
   const focusedWelcomeSync = useTableWelcomeSync({
     tableCode: focusedBooth?.code ?? null,
     enabled: Boolean(focusedBooth?.code),

@@ -1582,7 +1582,10 @@ export function StaffPosApp() {
   const activeTable =
     activeBooths.find((t) => t.code === selectedTableId) ||
     tablesWithLiveSpend.find((t) => t.code === selectedTableId) ||
-    activeBooths[0];
+    activeBooths[0] ||
+    tablesWithLiveSpend[0] ||
+    null;
+  const activeTableCode = activeTable?.code || selectedTableId || '';
 
   const {
     items: liveMenuCatalog,
@@ -1664,6 +1667,10 @@ export function StaffPosApp() {
       showToast(`Remove 86'd / Out of Stock item(s) before sending: ${names}`, 'warn');
       return false;
     }
+    if (!activeTable?.code) {
+      showToast('No active booth selected.', 'warn');
+      return false;
+    }
     unlockStaffAudio(audioCtxRef);
     setSubmitting(true);
     try {
@@ -1672,7 +1679,7 @@ export function StaffPosApp() {
         items: cartItems,
         staff_name: staffName || 'Demo Server',
         notes: orderNotes.trim() || undefined,
-        venue_id: INTERPOL_CEBU_BRAND.venueId,
+        venue_id: scopedVenueId,
       });
 
       // If ordering a fresh round on a previously settled booth, reopen it locally
@@ -2734,7 +2741,7 @@ export function StaffPosApp() {
               <StaffFloorStage
                 booths={activeBooths}
                 allBooths={tablesWithLiveSpend}
-                focusedBoothCode={activeTable.code}
+                focusedBoothCode={activeTableCode}
                 onSelectBooth={setSelectedTableId}
                 tickets={tickets}
                 visiblePendingTablePages={visiblePendingTablePages}
@@ -2817,7 +2824,7 @@ export function StaffPosApp() {
                 </div>
 
                 {/* Compact Active Booth Comp / Discount Action Strip in Tickets Tab */}
-                {!settledTabs[activeTable.code] && (
+                {activeTable && !settledTabs[activeTable.code] && (
                   <div className="shrink-0 px-3.5 py-2 border-b border-purple-500/15 bg-plum/45 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="text-[10px] font-bold text-purple-200/90 truncate">
@@ -3282,7 +3289,7 @@ export function StaffPosApp() {
                 onOpenDirectComp={() =>
                   setCompModalState({
                     open: true,
-                    tableCode: activeTable.code,
+                    tableCode: activeTable?.code ?? null,
                     allowTablePicker: true,
                   })
                 }
