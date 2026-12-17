@@ -1903,6 +1903,9 @@ export function StaffPosApp() {
             key={pinGateResetNonce}
             resetNonce={pinGateResetNonce}
             attendanceRecords={attendanceRecords}
+            isDemoVenue={isDemoVenue}
+            venueId={scopedVenueId}
+            venueMembers={tenantMembers.filter((m) => m.venue_id === scopedVenueId)}
             gmMembers={tenantMembers.filter(
               (m) => m.venue_id === scopedVenueId && m.role === 'gm'
             )}

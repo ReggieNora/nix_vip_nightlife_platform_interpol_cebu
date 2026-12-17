@@ -33,6 +33,8 @@ interface OrbStaffProfile {
   shortName: string;
   fullName: string;
   role: string;
+  memberRole?: VenueMemberRecord['role'];
+  pinCode?: string | null;
   avatarUrl: string | null;
   initials: string;
   accentGradient: string;
@@ -41,7 +43,7 @@ interface OrbStaffProfile {
   floatDelaySec: number;
 }
 
-const ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
+const DEMO_ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
   {
     id: 'marco',
     staffProfileId: 'marco',
@@ -108,10 +110,29 @@ const ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
   },
 ] as const;
 
-const PROFILE_COUNT = ORB_STAFF_PROFILES.length;
-const STEP_DEG = 360 / PROFILE_COUNT;
+const OWNER_FALLBACK_PROFILE: OrbStaffProfile = {
+  id: 'owner',
+  shortName: 'Owner / GM',
+  fullName: 'Owner / GM (Management)',
+  role: 'Management',
+  memberRole: 'owner',
+  avatarUrl: null,
+  initials: 'OW',
+  accentGradient: 'from-amber-400 via-amber-500 to-yellow-600',
+  isOwner: true,
+  floatDurationSec: 3.9,
+  floatDelaySec: 0,
+};
+
 const ORBIT_RADIUS_PX = 184;
 const STAFF_PIN = '1234';
+
+function buildInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ST';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+}
 
 function wrapAngleDelta(deltaDeg: number): number {
   let d = ((deltaDeg + 180) % 360 + 360) % 360 - 180;
@@ -121,6 +142,9 @@ function wrapAngleDelta(deltaDeg: number): number {
 
 interface StaffPinGateProps {
   attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
+  isDemoVenue?: boolean;
+  venueId?: string;
+  venueMembers?: VenueMemberRecord[];
   gmMembers?: VenueMemberRecord[];
   resetNonce?: number;
   onOrbClockIn: (id: StaffProfileId, timestampIso: string) => void;
@@ -132,6 +156,9 @@ interface StaffPinGateProps {
 
 export function StaffPinGate({
   attendanceRecords,
+  isDemoVenue = true,
+  venueId,
+  venueMembers = [],
   gmMembers = [],
   resetNonce = 0,
   onOrbClockIn,
@@ -140,7 +167,102 @@ export function StaffPinGate({
   const isSplashActive = useNixSplashActive();
   const [authStage, setAuthStage] = useState<AuthStage>('idle');
   const [activeStaffIndex, setActiveStaffIndex] = useState<number>(0);
-  const selectedStaffForPush = ORB_STAFF_PROFILES[activeStaffIndex] ?? ORB_STAFF_PROFILES[0];
+  const [remoteVenueMembers, setRemoteVenueMembers] = useState<VenueMemberRecord[] | null>(null);
+
+  // Strict venue_id query on public.venue_members for live venues
+  useEffect(() => {
+    if (isDemoVenue || !venueId) {
+      setRemoteVenueMembers(null);
+      return;
+    }
+    let cancelled = false;
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    void supabase
+      .from('venue_members')
+      .select('*')
+      .eq('venue_id', venueId)
+      .eq('active', true)
+      .order('created_at', { ascending: true })
+      .then(({ data, error }) => {
+        if (cancelled || error || !Array.isArray(data)) return;
+        setRemoteVenueMembers(
+          data.map((r) => ({
+            id: String(r.id),
+            venue_id: String(r.venue_id),
+            user_id: r.user_id ? String(r.user_id) : null,
+            email: String(r.email || ''),
+            full_name: String(r.full_name || 'Staff'),
+            role: (r.role as VenueMemberRecord['role']) || 'server',
+            pin_code: r.pin_code ? String(r.pin_code) : null,
+            active: r.active !== false,
+            is_super_admin: Boolean(r.is_super_admin),
+            created_at: r.created_at ? String(r.created_at) : undefined,
+          }))
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemoVenue, venueId]);
+
+  const effectiveLiveMembers = useMemo(() => {
+    if (isDemoVenue) return [];
+    const source = remoteVenueMembers ?? venueMembers;
+    return source.filter(
+      (m) => (!venueId || m.venue_id === venueId) && m.active !== false && m.role !== 'super_admin'
+    );
+  }, [isDemoVenue, remoteVenueMembers, venueId, venueMembers]);
+
+  const liveNonOwnerStaff = useMemo(
+    () => effectiveLiveMembers.filter((m) => m.role !== 'owner'),
+    [effectiveLiveMembers]
+  );
+
+  const isLiveEmptyRoster = !isDemoVenue && liveNonOwnerStaff.length === 0;
+
+  const orbProfiles: readonly OrbStaffProfile[] = useMemo(() => {
+    if (isDemoVenue) {
+      return DEMO_ORB_STAFF_PROFILES;
+    }
+    if (liveNonOwnerStaff.length === 0) {
+      return [OWNER_FALLBACK_PROFILE];
+    }
+    const mapped: OrbStaffProfile[] = liveNonOwnerStaff.map((m, idx) => {
+      const firstName = m.full_name.trim().split(/\s+/)[0] || m.full_name;
+      const isGm = m.role === 'gm';
+      const roleLabel = isGm
+        ? 'GM'
+        : m.role === 'manager'
+          ? 'Manager'
+          : m.role === 'bartender'
+            ? 'Bartender'
+            : 'Server';
+      return {
+        id: m.id,
+        shortName: firstName,
+        fullName: m.full_name,
+        role: roleLabel,
+        memberRole: m.role,
+        pinCode: m.pin_code ?? '1234',
+        avatarUrl: null,
+        initials: buildInitials(m.full_name),
+        accentGradient: isGm
+          ? 'from-amber-400 via-amber-500 to-yellow-600'
+          : 'from-violet-500 via-purple-500 to-fuchsia-500',
+        isOwner: isGm,
+        floatDurationSec: 3.8 + (idx % 4) * 0.25,
+        floatDelaySec: -(idx * 0.6),
+      };
+    });
+    mapped.push(OWNER_FALLBACK_PROFILE);
+    return mapped;
+  }, [isDemoVenue, liveNonOwnerStaff]);
+
+  const profileCount = Math.max(1, orbProfiles.length);
+  const stepDeg = 360 / profileCount;
+
+  const selectedStaffForPush = orbProfiles[activeStaffIndex] ?? orbProfiles[0];
   const staffGatePush = usePushNotifications({
     appType: 'staff',
     staffId: selectedStaffForPush?.fullName ?? null,
@@ -196,8 +318,8 @@ export function StaffPinGate({
       }
     }
 
-    const raw = Math.round(-deg / STEP_DEG);
-    const nextIdx = ((raw % PROFILE_COUNT) + PROFILE_COUNT) % PROFILE_COUNT;
+    const raw = Math.round(-deg / stepDeg);
+    const nextIdx = ((raw % profileCount) + profileCount) % profileCount;
     if (nextIdx !== activeIndexRef.current) {
       activeIndexRef.current = nextIdx;
       setActiveStaffIndex(nextIdx);
@@ -209,7 +331,7 @@ export function StaffPinGate({
         }
       }
     }
-  }, []);
+  }, [profileCount, stepDeg]);
 
   const stopOrbitAnimation = useCallback(() => {
     if (animRafRef.current !== null) {
@@ -294,8 +416,8 @@ export function StaffPinGate({
     };
   }, [stopOrbitAnimation]);
 
-  const activeIndex = activeStaffIndex;
-  const activeProfile = ORB_STAFF_PROFILES[activeIndex] ?? ORB_STAFF_PROFILES[0];
+  const activeIndex = activeStaffIndex < orbProfiles.length ? activeStaffIndex : 0;
+  const activeProfile = orbProfiles[activeIndex] ?? orbProfiles[0];
   const isOwnerActive = activeProfile.isOwner;
 
   const activeStatusLabel = useMemo(() => {
@@ -314,12 +436,12 @@ export function StaffPinGate({
   // Rotate shortest angular distance so profile `index` lands at 12 o'clock
   const snapToProfileIndex = useCallback(
     (index: number) => {
-      const currentPosOfIndex = (index * STEP_DEG + rotationRef.current) % 360;
+      const currentPosOfIndex = (index * stepDeg + rotationRef.current) % 360;
       const deltaToTop = wrapAngleDelta(-currentPosOfIndex);
       const targetDeg = rotationRef.current + deltaToTop;
       animateRotationTo(targetDeg, 250);
     },
-    [animateRotationTo]
+    [animateRotationTo, stepDeg]
   );
 
   const scheduleDragFrame = useCallback(() => {
@@ -426,7 +548,7 @@ export function StaffPinGate({
       const velocity = totalDt > 0 ? totalDelta / totalDt : 0;
       const inertiaDeg = Math.max(-180, Math.min(180, velocity * 140));
       const projectedAngle = rotationRef.current + inertiaDeg;
-      const snappedDeg = Math.round(projectedAngle / STEP_DEG) * STEP_DEG;
+      const snappedDeg = Math.round(projectedAngle / stepDeg) * stepDeg;
       animateRotationTo(snappedDeg, 250);
     }
   };
@@ -441,12 +563,18 @@ export function StaffPinGate({
     wheelCooldownUntilRef.current = now + 240;
 
     const direction = dominant > 0 ? -1 : 1;
-    const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
-    animateRotationTo(currentDetent + direction * STEP_DEG, 250);
+    const currentDetent = Math.round(rotationRef.current / stepDeg) * stepDeg;
+    animateRotationTo(currentDetent + direction * stepDeg, 250);
   };
 
   const handleCenterOrbPress = () => {
     if (authStage === 'idle') {
+      if (isLiveEmptyRoster) {
+        setPin('');
+        setPinError('');
+        setAuthStage('pin');
+        return;
+      }
       setAuthStage('selecting');
       return;
     }
@@ -457,10 +585,16 @@ export function StaffPinGate({
     }
   };
 
-  const activeGmPins = useMemo(
-    () => gmMembers.filter((m) => m.role === 'gm' && /^\d{6}$/.test(m.pin_code || '')),
-    [gmMembers]
-  );
+  const activeGmPins = useMemo(() => {
+    const combined = [...effectiveLiveMembers, ...gmMembers];
+    const seen = new Set<string>();
+    return combined.filter((m) => {
+      if (m.role !== 'gm' || !/^\d{6}$/.test(m.pin_code || '')) return false;
+      if (seen.has(m.id)) return false;
+      seen.add(m.id);
+      return true;
+    });
+  }, [effectiveLiveMembers, gmMembers]);
 
   const handlePinDigit = useCallback(
     (digit: string) => {
@@ -475,7 +609,7 @@ export function StaffPinGate({
 
       // 4-digit Owner PIN or regular Staff PIN
       if (next.length === 4) {
-        if (activeProfile.isOwner) {
+        if (activeProfile.isOwner && activeProfile.memberRole !== 'gm') {
           if (OWNER_VALID_PINS.has(next)) {
             setUnlockedName(activeProfile.shortName);
             void staffGatePush.requestAndSubscribePush({
@@ -497,7 +631,8 @@ export function StaffPinGate({
           return;
         }
 
-        if (next === STAFF_PIN) {
+        const expectedStaffPin = activeProfile.pinCode || STAFF_PIN;
+        if (activeProfile.memberRole !== 'gm' && next === expectedStaffPin) {
           setUnlockedName(activeProfile.shortName);
           const targetFullName = activeProfile.fullName;
           void staffGatePush.requestAndSubscribePush({
@@ -641,12 +776,12 @@ export function StaffPinGate({
       if (authStage === 'selecting') {
         if (e.key === 'ArrowRight') {
           e.preventDefault();
-          const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
-          animateRotationTo(currentDetent - STEP_DEG, 320);
+          const currentDetent = Math.round(rotationRef.current / stepDeg) * stepDeg;
+          animateRotationTo(currentDetent - stepDeg, 320);
         } else if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          const currentDetent = Math.round(rotationRef.current / STEP_DEG) * STEP_DEG;
-          animateRotationTo(currentDetent + STEP_DEG, 320);
+          const currentDetent = Math.round(rotationRef.current / stepDeg) * stepDeg;
+          animateRotationTo(currentDetent + stepDeg, 320);
         } else if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           setPin('');
@@ -808,8 +943,8 @@ export function StaffPinGate({
               bubblesBloomed ? 'z-10' : 'z-0'
             }`}
           >
-            {ORB_STAFF_PROFILES.map((profile, idx) => {
-              const staticAngleRad = ((idx * STEP_DEG - 90) * Math.PI) / 180;
+            {orbProfiles.map((profile, idx) => {
+              const staticAngleRad = ((idx * stepDeg - 90) * Math.PI) / 180;
               const x = Math.cos(staticAngleRad) * ORBIT_RADIUS_PX;
               const y = Math.sin(staticAngleRad) * ORBIT_RADIUS_PX;
               const isActive = idx === activeIndex;
@@ -1083,7 +1218,7 @@ export function StaffPinGate({
               {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting, Clock-In & Clocked-In Modes) */}
               {(authStage === 'selecting' || isClockInReady || isClockedInFlash) && (
                 <>
-                  {ORB_STAFF_PROFILES.map((profile) => {
+                  {orbProfiles.map((profile) => {
                     const isSelected = profile.id === activeProfile.id;
                     const hasPhoto = Boolean(profile.avatarUrl && !failedAvatars[profile.id]);
                     return (
@@ -1311,7 +1446,7 @@ export function StaffPinGate({
               onClick={() => {
                 setPin('');
                 setPinError('');
-                setAuthStage('selecting');
+                setAuthStage(isLiveEmptyRoster ? 'idle' : 'selecting');
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] active:scale-95 border border-purple-300/25 text-xs font-bold text-purple-100 transition-all"
             >
