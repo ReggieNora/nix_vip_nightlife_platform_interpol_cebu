@@ -2455,8 +2455,8 @@ export function BarDispatchKiosk({
                   </svg>
                   <span className="font-display font-extrabold text-xl tracking-wide text-white uppercase drop-shadow-sm">
                     {orbFlash.kind === 'accepted'
-                      ? 'ORDER RECEIVED ✓'
-                      : `READY FOR ${orbFlash.serverName.toUpperCase()} ✓`}
+                      ? 'ORDER RECEIVED'
+                      : `READY FOR ${orbFlash.serverName.toUpperCase()}`}
                   </span>
                   <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/90 drop-shadow-sm">
                     {orbFlash.kind === 'accepted'
