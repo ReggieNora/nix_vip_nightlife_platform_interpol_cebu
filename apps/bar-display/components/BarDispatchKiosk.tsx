@@ -2181,6 +2181,52 @@ export function BarDispatchKiosk({
               </svg>
             )}
 
+            {/* Vertical Stack of Queued Order Orbs Behind & Slightly Above Front Active Orb */}
+            {!isShowingOrbFlash &&
+              focusedTicket &&
+              activeTickets.length > 1 &&
+              [
+                focusedTicket,
+                ...activeTickets.filter(
+                  (t) => t.idempotency_key !== focusedTicket.idempotency_key
+                ),
+              ]
+                .slice(1, 4)
+                .reverse()
+                .map((queuedTicket, revIdx, arr) => {
+                  const depth = arr.length - revIdx;
+                  const queuedTableName =
+                    INTERPOL_VIP_TABLES.find((t) => t.code === queuedTicket.table_id)
+                      ?.name || queuedTicket.table_id;
+                  const isPendingQueued = isPendingOrderStatus(queuedTicket.status);
+                  const stepOffsetY = -depth * 22;
+                  const stepScale = 1 - depth * 0.085;
+                  const stepOpacity = Math.max(0.32, 0.86 - depth * 0.2);
+                  const ringStyle =
+                    depth % 2 === 1
+                      ? 'border-purple-300/45 bg-gradient-to-b from-[#2c1558] via-[#1a0d38] to-[#0f0620] shadow-[0_0_32px_rgba(168,85,247,0.34)]'
+                      : 'border-amber-300/40 bg-gradient-to-b from-[#331a47] via-[#1b0f2f] to-[#0f071c] shadow-[0_0_28px_rgba(251,191,36,0.24)]';
+                  return (
+                    <div
+                      key={queuedTicket.idempotency_key}
+                      aria-hidden="true"
+                      style={{
+                        zIndex: 9 - depth,
+                        opacity: stepOpacity,
+                        transform: `translate3d(0, ${stepOffsetY}px, 0) scale(${stepScale})`,
+                      }}
+                      className={`pointer-events-none absolute w-64 h-64 rounded-full border flex flex-col items-center justify-start pt-3 px-6 text-center transition-all duration-300 ease-out ${ringStyle}`}
+                    >
+                      <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-white/90 truncate max-w-[160px] drop-shadow-sm">
+                        {queuedTableName}
+                      </span>
+                      <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-amber-200/75">
+                        {isPendingQueued ? 'WAITING' : 'POURING'}
+                      </span>
+                    </div>
+                  );
+                })}
+
             {/* Signature Circular Hero Orb (w-64 h-64) */}
             <button
               type="button"
@@ -2375,12 +2421,15 @@ export function BarDispatchKiosk({
                   </span>
                 </div>
               ) : isFocusedPending && focusedTicket ? (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-2">
-                  <span className="font-display font-extrabold text-[34px] leading-none tracking-[0.16em] uppercase text-white drop-shadow-sm">
-                    ACCEPT
-                  </span>
-                  <span className="text-xs font-bold uppercase tracking-[0.2em] text-amber-200/90 drop-shadow-sm max-w-[200px] truncate">
+                <div
+                  key={`orb-front-${focusedTicket.idempotency_key}`}
+                  className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade"
+                >
+                  <span className="font-display font-extrabold text-[23px] leading-tight tracking-[0.12em] uppercase text-white drop-shadow-sm max-w-[205px] line-clamp-2">
                     {focusedTableName}
+                  </span>
+                  <span className="text-xs font-extrabold uppercase tracking-[0.24em] text-amber-200/95 drop-shadow-sm">
+                    ACCEPT
                   </span>
                   {waitingQueueCount > 0 && (
                     <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white/[0.12] border border-white/20 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 tabular-nums">
@@ -2389,12 +2438,15 @@ export function BarDispatchKiosk({
                   )}
                 </div>
               ) : focusedTicket ? (
-                <div className="relative z-10 flex flex-col items-center justify-center gap-2">
-                  <span className="font-display font-extrabold text-[34px] leading-none tracking-[0.16em] uppercase text-white drop-shadow-sm">
-                    READY
-                  </span>
-                  <span className="text-xs font-bold uppercase tracking-[0.2em] text-amber-200/90 drop-shadow-sm max-w-[200px] truncate">
+                <div
+                  key={`orb-front-${focusedTicket.idempotency_key}`}
+                  className="relative z-10 flex flex-col items-center justify-center gap-1.5 gm-kpi-fade"
+                >
+                  <span className="font-display font-extrabold text-[23px] leading-tight tracking-[0.12em] uppercase text-white drop-shadow-sm max-w-[205px] line-clamp-2">
                     {focusedTableName}
+                  </span>
+                  <span className="text-xs font-extrabold uppercase tracking-[0.24em] text-amber-200/95 drop-shadow-sm">
+                    READY
                   </span>
                   {waitingQueueCount > 0 && (
                     <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white/[0.12] border border-white/20 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 tabular-nums">
