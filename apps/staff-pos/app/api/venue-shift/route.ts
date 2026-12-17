@@ -100,6 +100,12 @@ export async function POST(request: Request) {
           await writeBridge(bridge);
           return NextResponse.json({ ok: true, live: true, shift });
         }
+        console.error(
+          '[api/venue-shift] Supabase upsert failed:',
+          error.code,
+          error.message,
+          { venue_id: venueId, nightly_phase: shift.nightly_phase }
+        );
       } catch {
         // Fall through to local bridge
       }

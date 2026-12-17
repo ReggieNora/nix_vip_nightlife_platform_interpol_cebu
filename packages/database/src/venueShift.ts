@@ -186,10 +186,34 @@ function writeLocalVenueShift(state: VenueShiftState): void {
   }
 }
 
+const PHASE_ORDER: Record<NightlyPhase, number> = {
+  pre_open: 0,
+  staff_assignments: 1,
+  ready: 2,
+  open: 3,
+  reconciliation: 4,
+};
+
 function pickNewerShift(prev: VenueShiftState, incoming: VenueShiftState): VenueShiftState {
   const prevMs = new Date(prev.updated_at).getTime();
   const incMs = new Date(incoming.updated_at).getTime();
   if (Number.isFinite(incMs) && Number.isFinite(prevMs) && incMs < prevMs) {
+    return prev;
+  }
+  // Never regress a local 'ready' phase back to 'staff_assignments' from a stale DB response
+  if (
+    prev.nightly_phase === 'ready' &&
+    incoming.nightly_phase === 'staff_assignments' &&
+    Number.isFinite(prevMs) &&
+    Date.now() - prevMs < 12 * 60 * 60 * 1000
+  ) {
+    return prev;
+  }
+  // Never regress 'open' or 'reconciliation' back to 'staff_assignments' if timestamps are equal
+  if (
+    incMs === prevMs &&
+    PHASE_ORDER[prev.nightly_phase] > PHASE_ORDER[incoming.nightly_phase]
+  ) {
     return prev;
   }
   return incoming;
@@ -319,8 +343,16 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
           const { error } = await supabase
             .from('venue_shifts')
             .upsert(next, { onConflict: 'venue_id' });
-          if (error && isSupabaseMissingTableError(error)) {
-            supabaseBackoffUntilRef.current = Date.now() + 60_000;
+          if (error) {
+            console.error(
+              '[nix/venueShift] Supabase upsert failed:',
+              error.code,
+              error.message,
+              { venue_id: next.venue_id, nightly_phase: next.nightly_phase }
+            );
+            if (isSupabaseMissingTableError(error)) {
+              supabaseBackoffUntilRef.current = Date.now() + 60_000;
+            }
           }
         }
       }
@@ -351,7 +383,7 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
     void fetchFromServer();
 
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === VENUE_SHIFT_STORAGE_KEY) {
+      if (event.key === getScopedShiftStorageKey(venueId)) {
         const next = readLocalVenueShift(venueId);
         if (next) applyIncomingShift(next, false);
       }
