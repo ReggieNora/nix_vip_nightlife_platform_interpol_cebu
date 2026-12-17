@@ -35,6 +35,7 @@ import {
   type NightlyPhase,
   type TablePageRequest,
   type VenueMemberRole,
+  type VenueRecord,
 } from '@nix/database';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
 import { useNixSplashActive } from '@nix/ui/splash';
@@ -516,8 +517,11 @@ export function StaffPosApp() {
 
     let cancelled = false;
 
-    const applyOAuthEmail = async (email: string | null | undefined) => {
-      const cleanEmail = (email || '').trim().toLowerCase();
+    const applyOAuthSession = async (
+      authUser: { id?: string; email?: string | null } | null | undefined
+    ) => {
+      const cleanEmail = (authUser?.email || '').trim().toLowerCase();
+      const authUserId = authUser?.id ? String(authUser.id) : null;
       if (!cleanEmail) {
         if (!cancelled) {
           setOauthUserEmail(null);
@@ -563,15 +567,119 @@ export function StaffPosApp() {
       }
 
       setIsSuperAdmin(false);
-      const ownedList = tenantVenues.filter(
-        (v) => !v.is_demo && v.owner_email?.toLowerCase() === cleanEmail
-      );
-      const rememberedVenue = savedMemory?.active_venue_id
-        ? ownedList.find((v) => v.id === savedMemory.active_venue_id)
-        : null;
-      const targetVenue = rememberedVenue || ownedList[0] || null;
 
-      if (!targetVenue || !targetVenue.onboarding_completed) {
+      // 1. Check venue_members by auth.user.id FIRST
+      let targetVenue: VenueRecord | null = null;
+      if (authUserId) {
+        try {
+          const { data: memberRows } = await supabase
+            .from('venue_members')
+            .select('venue_id, role')
+            .eq('user_id', authUserId)
+            .eq('active', true);
+
+          if (Array.isArray(memberRows) && memberRows.length > 0) {
+            const preferredRow =
+              (savedMemory?.active_venue_id
+                ? memberRows.find((r) => String(r.venue_id) === savedMemory.active_venue_id)
+                : null) || memberRows[0];
+            const memberVenueId = String(preferredRow.venue_id);
+            targetVenue =
+              tenantVenues.find((v) => !v.is_demo && v.id === memberVenueId) || null;
+            if (!targetVenue) {
+              const { data: remoteVenue } = await supabase
+                .from('venues')
+                .select('*')
+                .eq('id', memberVenueId)
+                .eq('is_demo', false)
+                .maybeSingle();
+              if (remoteVenue) {
+                targetVenue = remoteVenue as VenueRecord;
+              }
+            }
+          }
+        } catch {
+          // Fall through to owner_email lookup
+        }
+      }
+
+      // 2. Fallback: match venues where owner_email (case-insensitive) === auth.user.email
+      if (!targetVenue) {
+        const ownedList = tenantVenues.filter(
+          (v) => !v.is_demo && v.owner_email?.toLowerCase() === cleanEmail
+        );
+        const rememberedVenue = savedMemory?.active_venue_id
+          ? ownedList.find((v) => v.id === savedMemory.active_venue_id)
+          : null;
+        targetVenue = rememberedVenue || ownedList[0] || null;
+
+        if (!targetVenue) {
+          try {
+            const { data: remoteOwnedVenues } = await supabase
+              .from('venues')
+              .select('*')
+              .ilike('owner_email', cleanEmail)
+              .eq('is_demo', false);
+            if (Array.isArray(remoteOwnedVenues) && remoteOwnedVenues.length > 0) {
+              const rememberedRemote = savedMemory?.active_venue_id
+                ? remoteOwnedVenues.find(
+                    (v) => String(v.id) === savedMemory.active_venue_id
+                  )
+                : null;
+              targetVenue = (rememberedRemote || remoteOwnedVenues[0]) as VenueRecord;
+            }
+          } catch {
+            // Ignore remote lookup errors
+          }
+        }
+
+        // Auto-link / upsert user into venue_members with role = 'owner' and user_id = auth.user.id
+        if (targetVenue && authUserId) {
+          try {
+            const { data: existingOwnerRows } = await supabase
+              .from('venue_members')
+              .select('id')
+              .eq('venue_id', targetVenue.id)
+              .eq('role', 'owner')
+              .limit(1);
+
+            if (Array.isArray(existingOwnerRows) && existingOwnerRows.length > 0) {
+              await supabase
+                .from('venue_members')
+                .update({
+                  user_id: authUserId,
+                  email: cleanEmail,
+                  active: true,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', existingOwnerRows[0].id);
+            } else {
+              await supabase.from('venue_members').insert({
+                venue_id: targetVenue.id,
+                user_id: authUserId,
+                email: cleanEmail,
+                full_name: `${targetVenue.name} Owner`,
+                role: 'owner',
+                pin_code: '8888',
+                active: true,
+              });
+            }
+          } catch {
+            // Best-effort member auto-link
+          }
+        }
+      }
+
+      if (cancelled) return;
+
+      const hasPreExistingVenue = Boolean(targetVenue && targetVenue.name?.trim());
+      const shouldSkipWizard =
+        Boolean(targetVenue?.onboarding_completed) || hasPreExistingVenue;
+
+      if (!targetVenue || !shouldSkipWizard) {
+        if (targetVenue) {
+          setActiveTenantVenueId(targetVenue.id);
+        }
         setStaffRole('owner');
         setOnboardingCompleted(false);
         setShowOnboardingWizard(true);
@@ -589,7 +697,7 @@ export function StaffPosApp() {
     void supabase.auth
       .getSession()
       .then(async ({ data }) => {
-        await applyOAuthEmail(data.session?.user?.email);
+        await applyOAuthSession(data.session?.user);
       })
       .catch(() => {
         if (!cancelled) {
@@ -603,7 +711,7 @@ export function StaffPosApp() {
       });
 
     const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
-      void applyOAuthEmail(session?.user?.email);
+      void applyOAuthSession(session?.user);
     });
 
     return () => {
@@ -3500,9 +3608,13 @@ export function StaffPosApp() {
         )}
 
       {/* BLANK-SLATE GOOGLE OAUTH OWNER ONBOARDING WIZARD */}
-      {isAppReady && showOnboardingWizard && oauthUserEmail && (
+      {isAppReady &&
+        showOnboardingWizard &&
+        oauthUserEmail &&
+        !(activeTenantVenue && !activeTenantVenue.is_demo && activeTenantVenue.name?.trim()) && (
         <OwnerOnboardingWizard
           ownerEmail={oauthUserEmail}
+          existingVenue={!isDemoVenue ? activeTenantVenue : null}
           onComplete={async ({ venue, booths, staffRoster }) => {
             const created = await createOrUpdateBlankTenantVenue(venue);
             if (booths.length > 0) {

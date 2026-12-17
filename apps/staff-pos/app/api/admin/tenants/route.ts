@@ -66,17 +66,50 @@ export async function POST(request: Request) {
 
     if (body.action === 'transfer_owner' && body.newOwnerEmail) {
       const cleanEmail = body.newOwnerEmail.trim().toLowerCase();
-      await supabase
+      const { data: updatedVenue } = await supabase
         .from('venues')
-        .update({ owner_email: cleanEmail, updated_at: nowIso })
-        .eq('id', body.venueId);
+        .update({
+          owner_email: cleanEmail,
+          onboarding_completed: true,
+          updated_at: nowIso,
+        })
+        .eq('id', body.venueId)
+        .select('id, name')
+        .maybeSingle();
 
-      // Update venue_members owner record if present
-      await supabase
+      // Update venue_members owner record if present, clearing stale user_id so new owner links on next OAuth
+      const { data: updatedMembers } = await supabase
         .from('venue_members')
-        .update({ email: cleanEmail, updated_at: nowIso })
+        .update({ email: cleanEmail, user_id: null, active: true, updated_at: nowIso })
         .eq('venue_id', body.venueId)
-        .eq('role', 'owner');
+        .eq('role', 'owner')
+        .select('id');
+
+      if (!Array.isArray(updatedMembers) || updatedMembers.length === 0) {
+        await supabase.from('venue_members').insert({
+          venue_id: body.venueId,
+          email: cleanEmail,
+          full_name: `${updatedVenue?.name || 'Venue'} Owner`,
+          role: 'owner',
+          pin_code: '8888',
+          active: true,
+        });
+      }
+
+      // Clear any stale session memory (e.g. TinyClub) for this email so next login lands directly on this venue
+      try {
+        await supabase.from('user_session_memory').upsert(
+          {
+            user_email: cleanEmail,
+            active_venue_id: body.venueId,
+            active_tab: 'owner',
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_email' }
+        );
+      } catch {
+        // Ignore if user_session_memory table is not provisioned
+      }
 
       return NextResponse.json({
         ok: true,

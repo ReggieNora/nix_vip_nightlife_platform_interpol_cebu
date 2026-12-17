@@ -31,6 +31,7 @@ interface DraftStaffMember {
 interface OwnerOnboardingWizardProps {
   ownerEmail: string;
   initialVenueName?: string;
+  existingVenue?: VenueRecord | null;
   onComplete: (params: {
     venue: {
       ownerEmail: string;
@@ -75,6 +76,7 @@ const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS;
 export function OwnerOnboardingWizard({
   ownerEmail,
   initialVenueName = '',
+  existingVenue = null,
   onComplete,
   onSignOut,
 }: OwnerOnboardingWizardProps) {
@@ -89,10 +91,10 @@ export function OwnerOnboardingWizard({
   };
 
   // Slide 1: Venue Profile (Slug auto-generated silently in background)
-  const [venueName, setVenueName] = useState(initialVenueName);
-  const [city, setCity] = useState('Cebu City');
-  const [timezone, setTimezone] = useState('Asia/Manila');
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [venueName, setVenueName] = useState(existingVenue?.name || initialVenueName);
+  const [city, setCity] = useState(existingVenue?.city || 'Cebu City');
+  const [timezone, setTimezone] = useState(existingVenue?.timezone || 'Asia/Manila');
+  const [logoUrl, setLogoUrl] = useState<string | null>(existingVenue?.logo_url ?? null);
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoError, setLogoError] = useState('');
   const logoInputRef = useRef<HTMLInputElement | null>(null);
