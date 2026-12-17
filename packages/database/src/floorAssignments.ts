@@ -185,18 +185,25 @@ export function getAssignedServerForBooth(
   return resolveFloorServer(defaults[code] || 'marco');
 }
 
-function readLocalAssignments(): Record<string, FloorServerKey> {
-  const defaults = createDefaultFloorAssignments();
+function getScopedAssignmentsStorageKey(venueId = 'interpol-cebu'): string {
+  return venueId === 'interpol-cebu'
+    ? FLOOR_ASSIGNMENTS_STORAGE_KEY
+    : `${FLOOR_ASSIGNMENTS_STORAGE_KEY}:${venueId}`;
+}
+
+function readLocalAssignments(venueId = 'interpol-cebu'): Record<string, FloorServerKey> {
+  const isDemo = venueId === 'interpol-cebu';
+  const defaults: Record<string, FloorServerKey> = isDemo ? createDefaultFloorAssignments() : {};
   if (typeof window === 'undefined') return defaults;
   try {
-    const raw = window.localStorage.getItem(FLOOR_ASSIGNMENTS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getScopedAssignmentsStorageKey(venueId));
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Record<string, string>;
     const merged: Record<string, FloorServerKey> = { ...defaults };
     for (const [k, v] of Object.entries(parsed || {})) {
       const code = normalizeBoothCode(k);
-      if (code) {
-        merged[code] = resolveFloorServer(v).key;
+      if (code && v) {
+        merged[code] = isDemo ? resolveFloorServer(v).key : (String(v).trim() as FloorServerKey);
       }
     }
     return merged;
@@ -205,14 +212,14 @@ function readLocalAssignments(): Record<string, FloorServerKey> {
   }
 }
 
-function writeLocalAssignments(next: Record<string, FloorServerKey>): void {
+function writeLocalAssignments(next: Record<string, FloorServerKey>, venueId = 'interpol-cebu'): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(FLOOR_ASSIGNMENTS_STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(getScopedAssignmentsStorageKey(venueId), JSON.stringify(next));
     window.dispatchEvent(new CustomEvent(FLOOR_ASSIGNMENTS_LOCAL_EVENT, { detail: next }));
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel(FLOOR_ASSIGNMENTS_CHANNEL_NAME);
-      ch.postMessage({ type: 'assignments_updated', assignments: next });
+      ch.postMessage({ type: 'assignments_updated', venueId, assignments: next });
       ch.close();
     }
   } catch {
@@ -254,7 +261,8 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
   // Hydrate from localStorage + safe server API route on mount
   useEffect(() => {
     if (!enabled) return;
-    const local = readLocalAssignments();
+    const isDemo = venueId === 'interpol-cebu';
+    const local = readLocalAssignments(venueId);
     setAssignments(local);
 
     let active = true;
@@ -272,15 +280,17 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
           return;
         }
         const merged: Record<string, FloorServerKey> = {
-          ...readLocalAssignments(),
+          ...readLocalAssignments(venueId),
         };
         for (const [k, v] of Object.entries(data.assignments)) {
           const code = normalizeBoothCode(k);
-          if (code) merged[code] = resolveFloorServer(v).key;
+          if (code && v) {
+            merged[code] = isDemo ? resolveFloorServer(v).key : (String(v).trim() as FloorServerKey);
+          }
         }
         setAssignments(merged);
         try {
-          window.localStorage.setItem(FLOOR_ASSIGNMENTS_STORAGE_KEY, JSON.stringify(merged));
+          window.localStorage.setItem(getScopedAssignmentsStorageKey(venueId), JSON.stringify(merged));
         } catch {
           // Ignore
         }
@@ -298,13 +308,14 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
   // Same-origin cross-tab sync (BroadcastChannel + storage + custom event)
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
+    const storageKey = getScopedAssignmentsStorageKey(venueId);
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key !== FLOOR_ASSIGNMENTS_STORAGE_KEY) return;
-      setAssignments(readLocalAssignments());
+      if (e.key !== storageKey) return;
+      setAssignments(readLocalAssignments(venueId));
     };
     const handleLocal = () => {
-      setAssignments(readLocalAssignments());
+      setAssignments(readLocalAssignments(venueId));
     };
     window.addEventListener('storage', handleStorage);
     window.addEventListener(FLOOR_ASSIGNMENTS_LOCAL_EVENT, handleLocal);
@@ -314,7 +325,11 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
       try {
         bc = new BroadcastChannel(FLOOR_ASSIGNMENTS_CHANNEL_NAME);
         bc.onmessage = (event) => {
-          if (event.data?.type === 'assignments_updated' && event.data.assignments) {
+          if (
+            event.data?.type === 'assignments_updated' &&
+            event.data.assignments &&
+            (!event.data.venueId || event.data.venueId === venueId)
+          ) {
             setAssignments(event.data.assignments as Record<string, FloorServerKey>);
           }
         };
@@ -328,7 +343,7 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
       window.removeEventListener(FLOOR_ASSIGNMENTS_LOCAL_EVENT, handleLocal);
       bc?.close();
     };
-  }, [enabled]);
+  }, [enabled, venueId]);
 
   // Cross-domain Realtime Broadcast sync (works across guest-web & staff-pos with zero 404s)
   useEffect(() => {
@@ -343,10 +358,15 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
       .on('broadcast', { event: 'assignments_updated' }, (msg) => {
         const incoming = msg.payload?.assignments as Record<string, string> | undefined;
         if (!incoming) return;
-        const next: Record<string, FloorServerKey> = { ...createDefaultFloorAssignments() };
+        const isDemo = venueId === 'interpol-cebu';
+        const next: Record<string, FloorServerKey> = isDemo
+          ? { ...createDefaultFloorAssignments() }
+          : {};
         for (const [k, v] of Object.entries(incoming)) {
           const code = normalizeBoothCode(k);
-          if (code) next[code] = resolveFloorServer(v).key;
+          if (code && v) {
+            next[code] = isDemo ? resolveFloorServer(v).key : (String(v).trim() as FloorServerKey);
+          }
         }
         setAssignments(next);
         try {
@@ -387,7 +407,7 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
   const persistAndBroadcast = useCallback(
     async (next: Record<string, FloorServerKey>) => {
       setAssignments(next);
-      writeLocalAssignments(next);
+      writeLocalAssignments(next, venueId);
 
       if (realtimeChannelRef.current) {
         try {
@@ -440,9 +460,9 @@ export function useFloorAssignments(options: { venueId?: string; enabled?: boole
   );
 
   const resetAssignments = useCallback(async () => {
-    const defaults = createDefaultFloorAssignments();
+    const defaults = venueId === 'interpol-cebu' ? createDefaultFloorAssignments() : {};
     await persistAndBroadcast(defaults);
-  }, [persistAndBroadcast]);
+  }, [persistAndBroadcast, venueId]);
 
   return {
     assignments,

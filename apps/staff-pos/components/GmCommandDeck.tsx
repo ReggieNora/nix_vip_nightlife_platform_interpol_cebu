@@ -61,6 +61,20 @@ type AssignmentTarget =
 const DRAWER_PEEK_HEIGHT = 122;
 const NIX_PLATFORM_FEE_RATE = 0.025;
 
+const UNASSIGNED_SERVER_PROFILE: FloorServerProfile = {
+  id: 'unassigned',
+  key: '' as FloorServerKey,
+  name: 'Unassigned',
+  fullName: 'Unassigned',
+  role: 'Unassigned',
+  avatarUrl: null,
+  initials: '—',
+  accentGradient: 'from-slate-700/70 via-slate-800/70 to-slate-900/70',
+  baseRating: 0,
+  baseRatingCount: 0,
+  baseClosedBooths: 0,
+};
+
 function ServerAvatar({
   server,
   size = 'md',
@@ -215,6 +229,28 @@ export function GmCommandDeck({
     });
   }, [isDemoVenue, venueMembers]);
 
+  const resolveBoothServer = useMemo(() => {
+    return (boothCode: string): FloorServerProfile => {
+      if (isDemoVenue) {
+        return getAssignedServerForBooth(boothCode, floorAssignments);
+      }
+      const code = normalizeBoothCode(boothCode);
+      const assignedKey = floorAssignments?.[code];
+      if (!assignedKey) {
+        return UNASSIGNED_SERVER_PROFILE;
+      }
+      const lower = String(assignedKey).trim().toLowerCase();
+      const matched = activeServerProfiles.find(
+        (s) =>
+          s.key.toLowerCase() === lower ||
+          s.id.toLowerCase() === lower ||
+          s.name.toLowerCase() === lower ||
+          s.fullName.toLowerCase() === lower
+      );
+      return matched || UNASSIGNED_SERVER_PROFILE;
+    };
+  }, [activeServerProfiles, floorAssignments, isDemoVenue]);
+
   // Map booths with live status & revenue (strictly scoped to tenant when !isDemoVenue)
   const gmBooths = useMemo(() => {
     const byCode = new Map(
@@ -260,21 +296,7 @@ export function GmCommandDeck({
         hasPendingPage ||
         isSettled;
 
-      const assignedServer = isDemoVenue
-        ? getAssignedServerForBooth(code, floorAssignments)
-        : activeServerProfiles[0] || {
-            id: 'unassigned',
-            key: 'marco' as FloorServerKey,
-            name: 'Unassigned',
-            fullName: 'Unassigned',
-            role: 'Server',
-            avatarUrl: null,
-            initials: '--',
-            accentGradient: 'from-slate-600 to-slate-700',
-            baseRating: 5.0,
-            baseRatingCount: 0,
-            baseClosedBooths: 0,
-          };
+      const assignedServer = resolveBoothServer(code);
       const spendPhp = table?.currentSpendPhp ?? 0;
       const depositPhp = isActive ? (table?.depositPhp ?? 5000) : 0;
 
@@ -515,11 +537,12 @@ export function GmCommandDeck({
   // Per-server stats (assigned booths, live ratings, closed booths, total VIP sales)
   const serverRosterStats = useMemo(() => {
     return activeServerProfiles.map((server) => {
-      const assignedCodes = isDemoVenue
-        ? INTERPOL_GM_BOOTH_CODES.filter(
-            (code) => getAssignedServerForBooth(code, floorAssignments).key === server.key
-          )
-        : [];
+      const boothList = isDemoVenue
+        ? INTERPOL_GM_BOOTH_CODES
+        : gmBooths.map((b) => b.code);
+      const assignedCodes = boothList.filter(
+        (code) => resolveBoothServer(code).key === server.key
+      );
 
       // Compute VIP sales attributed either by ticket.staff_name OR by booth assignment
       const serverBoothSet = new Set(assignedCodes);
@@ -1326,31 +1349,35 @@ export function GmCommandDeck({
                     </button>
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    {INTERPOL_FLOOR_SERVERS.map((server) => {
-                      const current =
-                        getAssignedServerForBooth(quickMapBoothCode, floorAssignments).key ===
-                        server.key;
-                      return (
-                        <button
-                          key={server.key}
-                          type="button"
-                          onClick={() => void handleQuickAssignFromMap(quickMapBoothCode, server.key)}
-                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold transition-all active:scale-95 ${
-                            current
-                              ? 'bg-amber-400/20 border-amber-300/70 text-amber-100'
-                              : 'bg-white/[0.05] hover:bg-purple-500/25 border-purple-400/25 text-purple-100'
-                          }`}
-                        >
-                          <ServerAvatar
-                            server={server}
-                            size="xs"
-                            failedAvatars={failedAvatars}
-                            onAvatarError={handleAvatarError}
-                          />
-                          <span>{server.name}</span>
-                        </button>
-                      );
-                    })}
+                    {activeServerProfiles.length === 0 ? (
+                      <span className="text-[11px] text-purple-300/70 py-1">
+                        No staff members in venue roster yet
+                      </span>
+                    ) : (
+                      activeServerProfiles.map((server) => {
+                        const current = resolveBoothServer(quickMapBoothCode).key === server.key;
+                        return (
+                          <button
+                            key={server.key}
+                            type="button"
+                            onClick={() => void handleQuickAssignFromMap(quickMapBoothCode, server.key)}
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold transition-all active:scale-95 ${
+                              current
+                                ? 'bg-amber-400/20 border-amber-300/70 text-amber-100'
+                                : 'bg-white/[0.05] hover:bg-purple-500/25 border-purple-400/25 text-purple-100'
+                            }`}
+                          >
+                            <ServerAvatar
+                              server={server}
+                              size="xs"
+                              failedAvatars={failedAvatars}
+                              onAvatarError={handleAvatarError}
+                            />
+                            <span>{server.name}</span>
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}
@@ -1785,9 +1812,7 @@ export function GmCommandDeck({
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-3">
               {INTERPOL_FLOOR_SECTIONS.map((section) => {
                 const sectionServers = new Set(
-                  section.boothCodes.map(
-                    (code) => getAssignedServerForBooth(code, floorAssignments).name
-                  )
+                  section.boothCodes.map((code) => resolveBoothServer(code).name)
                 );
                 const unifiedHost =
                   sectionServers.size === 1 ? Array.from(sectionServers)[0] : 'Mixed';
@@ -1829,7 +1854,7 @@ export function GmCommandDeck({
 
                     <div className="grid grid-cols-2 gap-2">
                       {section.boothCodes.map((code) => {
-                        const server = getAssignedServerForBooth(code, floorAssignments);
+                        const server = resolveBoothServer(code);
                         const boothInfo = gmBooths.find((b) => b.code === code);
                         const belongsToBrush =
                           activeBrushServer !== null && server.key === activeBrushServer.key;
@@ -2034,60 +2059,62 @@ export function GmCommandDeck({
                 </div>
 
                 <div className="space-y-1.5">
-                  {INTERPOL_FLOOR_SERVERS.map((server) => {
-                    const ratingSummary = getServerRatingSummary(server.key);
-                    const isCurrent =
-                      drawerAssignTarget.kind === 'booth'
-                        ? getAssignedServerForBooth(
-                            drawerAssignTarget.code,
-                            floorAssignments
-                          ).key === server.key
-                        : drawerAssignTarget.boothCodes.every(
-                            (code) =>
-                              getAssignedServerForBooth(code, floorAssignments).key === server.key
-                          );
+                  {activeServerProfiles.length === 0 ? (
+                    <p className="text-xs text-purple-200/75 py-4 text-center">
+                      No staff members added yet. Add staff in Settings → Team to assign tables.
+                    </p>
+                  ) : (
+                    activeServerProfiles.map((server) => {
+                      const ratingSummary = getServerRatingSummary(server.key);
+                      const isCurrent =
+                        drawerAssignTarget.kind === 'booth'
+                          ? resolveBoothServer(drawerAssignTarget.code).key === server.key
+                          : drawerAssignTarget.boothCodes.every(
+                              (code) => resolveBoothServer(code).key === server.key
+                            );
 
-                    return (
-                      <button
-                        key={server.key}
-                        type="button"
-                        onClick={() => void handleAssignFromDrawer(server.key)}
-                        className={`w-full rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2 transition-all active:scale-[0.98] ${
-                          isCurrent
-                            ? 'bg-amber-500/18 border-amber-300/65 text-white'
-                            : 'bg-white/[0.04] hover:bg-purple-500/20 border-purple-400/20 text-purple-100'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <ServerAvatar
-                            server={server}
-                            size="sm"
-                            failedAvatars={failedAvatars}
-                            onAvatarError={handleAvatarError}
-                          />
-                          <div className="text-left min-w-0">
-                            <span className="font-display font-extrabold text-xs text-white block leading-none">
-                              {server.name}
-                            </span>
-                            <span className="text-[10px] text-purple-300/80 block mt-0.5">
-                              {server.role}
-                            </span>
+                      return (
+                        <button
+                          key={server.key}
+                          type="button"
+                          onClick={() => void handleAssignFromDrawer(server.key)}
+                          className={`w-full rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2 transition-all active:scale-[0.98] ${
+                            isCurrent
+                              ? 'bg-amber-500/18 border-amber-300/65 text-white'
+                              : 'bg-white/[0.04] hover:bg-purple-500/20 border-purple-400/20 text-purple-100'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ServerAvatar
+                              server={server}
+                              size="sm"
+                              failedAvatars={failedAvatars}
+                              onAvatarError={handleAvatarError}
+                            />
+                            <div className="text-left min-w-0">
+                              <span className="font-display font-extrabold text-xs text-white block leading-none">
+                                {server.name}
+                              </span>
+                              <span className="text-[10px] text-purple-300/80 block mt-0.5">
+                                {server.role}
+                              </span>
+                            </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[11px] font-bold text-amber-300 tabular-nums">
-                            ★ {ratingSummary.average.toFixed(1)}
-                          </span>
-                          {isCurrent && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-400/25 text-[9px] font-extrabold uppercase text-amber-200">
-                              Active
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] font-bold text-amber-300 tabular-nums">
+                              ★ {ratingSummary.average.toFixed(1)}
                             </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
+                            {isCurrent && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-400/25 text-[9px] font-extrabold uppercase text-amber-200">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </div>
