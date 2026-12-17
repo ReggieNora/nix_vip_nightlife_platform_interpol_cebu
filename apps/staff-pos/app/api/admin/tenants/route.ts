@@ -144,11 +144,21 @@ export async function POST(request: Request) {
       if (!cleanName) {
         return NextResponse.json({ ok: false, error: 'Venue name is required.' }, { status: 400 });
       }
-      const cleanSlug =
+      let cleanSlug =
         cleanName
           .toLowerCase()
           .replace(/[^a-z0-9-]+/g, '-')
           .replace(/(^-|-$)/g, '') || `venue-${Date.now().toString(36)}`;
+
+      const { data: existingWithSlug } = await supabase
+        .from('venues')
+        .select('id')
+        .eq('slug', cleanSlug)
+        .maybeSingle();
+      if (existingWithSlug?.id) {
+        cleanSlug = `${cleanSlug}-${Math.random().toString(36).slice(2, 6)}`;
+      }
+
       const feeRateBps = Math.max(0, Math.min(5000, Number(body.feeRateBps ?? 250)));
       const setupFeePhp = Math.max(0, Number(body.setupFeePhp ?? 0));
       const cleanOwnerEmail = body.newOwnerEmail ? body.newOwnerEmail.trim().toLowerCase() : null;
@@ -205,6 +215,7 @@ export async function POST(request: Request) {
         { onConflict: 'venue_id' }
       );
 
+      let seededTablesCount = 0;
       if (body.cloneFromDemo) {
         const { data: demoVenue } = await supabase
           .from('venues')
@@ -235,7 +246,80 @@ export async function POST(request: Request) {
             })),
             { onConflict: 'venue_id,event_night_slug,code' }
           );
+          seededTablesCount = demoTables.length;
         }
+      }
+
+      if (seededTablesCount === 0) {
+        const defaultTables = [
+          {
+            venue_id: targetVenueId,
+            event_night_slug: 'default',
+            code: "OWNER'S TABLE",
+            name: "Owner's Table",
+            zone: 'DJ',
+            capacity: 10,
+            min_spend_php: 25000,
+            deposit_php: 5000,
+            vibe: 'Stagefront Flagship',
+            status: 'available',
+            svg_x: 4,
+            svg_y: 5,
+            svg_w: 27,
+            svg_h: 18,
+          },
+          {
+            venue_id: targetVenueId,
+            event_night_slug: 'default',
+            code: 'VIP 1',
+            name: 'VIP 1',
+            zone: 'VIP',
+            capacity: 8,
+            min_spend_php: 15000,
+            deposit_php: 3000,
+            vibe: 'Main Floor VIP',
+            status: 'available',
+            svg_x: 68,
+            svg_y: 12,
+            svg_w: 24,
+            svg_h: 16,
+          },
+          {
+            venue_id: targetVenueId,
+            event_night_slug: 'default',
+            code: 'VIP 2',
+            name: 'VIP 2',
+            zone: 'VIP',
+            capacity: 8,
+            min_spend_php: 15000,
+            deposit_php: 3000,
+            vibe: 'Main Floor VIP',
+            status: 'available',
+            svg_x: 68,
+            svg_y: 34,
+            svg_w: 24,
+            svg_h: 16,
+          },
+          {
+            venue_id: targetVenueId,
+            event_night_slug: 'default',
+            code: 'VIP 3',
+            name: 'VIP 3',
+            zone: 'Couch',
+            capacity: 6,
+            min_spend_php: 10000,
+            deposit_php: 2000,
+            vibe: 'Lounge Booth',
+            status: 'available',
+            svg_x: 68,
+            svg_y: 56,
+            svg_w: 24,
+            svg_h: 16,
+          },
+        ];
+        await supabase
+          .from('floorplan_tables')
+          .upsert(defaultTables, { onConflict: 'venue_id,event_night_slug,code' });
       }
 
       return NextResponse.json({

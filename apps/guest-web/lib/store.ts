@@ -298,8 +298,8 @@ function mapSupabaseTableRow(row: Record<string, unknown>): FloorplanTable {
   };
 }
 
-export function useNixStore(selectedDate: string) {
-  const venueId = getVenueId();
+export function useNixStore(selectedDate: string, venueIdOverride?: string | null) {
+  const venueId = venueIdOverride || getVenueId();
   const demoMode = isDemoMode();
 
   const [tablesByNight, setTablesByNight] = useState<Record<string, FloorplanTable[]>>(() =>

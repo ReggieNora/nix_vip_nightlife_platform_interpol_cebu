@@ -77,22 +77,43 @@ function getTicketCompPhp(ticket: DrinkTicket): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
-function persistBarEodSummary(summary: BarEodSummary): void {
+export interface BarVenueOverride {
+  id: string;
+  name: string;
+  slug: string;
+  isDemo: boolean;
+  logoUrl?: string | null;
+}
+
+function getArchivedTicketsStorageKey(venueId: string): string {
+  return venueId === 'interpol-cebu'
+    ? ARCHIVED_TICKETS_STORAGE_KEY
+    : `${ARCHIVED_TICKETS_STORAGE_KEY}:${venueId}`;
+}
+
+function getBarEodLedgerStorageKey(venueId: string): string {
+  return venueId === 'interpol-cebu'
+    ? BAR_EOD_LEDGER_STORAGE_KEY
+    : `${BAR_EOD_LEDGER_STORAGE_KEY}:${venueId}`;
+}
+
+function persistBarEodSummary(summary: BarEodSummary, venueId = 'interpol-cebu'): void {
   if (typeof window === 'undefined') return;
   try {
-    const raw = window.localStorage.getItem(BAR_EOD_LEDGER_STORAGE_KEY);
+    const key = getBarEodLedgerStorageKey(venueId);
+    const raw = window.localStorage.getItem(key);
     const prev = raw ? (JSON.parse(raw) as BarEodSummary[]) : [];
     const next = [summary, ...(Array.isArray(prev) ? prev : [])].slice(0, 30);
-    window.localStorage.setItem(BAR_EOD_LEDGER_STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(key, JSON.stringify(next));
   } catch {
     // Ignore storage errors
   }
 }
 
-function readArchivedTicketMap(): Record<string, string> {
+function readArchivedTicketMap(venueId = 'interpol-cebu'): Record<string, string> {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(ARCHIVED_TICKETS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getArchivedTicketsStorageKey(venueId));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === 'object') {
@@ -104,10 +125,10 @@ function readArchivedTicketMap(): Record<string, string> {
   return {};
 }
 
-function writeArchivedTicketMap(map: Record<string, string>): void {
+function writeArchivedTicketMap(map: Record<string, string>, venueId = 'interpol-cebu'): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(ARCHIVED_TICKETS_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(getArchivedTicketsStorageKey(venueId), JSON.stringify(map));
   } catch {
     // Ignore storage write errors
   }
@@ -367,10 +388,61 @@ function playBumpConfirmTone(audioCtxRef: React.MutableRefObject<AudioContext | 
   }
 }
 
-export function BarDispatchKiosk() {
+export function BarDispatchKiosk({
+  venueOverride = null,
+}: {
+  venueOverride?: BarVenueOverride | null;
+} = {}) {
   const isSplashActive = useNixSplashActive();
+  const [queryVenueOverride, setQueryVenueOverride] = useState<BarVenueOverride | null>(() => {
+    if (venueOverride || typeof window === 'undefined') return null;
+    const raw = new URLSearchParams(window.location.search).get('venue');
+    const clean = (raw || '').trim().toLowerCase();
+    if (!clean) return null;
+    return {
+      id: clean,
+      name: clean === 'interpol-cebu' ? 'Interpol' : clean,
+      slug: clean,
+      isDemo: clean === 'interpol-cebu',
+      logoUrl: null,
+    };
+  });
+
+  useEffect(() => {
+    if (venueOverride || typeof window === 'undefined') return;
+    const raw = new URLSearchParams(window.location.search).get('venue');
+    const clean = (raw || '').trim().toLowerCase();
+    if (!clean) return;
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void supabase
+      .from('venues')
+      .select('id, name, slug, is_demo, logo_url')
+      .eq('slug', clean)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        setQueryVenueOverride({
+          id: String(data.id),
+          name: String(data.name),
+          slug: String(data.slug || data.id),
+          isDemo: Boolean(data.is_demo),
+          logoUrl: data.logo_url ? String(data.logo_url) : null,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [venueOverride]);
+
+  const activeVenue = venueOverride ?? queryVenueOverride;
+  const scopedVenueId = activeVenue?.id || INTERPOL_CEBU_BRAND.venueId;
+  const scopedVenueSlug = activeVenue?.slug || 'interpol-cebu';
+  const isDemoVenue = activeVenue ? activeVenue.isDemo : true;
+
   const barPush = usePushNotifications({ appType: 'bar' });
-  const { items: liveMenuCatalog, toggleItemAvailability } = useLiveMenuCatalog();
+  const { items: liveMenuCatalog, toggleItemAvailability } = useLiveMenuCatalog(scopedVenueSlug);
   const [floorDrawerOpen, setFloorDrawerOpen] = useState(false);
   const [stock86DrawerOpen, setStock86DrawerOpen] = useState(false);
   const stock86DragStartYRef = useRef<number | null>(null);
@@ -384,8 +456,8 @@ export function BarDispatchKiosk() {
     recallTicket,
     resetDemoSession,
   } = useLiveTickets({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
-    seedDemoTickets: DEMO_SEED_TICKETS,
+    venueId: scopedVenueId,
+    seedDemoTickets: isDemoVenue ? DEMO_SEED_TICKETS : [],
     pollIntervalMs: 2000,
   });
 
@@ -398,7 +470,7 @@ export function BarDispatchKiosk() {
     markShiftReconciled,
     reopenShift,
   } = useVenueShift({
-    venueId: INTERPOL_CEBU_BRAND.venueId,
+    venueId: scopedVenueId,
     pollIntervalMs: 3000,
   });
 
@@ -425,8 +497,8 @@ export function BarDispatchKiosk() {
   const [archivedTicketMap, setArchivedTicketMap] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setArchivedTicketMap(readArchivedTicketMap());
-  }, []);
+    setArchivedTicketMap(readArchivedTicketMap(scopedVenueId));
+  }, [scopedVenueId]);
 
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -852,7 +924,7 @@ export function BarDispatchKiosk() {
         topItems: reconcileTotals.topItems,
       };
 
-      persistBarEodSummary(summary);
+      persistBarEodSummary(summary, scopedVenueId);
       setLockedEodSummary(summary);
 
       const keysToArchive = recentlyBumpedTickets.map((t) => t.idempotency_key);
@@ -861,7 +933,7 @@ export function BarDispatchKiosk() {
         for (const key of keysToArchive) {
           nextArchived[key] = closedAtIso;
         }
-        writeArchivedTicketMap(nextArchived);
+        writeArchivedTicketMap(nextArchived, scopedVenueId);
         setArchivedTicketMap(nextArchived);
 
         try {
@@ -881,7 +953,7 @@ export function BarDispatchKiosk() {
       showToast(`Bar shift reconciled & locked by ${authorizedBy}`);
       return summary;
     },
-    [archivedTicketMap, markShiftReconciled, recentlyBumpedTickets, reconcileTotals, showToast]
+    [archivedTicketMap, markShiftReconciled, recentlyBumpedTickets, reconcileTotals, scopedVenueId, showToast]
   );
 
   // Recall bumped ticket back to 'preparing' in Supabase & focus it in the Hero Orb
@@ -894,7 +966,7 @@ export function BarDispatchKiosk() {
         if (!prev[ticket.idempotency_key]) return prev;
         const next = { ...prev };
         delete next[ticket.idempotency_key];
-        writeArchivedTicketMap(next);
+        writeArchivedTicketMap(next, scopedVenueId);
         return next;
       });
       await recallTicket(ticket.idempotency_key);
@@ -902,7 +974,7 @@ export function BarDispatchKiosk() {
       setClearedDrawerOpen(false);
       showToast(`Recalled Booth ${ticket.table_id} back to well`);
     },
-    [recallTicket, showToast]
+    [recallTicket, scopedVenueId, showToast]
   );
 
   // End-of-Night Archive: stamps archived_at in Supabase (if column exists) & localStorage so board starts fresh without deleting history
@@ -919,7 +991,7 @@ export function BarDispatchKiosk() {
       for (const key of keysToArchive) {
         next[key] = nowIso;
       }
-      writeArchivedTicketMap(next);
+      writeArchivedTicketMap(next, scopedVenueId);
       return next;
     });
 
@@ -936,7 +1008,7 @@ export function BarDispatchKiosk() {
     }
 
     showToast(`Archived ${keysToArchive.length} shift ticket${keysToArchive.length === 1 ? '' : 's'} — Ready for next night`);
-  }, [recentlyBumpedTickets, showToast]);
+  }, [recentlyBumpedTickets, scopedVenueId, showToast]);
 
   // Keyboard Space shortcut -> executes current step on focused ticket (Accept receipt -> Mark ready)
   useEffect(() => {
@@ -1018,10 +1090,10 @@ export function BarDispatchKiosk() {
     setClearedDrawerOpen(false);
     setIsHistoryOpen(false);
     setArchivedTicketMap({});
-    writeArchivedTicketMap({});
+    writeArchivedTicketMap({}, scopedVenueId);
     seenActiveKeysRef.current.clear();
     showToast('Bar queue & shift reset');
-  }, [reopenShift, resetDemoSession, showToast]);
+  }, [reopenShift, resetDemoSession, scopedVenueId, showToast]);
 
   const cancelLastCallHold = useCallback(() => {
     if (holdRafRef.current !== null) {
@@ -1217,20 +1289,52 @@ export function BarDispatchKiosk() {
               className="absolute inset-0 flex flex-col items-center justify-center text-center"
               style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
             >
-              <h1 className="leading-none flex items-center justify-center">
-                <img
-                  data-header-logo
-                  src="/interpol-logo.png"
-                  alt="Interpol"
-                  width={224}
-                  height={102}
-                  loading="eager"
-                  decoding="sync"
-                  style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
-                  className={`w-48 sm:w-56 h-auto object-contain drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)] ${
-                    isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
-                  }`}
-                />
+              <h1 className="leading-none flex flex-col items-center justify-center">
+                {activeVenue && !activeVenue.isDemo ? (
+                  activeVenue.logoUrl ? (
+                    <>
+                      <img
+                        data-header-logo
+                        src={activeVenue.logoUrl}
+                        alt={activeVenue.name}
+                        className={`max-h-10 max-w-[200px] w-auto object-contain drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)] ${
+                          isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                        }`}
+                      />
+                      <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.26em] text-purple-200/75">
+                        {activeVenue.name} • BAR
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        data-header-logo
+                        className={`text-2xl font-black tracking-[0.28em] text-white drop-shadow-[0_0_16px_rgba(168,85,247,0.45)] ${
+                          isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                        }`}
+                      >
+                        NIX
+                      </span>
+                      <span className="mt-0.5 text-[9px] font-bold uppercase tracking-[0.26em] text-purple-200/75">
+                        {activeVenue.name} • BAR
+                      </span>
+                    </>
+                  )
+                ) : (
+                  <img
+                    data-header-logo
+                    src="/interpol-logo.png"
+                    alt="Interpol"
+                    width={224}
+                    height={102}
+                    loading="eager"
+                    decoding="sync"
+                    style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                    className={`w-48 sm:w-56 h-auto object-contain drop-shadow-[0_2px_12px_rgba(9,5,18,0.95)] ${
+                      isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  />
+                )}
               </h1>
             </div>
           </div>

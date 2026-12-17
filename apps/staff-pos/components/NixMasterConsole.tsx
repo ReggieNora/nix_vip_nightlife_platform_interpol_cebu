@@ -52,6 +52,18 @@ export function NixMasterConsole({
   const [customFlagKey, setCustomFlagKey] = useState('');
   const [busyVenueId, setBusyVenueId] = useState<string | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
+  const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
+
+  const handleCopyVenueUrl = async (key: string, url: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrlKey(key);
+      onToast?.(`Copied ${label}`);
+      setTimeout(() => setCopiedUrlKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {
+      onToast?.(`Copy failed — ${url}`);
+    }
+  };
 
   // Drawer drag gesture state (1:1 with GmCommandDeck)
   const [dragOffsetPx, setDragOffsetPx] = useState<number | null>(null);
@@ -708,6 +720,88 @@ export function NixMasterConsole({
                               )}
                             </div>
                           )}
+
+                          {/* COPYABLE VENUE SURFACE URLS */}
+                          <div className="space-y-1.5 pt-1 border-t border-white/10">
+                            <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/80 block">
+                              Venue Surface URLs
+                            </span>
+                            {(() => {
+                              const guestBase = (
+                                process.env.NEXT_PUBLIC_GUEST_APP_URL || ''
+                              ).replace(/\/$/, '');
+                              const barBase = (
+                                process.env.NEXT_PUBLIC_BAR_APP_URL || ''
+                              ).replace(/\/$/, '');
+                              const posBase =
+                                typeof window !== 'undefined' ? window.location.origin : '';
+                              const guestUrl = guestBase
+                                ? `${guestBase}/book/${venue.slug}`
+                                : `/book/${venue.slug}`;
+                              const barUrl = barBase
+                                ? `${barBase}/${venue.slug}`
+                                : `/${venue.slug} (Bar App)`;
+                              const posUrl = posBase
+                                ? `${posBase}/?venue=${venue.slug}`
+                                : `/?venue=${venue.slug}`;
+                              const links = [
+                                {
+                                  key: `${venue.id}-guest`,
+                                  label: 'Guest Booking',
+                                  url: guestUrl,
+                                  copyValue: guestBase
+                                    ? `${guestBase}/book/${venue.slug}`
+                                    : `/book/${venue.slug}`,
+                                },
+                                {
+                                  key: `${venue.id}-bar`,
+                                  label: 'Bar Dispatch',
+                                  url: barUrl,
+                                  copyValue: barBase
+                                    ? `${barBase}/${venue.slug}`
+                                    : `/${venue.slug}`,
+                                },
+                                {
+                                  key: `${venue.id}-pos`,
+                                  label: 'Staff / Owner POS',
+                                  url: posUrl,
+                                  copyValue: posUrl,
+                                },
+                              ];
+                              return (
+                                <div className="space-y-1">
+                                  {links.map((item) => (
+                                    <div
+                                      key={item.key}
+                                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#080412] border border-purple-400/20"
+                                    >
+                                      <div className="min-w-0">
+                                        <span className="text-[9px] font-bold uppercase tracking-wider text-purple-300/75 block">
+                                          {item.label}
+                                        </span>
+                                        <span className="text-[10.5px] font-mono text-purple-100 truncate block">
+                                          {item.url}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleCopyVenueUrl(
+                                            item.key,
+                                            item.copyValue,
+                                            `${item.label} URL`
+                                          )
+                                        }
+                                        className="shrink-0 px-2.5 py-1 rounded-md bg-purple-600/35 hover:bg-purple-600/55 border border-purple-400/40 text-[10px] font-extrabold text-white cursor-pointer"
+                                      >
+                                        {copiedUrlKey === item.key ? 'Copied ✓' : 'Copy'}
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })()}
+                          </div>
 
                           {/* DYNAMIC FEATURE FLAGS */}
                           <div className="space-y-1.5">

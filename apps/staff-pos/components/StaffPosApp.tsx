@@ -467,6 +467,7 @@ export function StaffPosApp() {
   const [selectedRef, setSelectedRef] = useState('marco');
   const [customRef, setCustomRef] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedSurfaceUrlKey, setCopiedSurfaceUrlKey] = useState<string | null>(null);
   const [liveCopyAnnouncement, setLiveCopyAnnouncement] = useState('');
   const lastCopyMsgRef = useRef('');
 
@@ -576,6 +577,20 @@ export function StaffPosApp() {
       authSub.subscription.unsubscribe();
     };
   }, [tenantHydrated, tenantVenues]);
+
+  // Support ?venue=<slug> query parameter on POS launch so direct venue POS links open that venue
+  useEffect(() => {
+    if (typeof window === 'undefined' || !tenantHydrated || tenantVenues.length === 0) return;
+    const raw = new URLSearchParams(window.location.search).get('venue');
+    const clean = (raw || '').trim().toLowerCase();
+    if (!clean) return;
+    const matched = tenantVenues.find(
+      (v) => v.slug.toLowerCase() === clean || v.id.toLowerCase() === clean
+    );
+    if (matched && matched.id !== activeTenantVenueId) {
+      setActiveTenantVenueId(matched.id);
+    }
+  }, [activeTenantVenueId, tenantHydrated, tenantVenues]);
 
   // Persist active venue, mode, and tab to Supabase + localStorage whenever changed
   useEffect(() => {
@@ -1591,7 +1606,7 @@ export function StaffPosApp() {
     items: liveMenuCatalog,
     outOfStockSlugs: liveMenuOutOfStockSlugs,
     toggleItemAvailability: toggleMenuAvailability,
-  } = useLiveMenuCatalog();
+  } = useLiveMenuCatalog(activeTenantVenue?.slug || 'interpol-cebu');
 
   // Keep Staff POS 86'd SKUs synced in real time with Bar Display Quick 86 & Supabase menu_items
   useEffect(() => {
@@ -3597,6 +3612,79 @@ export function StaffPosApp() {
                 >
                   {activeTenantVenue?.logo_url ? 'Replace' : 'Upload'}
                 </button>
+              </div>
+            )}
+
+            {activeTenantVenue?.slug && (
+              <div className="p-2.5 rounded-lg bg-[#080412] border border-purple-400/25 space-y-1.5">
+                <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/80 block">
+                  Venue Surface URLs
+                </span>
+                {(() => {
+                  const slug = activeTenantVenue.slug;
+                  const guestBase = (
+                    process.env.NEXT_PUBLIC_GUEST_APP_URL || ''
+                  ).replace(/\/$/, '');
+                  const barBase = (
+                    process.env.NEXT_PUBLIC_BAR_APP_URL || ''
+                  ).replace(/\/$/, '');
+                  const posBase =
+                    typeof window !== 'undefined' ? window.location.origin : '';
+                  const links = [
+                    {
+                      key: 'guest',
+                      label: 'Guest Booking',
+                      url: guestBase ? `${guestBase}/book/${slug}` : `/book/${slug}`,
+                    },
+                    {
+                      key: 'bar',
+                      label: 'Bar Dispatch',
+                      url: barBase ? `${barBase}/${slug}` : `/${slug}`,
+                    },
+                    {
+                      key: 'pos',
+                      label: 'Staff / Owner POS',
+                      url: posBase ? `${posBase}/?venue=${slug}` : `/?venue=${slug}`,
+                    },
+                  ];
+                  return links.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#120A24] border border-white/10"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-purple-300/75 block">
+                          {item.label}
+                        </span>
+                        <span className="text-[10.5px] font-mono text-purple-100 truncate block">
+                          {item.url}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(item.url);
+                            setCopiedSurfaceUrlKey(item.key);
+                            showToast(`Copied ${item.label} URL`, 'success');
+                            setTimeout(
+                              () =>
+                                setCopiedSurfaceUrlKey((prev) =>
+                                  prev === item.key ? null : prev
+                                ),
+                              1800
+                            );
+                          } catch {
+                            showToast(`Copy failed — ${item.url}`, 'warn');
+                          }
+                        }}
+                        className="shrink-0 px-2.5 py-1 rounded-md bg-purple-600/35 hover:bg-purple-600/55 border border-purple-400/40 text-[10px] font-extrabold text-white cursor-pointer"
+                      >
+                        {copiedSurfaceUrlKey === item.key ? 'Copied ✓' : 'Copy'}
+                      </button>
+                    </div>
+                  ));
+                })()}
               </div>
             )}
 

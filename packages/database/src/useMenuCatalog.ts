@@ -104,10 +104,22 @@ function mapRowToCatalogItem(row: MenuItemRow, idx: number): DrinkCatalogItem {
   };
 }
 
-function readLocal86Overrides(): Record<string, boolean> {
+function getMenu86StorageKey(venueId: string): string {
+  return `${MENU_86_STORAGE_KEY}:${venueId}`;
+}
+
+function getMenu86ChannelName(venueId: string): string {
+  return `${MENU_86_CHANNEL_NAME}:${venueId}`;
+}
+
+function getMenu86LocalEvent(venueId: string): string {
+  return `${MENU_86_LOCAL_EVENT}:${venueId}`;
+}
+
+function readLocal86Overrides(venueId: string): Record<string, boolean> {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(MENU_86_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getMenu86StorageKey(venueId));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, boolean>;
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -116,13 +128,13 @@ function readLocal86Overrides(): Record<string, boolean> {
   }
 }
 
-function writeLocal86Overrides(overrides: Record<string, boolean>): void {
+function writeLocal86Overrides(overrides: Record<string, boolean>, venueId: string): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(MENU_86_STORAGE_KEY, JSON.stringify(overrides));
-    window.dispatchEvent(new CustomEvent(MENU_86_LOCAL_EVENT, { detail: overrides }));
+    window.localStorage.setItem(getMenu86StorageKey(venueId), JSON.stringify(overrides));
+    window.dispatchEvent(new CustomEvent(getMenu86LocalEvent(venueId), { detail: overrides }));
     if ('BroadcastChannel' in window) {
-      const bc = new BroadcastChannel(MENU_86_CHANNEL_NAME);
+      const bc = new BroadcastChannel(getMenu86ChannelName(venueId));
       bc.postMessage({ type: 'MENU_86_UPDATE', overrides });
       bc.close();
     }
@@ -152,15 +164,15 @@ function applyAvailabilityOverrides(
   });
 }
 
-let cachedRemoteMenu: DrinkCatalogItem[] | null = null;
+const cachedRemoteMenuByVenue: Record<string, DrinkCatalogItem[]> = {};
 let remoteMenuUnavailable = false;
 
 /**
- * Returns Interpol Cebu's complete menu catalog immediately from local fallback,
+ * Returns a venue's complete menu catalog immediately from local fallback,
  * hydrates live from Supabase `public.menu_items`, subscribes to Realtime 86 changes,
  * and exposes `toggleItemAvailability(slug)` syncing both `is_available` and `eighty_sixed`.
  */
-export function useLiveMenuCatalog(): {
+export function useLiveMenuCatalog(venueId = 'interpol-cebu'): {
   items: DrinkCatalogItem[];
   outOfStockSlugs: Record<string, true>;
   source: 'fallback' | 'supabase';
@@ -169,37 +181,48 @@ export function useLiveMenuCatalog(): {
     nextAvailable?: boolean
   ) => Promise<ToggleAvailabilityResult>;
 } {
+  const normalizedVenueId = venueId?.trim() || 'interpol-cebu';
   const [baseItems, setBaseItems] = useState<DrinkCatalogItem[]>(
-    () => cachedRemoteMenu ?? INTERPOL_MENU_CATALOG
+    () => cachedRemoteMenuByVenue[normalizedVenueId] ?? INTERPOL_MENU_CATALOG
   );
   const [overrides, setOverrides] = useState<Record<string, boolean>>(() =>
-    readLocal86Overrides()
+    readLocal86Overrides(normalizedVenueId)
   );
   const [source, setSource] = useState<'fallback' | 'supabase'>(() =>
-    cachedRemoteMenu ? 'supabase' : 'fallback'
+    cachedRemoteMenuByVenue[normalizedVenueId] ? 'supabase' : 'fallback'
   );
 
-  // Sync local overrides across tabs & components
+  useEffect(() => {
+    setBaseItems(cachedRemoteMenuByVenue[normalizedVenueId] ?? INTERPOL_MENU_CATALOG);
+    setOverrides(readLocal86Overrides(normalizedVenueId));
+    setSource(cachedRemoteMenuByVenue[normalizedVenueId] ? 'supabase' : 'fallback');
+  }, [normalizedVenueId]);
+
+  // Sync local overrides across tabs & components for this venue
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    setOverrides(readLocal86Overrides());
+    setOverrides(readLocal86Overrides(normalizedVenueId));
+
+    const storageKey = getMenu86StorageKey(normalizedVenueId);
+    const localEvent = getMenu86LocalEvent(normalizedVenueId);
+    const channelName = getMenu86ChannelName(normalizedVenueId);
 
     const handleLocalEvent = () => {
-      setOverrides(readLocal86Overrides());
+      setOverrides(readLocal86Overrides(normalizedVenueId));
     };
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === MENU_86_STORAGE_KEY) {
-        setOverrides(readLocal86Overrides());
+      if (e.key === storageKey) {
+        setOverrides(readLocal86Overrides(normalizedVenueId));
       }
     };
 
-    window.addEventListener(MENU_86_LOCAL_EVENT, handleLocalEvent);
+    window.addEventListener(localEvent, handleLocalEvent);
     window.addEventListener('storage', handleStorage);
 
     let bc: BroadcastChannel | null = null;
     if ('BroadcastChannel' in window) {
       try {
-        bc = new BroadcastChannel(MENU_86_CHANNEL_NAME);
+        bc = new BroadcastChannel(channelName);
         bc.onmessage = (event) => {
           const msg = event.data as {
             type?: string;
@@ -215,11 +238,11 @@ export function useLiveMenuCatalog(): {
     }
 
     return () => {
-      window.removeEventListener(MENU_86_LOCAL_EVENT, handleLocalEvent);
+      window.removeEventListener(localEvent, handleLocalEvent);
       window.removeEventListener('storage', handleStorage);
       bc?.close();
     };
-  }, []);
+  }, [normalizedVenueId]);
 
   // Hydrate all menu_items from Supabase & subscribe to live Realtime 86 updates
   useEffect(() => {
@@ -227,6 +250,13 @@ export function useLiveMenuCatalog(): {
     if (!supabase) return;
 
     let cancelled = false;
+    const isDefaultInterpol = normalizedVenueId === 'interpol-cebu';
+
+    const rowBelongsToVenue = (row: { venue_slug?: string | null }) => {
+      const rowVenue = row.venue_slug ? String(row.venue_slug).trim() : '';
+      if (!rowVenue) return isDefaultInterpol;
+      return rowVenue === normalizedVenueId;
+    };
 
     const fetchRemoteMenu = async () => {
       if (remoteMenuUnavailable) return;
@@ -248,7 +278,14 @@ export function useLiveMenuCatalog(): {
           return;
         }
 
-        const remoteRows = (data as MenuItemRow[]).map(mapRowToCatalogItem);
+        const scopedRows = (data as (MenuItemRow & { venue_slug?: string | null })[]).filter(
+          rowBelongsToVenue
+        );
+        if (scopedRows.length === 0) {
+          return;
+        }
+
+        const remoteRows = scopedRows.map(mapRowToCatalogItem);
 
         // Merge remote Supabase rows onto the full Interpol catalog by BOTH slug and normalized name
         const matchedRemoteSlugs = new Set<string>();
@@ -275,12 +312,12 @@ export function useLiveMenuCatalog(): {
           }
         }
 
-        cachedRemoteMenu = merged;
+        cachedRemoteMenuByVenue[normalizedVenueId] = merged;
         setBaseItems(merged);
         setSource('supabase');
 
         // Overlay authoritative Supabase availability states into local overrides
-        const syncedOverrides: Record<string, boolean> = { ...readLocal86Overrides() };
+        const syncedOverrides: Record<string, boolean> = { ...readLocal86Overrides(normalizedVenueId) };
         for (const item of merged) {
           if (matchedRemoteSlugs.has(item.slug) || remoteRows.some((r) => menuKeysMatch(item, r))) {
             const avail = !isItemOutOfStock(item);
@@ -305,7 +342,7 @@ export function useLiveMenuCatalog(): {
       }
     }, 4000);
 
-    const uniqueChannelName = `nix_menu_items_86_${Date.now()}_${Math.random()
+    const uniqueChannelName = `nix_menu_items_86_${normalizedVenueId}_${Date.now()}_${Math.random()
       .toString(36)
       .slice(2, 9)}`;
     const channel = supabase
@@ -314,8 +351,9 @@ export function useLiveMenuCatalog(): {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'menu_items' },
         (payload) => {
-          const row = payload.new as Partial<MenuItemRow>;
+          const row = payload.new as Partial<MenuItemRow> & { venue_slug?: string | null };
           if (!row?.slug && !row?.id && !row?.name) return;
+          if (!rowBelongsToVenue(row)) return;
           const nextAvail =
             row.eighty_sixed === true ? false : row.is_available !== false;
 
@@ -330,7 +368,7 @@ export function useLiveMenuCatalog(): {
               : row.slug
                 ? [...prev, mapRowToCatalogItem(row as MenuItemRow, prev.length)]
                 : prev;
-            cachedRemoteMenu = next;
+            cachedRemoteMenuByVenue[normalizedVenueId] = next;
             return next;
           });
           setOverrides((prev) => {
@@ -349,7 +387,7 @@ export function useLiveMenuCatalog(): {
       window.clearInterval(pollId);
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [normalizedVenueId]);
 
   const items = useMemo(
     () => applyAvailabilityOverrides(baseItems, overrides),
@@ -383,11 +421,11 @@ export function useLiveMenuCatalog(): {
       const resolvedSlug = current?.slug || slug;
 
       const nextOverrides = {
-        ...readLocal86Overrides(),
+        ...readLocal86Overrides(normalizedVenueId),
         [resolvedSlug]: targetAvailable,
       };
       setOverrides(nextOverrides);
-      writeLocal86Overrides(nextOverrides);
+      writeLocal86Overrides(nextOverrides, normalizedVenueId);
 
       setBaseItems((prev) => {
         const next = prev.map((it) =>
@@ -399,8 +437,8 @@ export function useLiveMenuCatalog(): {
               }
             : it
         );
-        if (cachedRemoteMenu) {
-          cachedRemoteMenu = next;
+        if (cachedRemoteMenuByVenue[normalizedVenueId]) {
+          cachedRemoteMenuByVenue[normalizedVenueId] = next;
         }
         return next;
       });
@@ -418,6 +456,7 @@ export function useLiveMenuCatalog(): {
       // Explicitly map only known database columns (never spread raw client `item`)
       const payload: Record<string, unknown> = {
         slug: resolvedSlug,
+        venue_slug: normalizedVenueId,
         name: current?.name || resolvedSlug,
         category: current?.category || 'whisky',
         bottle_price: current?.bottle_price ?? current?.unit_price_php ?? 0,
@@ -495,7 +534,7 @@ export function useLiveMenuCatalog(): {
         };
       }
     },
-    [items]
+    [items, normalizedVenueId]
   );
 
   return { items, outOfStockSlugs, source, toggleItemAvailability };

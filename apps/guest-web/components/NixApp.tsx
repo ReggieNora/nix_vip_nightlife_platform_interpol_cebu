@@ -33,13 +33,26 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
   const [appMode, setAppMode] = useState<AppMode>('guest');
   const [selectedDate, setSelectedDate] = useState<string>('sat-5');
   const [promoterRef, setPromoterRef] = useState<string>('marco');
-  const { venues: tenantVenues } = useMultiTenantPlatform({ enabled: Boolean(venueOverride) });
-  const liveMatchedVenue = venueOverride
-    ? tenantVenues.find((v) => v.slug === venueOverride.slug || v.id === venueOverride.id)
+  const [queryVenueSlug, setQueryVenueSlug] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get('venue')?.trim().toLowerCase();
+    if (v) setQueryVenueSlug(v);
+  }, []);
+  const targetSlug = venueOverride?.slug || queryVenueSlug;
+  const { venues: tenantVenues } = useMultiTenantPlatform({ enabled: Boolean(targetSlug) });
+  const liveMatchedVenue = targetSlug
+    ? tenantVenues.find((v) => v.slug === targetSlug || v.id === targetSlug)
     : null;
+  const resolvedVenueId = liveMatchedVenue?.id || venueOverride?.id || undefined;
   const resolvedVenueName = liveMatchedVenue?.name || venueOverride?.name || 'Interpol';
   const resolvedLogoUrl = liveMatchedVenue?.logo_url ?? venueOverride?.logoUrl ?? null;
-  const resolvedIsDemo = liveMatchedVenue ? liveMatchedVenue.is_demo : venueOverride ? venueOverride.isDemo : true;
+  const resolvedIsDemo = liveMatchedVenue
+    ? liveMatchedVenue.is_demo
+    : venueOverride
+      ? venueOverride.isDemo
+      : !queryVenueSlug;
 
   // Unified Reservation Modal & Checked-In Concierge states
   const [reservationModalOpen, setReservationModalOpen] = useState(false);
@@ -69,7 +82,7 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastCounterRef = useRef(0);
 
-  const store = useNixStore(selectedDate);
+  const store = useNixStore(selectedDate, resolvedVenueId);
   const isCheckedInPass = isBookingCheckedIn(store.activeBooking);
   // Checked-In Stage 3 uses VipPassOverlay; pre-check-in reservations live inside UnifiedReservationModal (View D)
   const effectiveShowVipPass =
