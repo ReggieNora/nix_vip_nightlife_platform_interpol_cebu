@@ -44,7 +44,7 @@ export function normalizeNightlyPhase(value: unknown): NightlyPhase {
   const lower = String(value || 'pre_open').trim().toLowerCase();
   if (lower === 'staff_assignments') return 'staff_assignments';
   if (lower === 'open') return 'open';
-  if (lower === 'reconciliation') return 'reconciliation';
+  if (lower === 'reconciliation' || lower === 'reconcile') return 'reconciliation';
   return 'pre_open';
 }
 
@@ -54,7 +54,7 @@ export function createDefaultVenueShiftState(venueId = 'interpol-cebu'): VenueSh
     venue_closing_time: '03:00',
     last_call_window_minutes: 90,
     shift_status: 'OPEN',
-    nightly_phase: venueId === 'interpol-cebu' ? 'open' : 'pre_open',
+    nightly_phase: 'pre_open',
     last_call_started_at: null,
     last_call_ends_at: null,
     reconciled_at: null,
@@ -206,9 +206,17 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
   const enabled = options.enabled ?? true;
   const demoMode = isNixDemoMode();
 
-  const [shift, setShift] = useState<VenueShiftState>(() =>
-    createDefaultVenueShiftState(venueId)
+  const [shift, setShift] = useState<VenueShiftState>(
+    () => readLocalVenueShift(venueId) ?? createDefaultVenueShiftState(venueId)
   );
+  const prevVenueIdRef = useRef(venueId);
+
+  useEffect(() => {
+    if (prevVenueIdRef.current !== venueId) {
+      prevVenueIdRef.current = venueId;
+      setShift(readLocalVenueShift(venueId) ?? createDefaultVenueShiftState(venueId));
+    }
+  }, [venueId]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const supabaseBackoffUntilRef = useRef(0);
   const rtChannelRef = useRef<

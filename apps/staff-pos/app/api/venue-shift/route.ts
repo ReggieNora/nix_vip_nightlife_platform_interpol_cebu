@@ -54,7 +54,7 @@ export async function GET(request: Request) {
       const { data, error } = await supabase
         .from('venue_shifts')
         .select(
-          'venue_id, venue_closing_time, last_call_window_minutes, shift_status, last_call_started_at, last_call_ends_at, reconciled_at, reconciled_by, updated_at'
+          'venue_id, venue_closing_time, last_call_window_minutes, shift_status, nightly_phase, last_call_started_at, last_call_ends_at, reconciled_at, reconciled_by, updated_at'
         )
         .eq('venue_id', venueId)
         .maybeSingle();

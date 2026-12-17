@@ -381,8 +381,15 @@ function buildShiftClockOutSummary(
 
 export function StaffPosApp() {
   const isSplashActive = useNixSplashActive();
-  const [staffName, setStaffName] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<StaffNavTab>('order');
+  const initialSessionMemory = useMemo(() => readLocalSessionMemory(null), []);
+  const hasSavedOAuthSession = Boolean(initialSessionMemory?.user_email);
+  const [staffName, setStaffName] = useState<string | null>(() => {
+    if (!initialSessionMemory?.user_email) return null;
+    return isSuperAdminEmail(initialSessionMemory.user_email) ? 'Nix Master' : 'Owner';
+  });
+  const [activeTab, setActiveTab] = useState<StaffNavTab>(
+    () => (initialSessionMemory?.active_tab as StaffNavTab) || (hasSavedOAuthSession ? 'owner' : 'order')
+  );
   const [selectedTableId, setSelectedTableId] = useState<string>('VVIP 1');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [orderNotes, setOrderNotes] = useState('');
@@ -400,15 +407,21 @@ export function StaffPosApp() {
   const [customerTabInitialStep, setCustomerTabInitialStep] =
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
-  const [ownerUnlocked, setOwnerUnlocked] = useState(false);
-  const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>('staff');
+  const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(() => hasSavedOAuthSession);
+  const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>(() =>
+    hasSavedOAuthSession ? 'owner' : 'staff'
+  );
   const [promoteTargetId, setPromoteTargetId] = useState<string | null>(null);
   const [promotePin, setPromotePin] = useState('');
-  const initialSessionMemory = useMemo(() => readLocalSessionMemory(null), []);
   const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(
     initialSessionMemory?.user_email ?? null
   );
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [authHydrating, setAuthHydrating] = useState<boolean>(
+    () => !hasSavedOAuthSession && Boolean(createNixSupabaseClient())
+  );
+  const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(() =>
+    Boolean(initialSessionMemory?.user_email && isSuperAdminEmail(initialSessionMemory.user_email))
+  );
   const [superAdminMode, setSuperAdminMode] = useState<'master' | 'sandbox'>(
     initialSessionMemory?.super_admin_mode ?? 'master'
   );
@@ -537,9 +550,14 @@ export function StaffPosApp() {
       }
     };
 
-    void supabase.auth.getSession().then(({ data }) => {
-      void applyOAuthEmail(data.session?.user?.email);
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        void applyOAuthEmail(data.session?.user?.email);
+      })
+      .finally(() => {
+        setAuthHydrating(false);
+      });
 
     const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
       void applyOAuthEmail(session?.user?.email);
@@ -1898,7 +1916,11 @@ export function StaffPosApp() {
 
       {/* Locked 100dvh Seamless Midnight-Purple Mobile BYOD Container (Zero Outer Border) */}
       <main className="relative h-full w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden">
-        {!staffName ? (
+        {authHydrating && !staffName ? (
+          <div className="flex-1 flex items-center justify-center bg-[#07050f]">
+            <div className="w-8 h-8 rounded-full border-2 border-purple-400/25 border-t-amber-300 animate-spin" />
+          </div>
+        ) : !staffName ? (
           <StaffPinGate
             key={pinGateResetNonce}
             resetNonce={pinGateResetNonce}
