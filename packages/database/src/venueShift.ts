@@ -209,12 +209,17 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
   const [shift, setShift] = useState<VenueShiftState>(
     () => readLocalVenueShift(venueId) ?? createDefaultVenueShiftState(venueId)
   );
+  const [shiftHydrated, setShiftHydrated] = useState<boolean>(() =>
+    Boolean(readLocalVenueShift(venueId))
+  );
   const prevVenueIdRef = useRef(venueId);
 
   useEffect(() => {
     if (prevVenueIdRef.current !== venueId) {
       prevVenueIdRef.current = venueId;
-      setShift(readLocalVenueShift(venueId) ?? createDefaultVenueShiftState(venueId));
+      const local = readLocalVenueShift(venueId);
+      setShift(local ?? createDefaultVenueShiftState(venueId));
+      setShiftHydrated(Boolean(local));
     }
   }, [venueId]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -257,37 +262,41 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
   }, [applyIncomingShift, venueId]);
 
   const fetchFromServer = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-    if (demoMode) {
-      await fetchFromFallbackApi();
-      return;
-    }
+      if (demoMode) {
+        await fetchFromFallbackApi();
+        return;
+      }
 
-    const supabase = createNixSupabaseClient();
-    if (!supabase || Date.now() < supabaseBackoffUntilRef.current) {
-      await fetchFromFallbackApi();
-      return;
-    }
+      const supabase = createNixSupabaseClient();
+      if (!supabase || Date.now() < supabaseBackoffUntilRef.current) {
+        await fetchFromFallbackApi();
+        return;
+      }
 
-    const { data, error } = await supabase
-      .from('venue_shifts')
-      .select(VENUE_SHIFT_SELECT_COLUMNS)
-      .eq('venue_id', venueId)
-      .maybeSingle();
+      const { data, error } = await supabase
+        .from('venue_shifts')
+        .select(VENUE_SHIFT_SELECT_COLUMNS)
+        .eq('venue_id', venueId)
+        .maybeSingle();
 
-    if (!error && data) {
-      supabaseBackoffUntilRef.current = 0;
-      applyIncomingShift(normalizeVenueShiftRow(data as Record<string, unknown>, venueId));
-      return;
-    }
+      if (!error && data) {
+        supabaseBackoffUntilRef.current = 0;
+        applyIncomingShift(normalizeVenueShiftRow(data as Record<string, unknown>, venueId));
+        return;
+      }
 
-    if (error && isSupabaseMissingTableError(error)) {
-      supabaseBackoffUntilRef.current = Date.now() + 60_000;
-      await fetchFromFallbackApi();
-    } else if (error) {
-      supabaseBackoffUntilRef.current = Date.now() + 30_000;
-      await fetchFromFallbackApi();
+      if (error && isSupabaseMissingTableError(error)) {
+        supabaseBackoffUntilRef.current = Date.now() + 60_000;
+        await fetchFromFallbackApi();
+      } else if (error) {
+        supabaseBackoffUntilRef.current = Date.now() + 30_000;
+        await fetchFromFallbackApi();
+      }
+    } finally {
+      setShiftHydrated(true);
     }
   }, [applyIncomingShift, demoMode, fetchFromFallbackApi, venueId]);
 
@@ -561,6 +570,7 @@ export function useVenueShift(options: UseVenueShiftOptions = {}) {
 
   return {
     shift,
+    shiftHydrated,
     closingWindow,
     lastCallRemainingMs,
     lastCallCountdownLabel,

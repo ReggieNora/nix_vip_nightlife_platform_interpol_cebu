@@ -425,6 +425,7 @@ export function StaffPosApp() {
   const [superAdminMode, setSuperAdminMode] = useState<'master' | 'sandbox'>(
     initialSessionMemory?.super_admin_mode ?? 'master'
   );
+  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
   const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
   const [activeTenantVenueId, setActiveTenantVenueId] = useState<string>(
     initialSessionMemory?.active_venue_id || 'interpol-cebu'
@@ -478,6 +479,7 @@ export function StaffPosApp() {
     venues: tenantVenues,
     members: tenantMembers,
     venueTablesByVenueId,
+    hydrated: tenantHydrated,
     createOrUpdateBlankTenantVenue,
     updateVenueLogoUrl,
     saveVenueTables,
@@ -524,7 +526,12 @@ export function StaffPosApp() {
         setStaffRole('owner');
         setStaffName('Nix Master');
         setActiveTab((savedMemory?.active_tab as StaffNavTab) || 'owner');
+        setOnboardingCompleted(true);
         setShowOnboardingWizard(false);
+        return;
+      }
+
+      if (!tenantHydrated) {
         return;
       }
 
@@ -539,6 +546,7 @@ export function StaffPosApp() {
 
       if (!targetVenue || !targetVenue.onboarding_completed) {
         setStaffRole('owner');
+        setOnboardingCompleted(false);
         setShowOnboardingWizard(true);
       } else {
         setActiveTenantVenueId(targetVenue.id);
@@ -546,6 +554,7 @@ export function StaffPosApp() {
         setStaffRole('owner');
         setStaffName(targetVenue.name);
         setActiveTab((savedMemory?.active_tab as StaffNavTab) || 'owner');
+        setOnboardingCompleted(true);
         setShowOnboardingWizard(false);
       }
     };
@@ -566,7 +575,7 @@ export function StaffPosApp() {
     return () => {
       authSub.subscription.unsubscribe();
     };
-  }, [tenantVenues]);
+  }, [tenantHydrated, tenantVenues]);
 
   // Persist active venue, mode, and tab to Supabase + localStorage whenever changed
   useEffect(() => {
@@ -644,6 +653,7 @@ export function StaffPosApp() {
 
   const {
     shift: venueShift,
+    shiftHydrated,
     lastCallRemainingMs,
     lastCallCountdownLabel,
     setNightlyPhase,
@@ -1890,6 +1900,19 @@ export function StaffPosApp() {
   const activeSentCount = tickets.filter((t) => t.status === 'sent').length;
   const readyAtBarCount = tickets.filter((t) => isPickupReadyStatus(t.status)).length;
   const isOwnerView = (activeTab === 'owner' || activeTab === 'owner_ops') && ownerUnlocked;
+
+  const venueLoading = !tenantHydrated;
+  const sessionHydrated =
+    shiftHydrated && (!oauthUserEmail || isSuperAdmin || onboardingCompleted !== null);
+  const isAppReady = !authHydrating && !venueLoading && sessionHydrated;
+
+  if (!isAppReady) {
+    return (
+      <main className="relative h-full w-full max-w-[430px] bg-[#0F0A1A] min-h-screen flex items-center justify-center overflow-hidden">
+        <div className="w-8 h-8 rounded-full border-2 border-purple-400/20 border-t-amber-300/70 animate-spin" />
+      </main>
+    );
+  }
 
   return (
     <>
@@ -3419,7 +3442,7 @@ export function StaffPosApp() {
         )}
 
       {/* BLANK-SLATE GOOGLE OAUTH OWNER ONBOARDING WIZARD */}
-      {showOnboardingWizard && oauthUserEmail && (
+      {isAppReady && showOnboardingWizard && oauthUserEmail && (
         <OwnerOnboardingWizard
           ownerEmail={oauthUserEmail}
           onComplete={async ({ venue, booths, staffRoster }) => {
