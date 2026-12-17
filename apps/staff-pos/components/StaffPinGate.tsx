@@ -166,8 +166,25 @@ export function StaffPinGate({
 }: StaffPinGateProps) {
   const isSplashActive = useNixSplashActive();
   const [authStage, setAuthStage] = useState<AuthStage>('idle');
+  const [isOrbFlipped, setIsOrbFlipped] = useState(false);
+  const orbTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeStaffIndex, setActiveStaffIndex] = useState<number>(0);
   const [remoteVenueMembers, setRemoteVenueMembers] = useState<VenueMemberRecord[] | null>(null);
+
+  useEffect(() => {
+    if (authStage !== 'idle') {
+      setIsOrbFlipped(false);
+    }
+  }, [authStage]);
+
+  useEffect(() => {
+    return () => {
+      if (orbTapTimerRef.current) {
+        clearTimeout(orbTapTimerRef.current);
+        orbTapTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Strict venue_id query on public.venue_members for live venues
   useEffect(() => {
@@ -567,6 +584,55 @@ export function StaffPinGate({
     animateRotationTo(currentDetent + direction * stepDeg, 250);
   };
 
+  const handleGoogleOAuthSignIn = async () => {
+    const supabase = createNixSupabaseClient();
+    if (!supabase) {
+      setPinError('Configure Supabase Auth to enable Google OAuth.');
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+      },
+    });
+    if (error) {
+      setPinError(error.message);
+    }
+  };
+
+  const handleFrontOrbClick = () => {
+    if (isClockInReady) return;
+    if (authStage === 'idle') {
+      if (orbTapTimerRef.current) {
+        clearTimeout(orbTapTimerRef.current);
+        orbTapTimerRef.current = null;
+        setIsOrbFlipped(true);
+        return;
+      }
+      orbTapTimerRef.current = setTimeout(() => {
+        orbTapTimerRef.current = null;
+        handleCenterOrbPress();
+      }, 220);
+      return;
+    }
+    handleCenterOrbPress();
+  };
+
+  const handleBackOrbClick = () => {
+    if (authStage !== 'idle' || !isOrbFlipped) return;
+    if (orbTapTimerRef.current) {
+      clearTimeout(orbTapTimerRef.current);
+      orbTapTimerRef.current = null;
+      setIsOrbFlipped(false);
+      return;
+    }
+    orbTapTimerRef.current = setTimeout(() => {
+      orbTapTimerRef.current = null;
+      void handleGoogleOAuthSignIn();
+    }, 220);
+  };
+
   const handleCenterOrbPress = () => {
     if (authStage === 'idle') {
       if (isLiveEmptyRoster) {
@@ -903,6 +969,15 @@ export function StaffPinGate({
       {/* =================================================================== */}
       <div
         ref={orbitStageRef}
+        onClick={() => {
+          if (authStage === 'idle' && isOrbFlipped) {
+            if (orbTapTimerRef.current) {
+              clearTimeout(orbTapTimerRef.current);
+              orbTapTimerRef.current = null;
+            }
+            setIsOrbFlipped(false);
+          }
+        }}
         onPointerDown={handleOrbitPointerDown}
         onPointerMove={handleOrbitPointerMove}
         onPointerUp={handleOrbitPointerEnd}
@@ -1166,55 +1241,80 @@ export function StaffPinGate({
               </>
             )}
 
-            {/* Core 192px (w-48 h-48) Interactive Hero Orb */}
-            <button
-              type="button"
-              data-center-hero-orb="true"
-              disabled={isSuccessFlash}
-              onClick={isClockInReady ? undefined : handleCenterOrbPress}
-              onPointerDown={
-                isClockInReady
-                  ? (e) => {
-                      void staffGatePush.requestAndSubscribePush({
-                        appType: 'staff',
-                        staffId: activeProfile.fullName,
-                      });
-                      handleClockInHoldStart(e);
-                    }
-                  : undefined
-              }
-              onPointerUp={isClockInReady ? handleClockInHoldEnd : undefined}
-              onPointerLeave={isClockInReady ? handleClockInHoldEnd : undefined}
-              onPointerCancel={isClockInReady ? handleClockInHoldEnd : undefined}
-              onContextMenu={(e) => e.preventDefault()}
-              style={{ touchAction: 'none', userSelect: 'none' }}
-              aria-label={
-                authStage === 'idle'
-                  ? 'Tap to login and select staff member'
-                  : authStage === 'selecting'
-                    ? `Enter PIN for ${activeProfile.shortName}, ${activeProfile.role}`
-                    : isClockInReady
-                      ? `Welcome ${activeProfile.shortName}. Press and hold for 1.5 seconds to clock in.`
-                      : isClockedInFlash
-                        ? 'Clocked in. Ready for service.'
-                        : `Unlocked ${unlockedName}`
-              }
-              className={`relative z-20 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white transition-all duration-300 cursor-pointer select-none ${
-                isClockedInFlash
-                  ? 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.4),inset_0_2px_20px_rgba(255,255,255,0.24)]'
-                  : isAuthenticatedFlash
-                    ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
-                    : isClockInReady
-                    ? isHoldingClockIn
-                      ? 'scale-[0.96] bg-gradient-to-br from-amber-500 via-amber-600 to-violet-700 border-2 border-amber-200/85 shadow-[0_0_56px_rgba(251,191,36,0.52),inset_0_2px_20px_rgba(255,255,255,0.3)]'
-                      : 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/60 shadow-[0_0_50px_rgba(251,191,36,0.3),inset_0_2px_18px_rgba(255,255,255,0.2)]'
-                    : authStage === 'selecting'
-                      ? isOwnerActive
-                        ? 'active:scale-95 bg-gradient-to-b from-[#2f1a0a] via-[#1f120b] to-[#12091d] border-2 border-amber-300/75 shadow-[0_0_52px_rgba(245,158,11,0.38),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
-                        : 'active:scale-95 bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/55 shadow-[0_0_50px_rgba(168,85,247,0.4),0_0_26px_rgba(251,191,36,0.22),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
-                      : 'active:scale-95 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
-              }`}
+            {/* Core 192px (w-48 h-48) 3D Flip Interactive Hero Orb */}
+            <div
+              className="relative z-20 w-48 h-48"
+              style={{ perspective: '1000px' }}
+              onClick={(e) => e.stopPropagation()}
             >
+              <div
+                className="relative w-full h-full transition-transform duration-500 ease-out"
+                style={{
+                  transformStyle: 'preserve-3d',
+                  transform:
+                    authStage === 'idle' && isOrbFlipped
+                      ? 'rotateY(180deg)'
+                      : 'rotateY(0deg)',
+                }}
+              >
+                {/* FRONT FACE: Standard Staff / GM / Owner Login Orb */}
+                <button
+                  type="button"
+                  data-center-hero-orb="true"
+                  disabled={isSuccessFlash}
+                  onClick={handleFrontOrbClick}
+                  onPointerDown={
+                    isClockInReady
+                      ? (e) => {
+                          void staffGatePush.requestAndSubscribePush({
+                            appType: 'staff',
+                            staffId: activeProfile.fullName,
+                          });
+                          handleClockInHoldStart(e);
+                        }
+                      : undefined
+                  }
+                  onPointerUp={isClockInReady ? handleClockInHoldEnd : undefined}
+                  onPointerLeave={isClockInReady ? handleClockInHoldEnd : undefined}
+                  onPointerCancel={isClockInReady ? handleClockInHoldEnd : undefined}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={{
+                    touchAction: 'none',
+                    userSelect: 'none',
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                  }}
+                  aria-label={
+                    authStage === 'idle'
+                      ? 'Tap to login, or double-tap for Master or Owner Google Sign In'
+                      : authStage === 'selecting'
+                        ? `Enter PIN for ${activeProfile.shortName}, ${activeProfile.role}`
+                        : isClockInReady
+                          ? `Welcome ${activeProfile.shortName}. Press and hold for 1.5 seconds to clock in.`
+                          : isClockedInFlash
+                            ? 'Clocked in. Ready for service.'
+                            : `Unlocked ${unlockedName}`
+                  }
+                  className={`relative w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white transition-all duration-300 cursor-pointer select-none ${
+                    authStage === 'idle' && isOrbFlipped
+                      ? 'pointer-events-none'
+                      : 'pointer-events-auto'
+                  } ${
+                    isClockedInFlash
+                      ? 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/80 shadow-[0_0_54px_rgba(251,191,36,0.4),inset_0_2px_20px_rgba(255,255,255,0.24)]'
+                      : isAuthenticatedFlash
+                        ? 'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_58px_rgba(52,211,153,0.55),inset_0_2px_20px_rgba(255,255,255,0.34)]'
+                        : isClockInReady
+                        ? isHoldingClockIn
+                          ? 'scale-[0.96] bg-gradient-to-br from-amber-500 via-amber-600 to-violet-700 border-2 border-amber-200/85 shadow-[0_0_56px_rgba(251,191,36,0.52),inset_0_2px_20px_rgba(255,255,255,0.3)]'
+                          : 'bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/60 shadow-[0_0_50px_rgba(251,191,36,0.3),inset_0_2px_18px_rgba(255,255,255,0.2)]'
+                        : authStage === 'selecting'
+                          ? isOwnerActive
+                            ? 'active:scale-95 bg-gradient-to-b from-[#2f1a0a] via-[#1f120b] to-[#12091d] border-2 border-amber-300/75 shadow-[0_0_52px_rgba(245,158,11,0.38),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
+                            : 'active:scale-95 bg-gradient-to-b from-[#28134d] via-[#1a0d38] to-[#100722] border-2 border-amber-300/55 shadow-[0_0_50px_rgba(168,85,247,0.4),0_0_26px_rgba(251,191,36,0.22),inset_0_2px_18px_rgba(255,255,255,0.2)] hover:brightness-110'
+                          : 'active:scale-95 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 border border-purple-200/45 orb-rest-breathe hover:brightness-110'
+                  }`}
+                >
               {/* Full-Bleed Center Portrait Crossfade + Bottom-to-Top Dark Scrim (Selecting, Clock-In & Clocked-In Modes) */}
               {(authStage === 'selecting' || isClockInReady || isClockedInFlash) && (
                 <>
@@ -1349,42 +1449,102 @@ export function StaffPinGate({
                   </span>
                 </div>
               )}
-            </button>
-          </div>
+                </button>
 
-          {/* Single Central Google OAuth Entry Point for Master & Club Owners */}
-          {authStage === 'idle' && (
-            <div className="absolute inset-x-0 top-[calc(50%+126px)] z-30 flex justify-center px-6">
-              <button
-                type="button"
-                onClick={async () => {
-                  const supabase = createNixSupabaseClient();
-                  if (!supabase) {
-                    setPinError('Configure Supabase Auth to enable Google OAuth.');
-                    return;
-                  }
-                  const { error } = await supabase.auth.signInWithOAuth({
-                    provider: 'google',
-                    options: {
-                      redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
-                    },
-                  });
-                  if (error) {
-                    setPinError(error.message);
-                  }
-                }}
-                className="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-amber-300/30 text-xs font-display font-bold text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+                {/* BACK FACE: Master / Owner Google OAuth Sign-In Orb (Revealed on Double-Tap) */}
+                <div
+                  role="button"
+                  tabIndex={authStage === 'idle' && isOrbFlipped ? 0 : -1}
+                  aria-hidden={!(authStage === 'idle' && isOrbFlipped)}
+                  aria-label="Master or Owner Google Sign In. Tap to sign in with Google, or double-tap to flip back."
+                  onClick={handleBackOrbClick}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      void handleGoogleOAuthSignIn();
+                    } else if (e.key === 'Escape') {
+                      setIsOrbFlipped(false);
+                    }
+                  }}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={{
+                    touchAction: 'none',
+                    userSelect: 'none',
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                    transform: 'rotateY(180deg)',
+                  }}
+                  className={`absolute inset-0 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center px-4 text-center text-white cursor-pointer select-none bg-[radial-gradient(circle_at_50%_22%,#1d1433_0%,#0c0718_62%,#06030d_100%)] border border-amber-200/45 shadow-[0_0_52px_rgba(251,191,36,0.22),0_0_28px_rgba(255,255,255,0.12),inset_0_2px_20px_rgba(255,255,255,0.16)] hover:brightness-110 active:scale-95 transition-all ${
+                    authStage === 'idle' && isOrbFlipped
+                      ? 'pointer-events-auto'
+                      : 'pointer-events-none'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-[6] bg-[radial-gradient(circle_at_50%_10%,rgba(255,255,255,0.22)_0%,rgba(255,255,255,0.04)_42%,transparent_68%)]"
                   />
-                </svg>
-                <span>Master / Owner Sign In</span>
-              </button>
+                  <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 pt-2">
+                    <svg
+                      className="w-8 h-8 drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                      />
+                    </svg>
+                    <span className="font-display font-extrabold text-[13.5px] tracking-[0.14em] uppercase leading-tight text-white drop-shadow-sm mt-0.5">
+                      MASTER / OWNER
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-200/90">
+                      SIGN IN WITH GOOGLE
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Flip back to staff login"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (orbTapTimerRef.current) {
+                          clearTimeout(orbTapTimerRef.current);
+                          orbTapTimerRef.current = null;
+                        }
+                        setIsOrbFlipped(false);
+                      }}
+                      className="mt-1 p-1 rounded-full text-purple-200/65 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <svg
+                        className="w-3.5 h-3.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 14L4 9l5-5" />
+                        <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-          )}
+          </div>
 
           {/* Secondary Subtle Escape Links Centered Directly Along Vertical Centerline Below Orb */}
           {isClockInReady && (
@@ -1585,8 +1745,20 @@ export function StaffPinGate({
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                />
+                <path
                   fill="#EA4335"
-                  d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                 />
               </svg>
               <span>Continue with Google (Owner / Master)</span>
