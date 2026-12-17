@@ -1160,7 +1160,7 @@ export function GmCommandDeck({
                     </span>
                   </div>
                 ) : nightlyPhase === 'staff_assignments' ? (
-                  <div className="relative z-10 gm-kpi-fade flex flex-col items-center justify-center gap-1">
+                  <div className="relative z-20 pointer-events-none gm-kpi-fade flex flex-col items-center justify-center gap-1">
                     <span className="font-display font-extrabold text-[22px] leading-tight text-white drop-shadow-sm">
                       Staff Assignment
                     </span>
@@ -1168,18 +1168,7 @@ export function GmCommandDeck({
                       TAP TO OPEN ROSTER
                     </span>
                   </div>
-                ) : nightlyPhase === 'open' && isReadyForIgnition ? (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-rose-400/65 shadow-[0_0_54px_rgba(244,63,94,0.45)] animate-pulse"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute w-[248px] h-[248px] rounded-full bg-[radial-gradient(circle,rgba(244,63,94,0.24)_0%,rgba(249,115,22,0.1)_55%,transparent_74%)] blur-md animate-pulse"
-                  />
-                </>
-              ) : nightlyPhase === 'reconciliation' ? (
+                ) : nightlyPhase === 'reconciliation' ? (
                   <>
                     {/* Astronomical Waning Crescent Moon SVG (Borrowed from Staff Clock-Out Orb) */}
                     <svg
@@ -1258,7 +1247,7 @@ export function GmCommandDeck({
                     </div>
                   </>
                 ) : isReadyForIgnition ? (
-                  <div className="relative z-10 flex flex-col items-center justify-center gap-1">
+                  <div className="relative z-20 pointer-events-none flex flex-col items-center justify-center gap-1">
                     {ignitionCountdownLabel ? (
                       <div
                         key={ignitionCountdownLabel}
@@ -1267,7 +1256,7 @@ export function GmCommandDeck({
                         <span className="font-display font-extrabold text-4xl leading-none text-white tabular-nums drop-shadow-sm">
                           {ignitionCountdownLabel}
                         </span>
-                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90 mt-1">
+                        <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/95 mt-1">
                           IGNITING NIGHT
                         </span>
                       </div>
@@ -1276,7 +1265,7 @@ export function GmCommandDeck({
                         <span className="font-display font-extrabold text-[28px] leading-tight text-white drop-shadow-sm">
                           Ready?
                         </span>
-                        <span className="mt-2 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/90">
+                        <span className="mt-2 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/95">
                           Push to Start
                         </span>
                       </div>
