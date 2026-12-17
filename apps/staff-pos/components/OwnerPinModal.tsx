@@ -2,17 +2,24 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { INTERPOL_CEBU_BRAND } from '@nix/ui';
+import type { VenueMemberRecord } from '@nix/database';
 
 export const OWNER_DEMO_PIN = '0000';
 export const OWNER_VALID_PINS = new Set(['0000', '9999', '1942']);
 
 interface OwnerPinModalProps {
   open: boolean;
+  gmMembers?: VenueMemberRecord[];
   onClose: () => void;
-  onUnlocked: () => void;
+  onUnlocked: (role?: 'owner' | 'gm', memberName?: string) => void;
 }
 
-export function OwnerPinModal({ open, onClose, onUnlocked }: OwnerPinModalProps) {
+export function OwnerPinModal({
+  open,
+  gmMembers = [],
+  onClose,
+  onUnlocked,
+}: OwnerPinModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -80,21 +87,38 @@ export function OwnerPinModal({ open, onClose, onUnlocked }: OwnerPinModalProps)
     };
   }, [onClose]);
 
+  const activeGmPins = gmMembers.filter((m) => m.role === 'gm' && /^\d{6}$/.test(m.pin_code || ''));
+  const maxDigits = activeGmPins.length > 0 ? 6 : 4;
+
   const handleDigit = (digit: string) => {
-    if (pin.length >= 4) return;
+    if (pin.length >= maxDigits) return;
     setErrorMsg('');
     const next = pin + digit;
     setPin(next);
 
-    if (next.length === 4) {
-      if (OWNER_VALID_PINS.has(next)) {
+    if (next.length === 4 && OWNER_VALID_PINS.has(next)) {
+      setTimeout(() => {
+        onUnlocked('owner');
+      }, 120);
+      return;
+    }
+
+    if (next.length === 6) {
+      const matchedGm = activeGmPins.find((m) => m.pin_code === next);
+      if (matchedGm) {
         setTimeout(() => {
-          onUnlocked();
+          onUnlocked('gm', matchedGm.full_name);
         }, 120);
       } else {
-        setErrorMsg('Invalid Owner PIN — try 0000');
+        setErrorMsg('Invalid Owner (4-digit) or GM (6-digit) PIN');
         setTimeout(() => setPin(''), 320);
       }
+      return;
+    }
+
+    if (next.length === 4 && maxDigits === 4 && !OWNER_VALID_PINS.has(next)) {
+      setErrorMsg('Invalid Owner PIN — try 0000');
+      setTimeout(() => setPin(''), 320);
     }
   };
 
@@ -179,10 +203,10 @@ export function OwnerPinModal({ open, onClose, onUnlocked }: OwnerPinModalProps)
         <div className="p-5 space-y-4">
           <div className="text-center space-y-1.5">
             <div
-              className="flex items-center justify-center gap-4 py-1.5"
-              aria-label="Owner PIN entry progress"
+              className="flex items-center justify-center gap-3 py-1.5"
+              aria-label="Owner or GM PIN entry progress"
             >
-              {[0, 1, 2, 3].map((idx) => (
+              {Array.from({ length: maxDigits }).map((_, idx) => (
                 <span
                   key={idx}
                   className={
@@ -200,7 +224,10 @@ export function OwnerPinModal({ open, onClose, onUnlocked }: OwnerPinModalProps)
                 errorMsg ? 'text-rose-300' : 'text-purple-200/80'
               }`}
             >
-              {errorMsg || 'Enter 4-digit Owner / GM PIN'}
+              {errorMsg ||
+                (maxDigits === 6
+                  ? 'Enter 4-digit Owner PIN or 6-digit GM PIN'
+                  : 'Enter 4-digit Owner / GM PIN')}
             </p>
             <p className="text-[11px] text-purple-300/50 font-medium">
               Demo PIN: {OWNER_DEMO_PIN}

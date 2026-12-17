@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNixSplashActive } from '@nix/ui/splash';
 import { NixNotificationToast } from '@nix/ui/pwa';
-import { createNixSupabaseClient, usePushNotifications } from '@nix/database';
+import {
+  createNixSupabaseClient,
+  usePushNotifications,
+  type VenueMemberRecord,
+} from '@nix/database';
 import { OWNER_DEMO_PIN, OWNER_VALID_PINS } from './OwnerPinModal';
 import {
   evaluateClockInEligibility,
@@ -117,13 +121,18 @@ function wrapAngleDelta(deltaDeg: number): number {
 
 interface StaffPinGateProps {
   attendanceRecords: Record<StaffProfileId, StaffAttendanceRecord>;
+  gmMembers?: VenueMemberRecord[];
   resetNonce?: number;
   onOrbClockIn: (id: StaffProfileId, timestampIso: string) => void;
-  onUnlock: (staffName: string, options?: { isOwner?: boolean }) => void;
+  onUnlock: (
+    staffName: string,
+    options?: { isOwner?: boolean; role?: 'owner' | 'gm' | 'staff' }
+  ) => void;
 }
 
 export function StaffPinGate({
   attendanceRecords,
+  gmMembers = [],
   resetNonce = 0,
   onOrbClockIn,
   onUnlock,
@@ -448,25 +457,49 @@ export function StaffPinGate({
     }
   };
 
+  const activeGmPins = useMemo(
+    () => gmMembers.filter((m) => m.role === 'gm' && /^\d{6}$/.test(m.pin_code || '')),
+    [gmMembers]
+  );
+
   const handlePinDigit = useCallback(
     (digit: string) => {
       if (authStage !== 'pin') return;
-      if (pin.length >= 4) return;
+      const allowSixDigits = activeProfile.isOwner && activeGmPins.length > 0;
+      const maxLen = allowSixDigits ? 6 : 4;
+      if (pin.length >= maxLen) return;
 
       setPinError('');
       const next = pin + digit;
       setPin(next);
 
+      // 4-digit Owner PIN or regular Staff PIN
       if (next.length === 4) {
-        const isValid = activeProfile.isOwner
-          ? OWNER_VALID_PINS.has(next)
-          : next === STAFF_PIN;
+        if (activeProfile.isOwner) {
+          if (OWNER_VALID_PINS.has(next)) {
+            setUnlockedName(activeProfile.shortName);
+            void staffGatePush.requestAndSubscribePush({
+              appType: 'staff',
+              staffId: activeProfile.fullName,
+            });
+            setAuthStage('authenticated');
+            if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+            unlockTimerRef.current = setTimeout(() => {
+              onUnlock(activeProfile.fullName, { isOwner: true, role: 'owner' });
+            }, 760);
+            return;
+          }
+          if (!allowSixDigits) {
+            setPinShakeKey((k) => k + 1);
+            setPinError(`Invalid Owner PIN • Try ${OWNER_DEMO_PIN}`);
+            setTimeout(() => setPin(''), 420);
+          }
+          return;
+        }
 
-        if (isValid) {
+        if (next === STAFF_PIN) {
           setUnlockedName(activeProfile.shortName);
           const targetFullName = activeProfile.fullName;
-          const targetIsOwner = activeProfile.isOwner;
-          // Trigger iOS WebKit push permission synchronously inside the PIN tap gesture
           void staffGatePush.requestAndSubscribePush({
             appType: 'staff',
             staffId: targetFullName,
@@ -474,10 +507,9 @@ export function StaffPinGate({
           const activeAttendance = activeProfile.staffProfileId
             ? attendanceRecords[activeProfile.staffProfileId]
             : null;
-          const alreadyClockedIn = targetIsOwner || Boolean(activeAttendance?.clockedIn);
+          const alreadyClockedIn = Boolean(activeAttendance?.clockedIn);
 
           if (!alreadyClockedIn && activeProfile.staffProfileId) {
-            // Bubbles collapse back inside (0,0) and orb enters tactile 1.5s Press-and-Hold Clock In
             holdCompletedRef.current = false;
             setClockInProgress(0);
             setIsHoldingClockIn(false);
@@ -486,21 +518,39 @@ export function StaffPinGate({
             setAuthStage('authenticated');
             if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
             unlockTimerRef.current = setTimeout(() => {
-              onUnlock(targetFullName, { isOwner: targetIsOwner });
+              onUnlock(targetFullName, { isOwner: false, role: 'staff' });
             }, 760);
           }
         } else {
           setPinShakeKey((k) => k + 1);
-          setPinError(
-            activeProfile.isOwner
-              ? `Invalid Owner PIN • Try ${OWNER_DEMO_PIN}`
-              : `Invalid PIN • Try ${STAFF_PIN}`
-          );
+          setPinError(`Invalid PIN • Try ${STAFF_PIN}`);
+          setTimeout(() => setPin(''), 420);
+        }
+        return;
+      }
+
+      // 6-digit GM PIN
+      if (next.length === 6 && activeProfile.isOwner) {
+        const matchedGm = activeGmPins.find((m) => m.pin_code === next);
+        if (matchedGm) {
+          setUnlockedName(matchedGm.full_name);
+          void staffGatePush.requestAndSubscribePush({
+            appType: 'staff',
+            staffId: matchedGm.full_name,
+          });
+          setAuthStage('authenticated');
+          if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+          unlockTimerRef.current = setTimeout(() => {
+            onUnlock(matchedGm.full_name, { isOwner: true, role: 'gm' });
+          }, 760);
+        } else {
+          setPinShakeKey((k) => k + 1);
+          setPinError('Invalid Owner (4-digit) or GM (6-digit) PIN');
           setTimeout(() => setPin(''), 420);
         }
       }
     },
-    [activeProfile, attendanceRecords, authStage, onUnlock, pin]
+    [activeGmPins, activeProfile, attendanceRecords, authStage, onUnlock, pin, staffGatePush]
   );
 
   // Tactile 1.5-second Press-and-Hold Clock-In gesture handlers
@@ -1286,15 +1336,17 @@ export function StaffPinGate({
               {activeProfile.role} • {activeStatusLabel}
             </span>
 
-            {/* 4 Glowing Circular PIN Dots (Crimson Shake on Wrong PIN) */}
+            {/* 4 or 6 Glowing Circular PIN Dots (Crimson Shake on Wrong PIN) */}
             <div
               key={pinShakeKey}
-              className={`mt-6 flex items-center justify-center gap-4 ${
+              className={`mt-6 flex items-center justify-center gap-3.5 ${
                 pinError ? 'pin-shake' : ''
               }`}
-              aria-label="4-digit PIN progress"
+              aria-label="PIN progress"
             >
-              {[0, 1, 2, 3].map((dotIdx) => {
+              {Array.from({
+                length: activeProfile.isOwner && activeGmPins.length > 0 ? 6 : 4,
+              }).map((_, dotIdx) => {
                 const filled = dotIdx < pin.length;
                 return (
                   <span

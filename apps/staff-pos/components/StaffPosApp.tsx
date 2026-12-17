@@ -401,6 +401,9 @@ export function StaffPosApp() {
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
+  const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>('staff');
+  const [promoteTargetId, setPromoteTargetId] = useState<string | null>(null);
+  const [promotePin, setPromotePin] = useState('');
   const initialSessionMemory = useMemo(() => readLocalSessionMemory(null), []);
   const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(
     initialSessionMemory?.user_email ?? null
@@ -466,6 +469,7 @@ export function StaffPosApp() {
     updateVenueLogoUrl,
     saveVenueTables,
     addVenueMember,
+    updateVenueMember,
     removeVenueMember,
   } = useMultiTenantPlatform({ enabled: true });
 
@@ -504,6 +508,7 @@ export function StaffPosApp() {
           setActiveTenantVenueId(savedMemory.active_venue_id);
         }
         setOwnerUnlocked(true);
+        setStaffRole('owner');
         setStaffName('Nix Master');
         setActiveTab((savedMemory?.active_tab as StaffNavTab) || 'owner');
         setShowOnboardingWizard(false);
@@ -520,10 +525,12 @@ export function StaffPosApp() {
       const targetVenue = rememberedVenue || ownedList[0] || null;
 
       if (!targetVenue || !targetVenue.onboarding_completed) {
+        setStaffRole('owner');
         setShowOnboardingWizard(true);
       } else {
         setActiveTenantVenueId(targetVenue.id);
         setOwnerUnlocked(true);
+        setStaffRole('owner');
         setStaffName(targetVenue.name);
         setActiveTab((savedMemory?.active_tab as StaffNavTab) || 'owner');
         setShowOnboardingWizard(false);
@@ -1896,6 +1903,9 @@ export function StaffPosApp() {
             key={pinGateResetNonce}
             resetNonce={pinGateResetNonce}
             attendanceRecords={attendanceRecords}
+            gmMembers={tenantMembers.filter(
+              (m) => m.venue_id === scopedVenueId && m.role === 'gm'
+            )}
             onOrbClockIn={handleOrbClockIn}
             onUnlock={(name, options) => {
               unlockStaffAudio(audioCtxRef);
@@ -1905,6 +1915,8 @@ export function StaffPosApp() {
               setPickupAlertQueue([]);
               setClockOutSummary(null);
               setStaffName(name);
+              const resolvedRole = options?.role ?? (options?.isOwner ? 'owner' : 'staff');
+              setStaffRole(resolvedRole);
               if (options?.isOwner) {
                 setOwnerUnlocked(true);
                 setClockModalOpen(false);
@@ -3197,6 +3209,13 @@ export function StaffPosApp() {
                 barReconciledBy={venueShift.reconciled_by}
                 isDemoVenue={isDemoVenue}
                 venueMembers={tenantMembers.filter((m) => m.venue_id === scopedVenueId)}
+                staffRole={staffRole}
+                nightlyPhase={venueShift.nightly_phase}
+                onChangeNightlyPhase={setNightlyPhase}
+                pendingEscalations={visiblePendingTablePages.filter(
+                  (p) => p.kind === 'manager_escalation'
+                )}
+                onAcknowledgeEscalation={handleAcknowledgeTablePage}
                 isSuperAdmin={isSuperAdmin}
                 superAdminEmail={oauthUserEmail}
                 onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
@@ -3222,6 +3241,7 @@ export function StaffPosApp() {
                 compRequests={compRequests}
                 nowMs={nowMs}
                 zReadOpen={zReadOpen}
+                staffRole={staffRole}
                 onCloseZRead={() => setZReadOpen(false)}
                 onToggleOutOfStock={handleToggleOutOfStock}
                 onRestoreAllStock={handleRestoreAllStock}
@@ -3297,15 +3317,25 @@ export function StaffPosApp() {
               onClockOut={handleClockOut}
             />
 
-            {/* OWNER 4-DIGIT PIN PAD MODAL (DEMO PIN: 1942) */}
+            {/* OWNER 4-DIGIT / GM 6-DIGIT PIN PAD MODAL */}
             <OwnerPinModal
               open={ownerPinModalOpen}
+              gmMembers={tenantMembers.filter(
+                (m) => m.venue_id === scopedVenueId && m.role === 'gm'
+              )}
               onClose={() => setOwnerPinModalOpen(false)}
-              onUnlocked={() => {
+              onUnlocked={(role, memberName) => {
                 setOwnerUnlocked(true);
+                setStaffRole(role === 'gm' ? 'gm' : 'owner');
+                if (role === 'gm' && memberName) {
+                  setStaffName(memberName);
+                }
                 setOwnerPinModalOpen(false);
                 setActiveTab('owner');
-                showToast('Owner Command Unlocked', 'success');
+                showToast(
+                  role === 'gm' ? 'GM Operational Command Unlocked' : 'Owner Command Unlocked',
+                  'success'
+                );
               }}
             />
 
@@ -3528,20 +3558,25 @@ export function StaffPosApp() {
               <div className="grid grid-cols-2 gap-1.5">
                 <select
                   value={newTeamRole}
-                  onChange={(e) => setNewTeamRole(e.target.value as VenueMemberRole)}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as VenueMemberRole;
+                    setNewTeamRole(nextRole);
+                    setNewTeamPin(nextRole === 'gm' ? '' : '1234');
+                  }}
                   className="px-2 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white"
                 >
-                  <option value="gm">GM (Elevated Staff)</option>
+                  <option value="gm">GM (6-Digit PIN)</option>
                   <option value="manager">Manager</option>
                   <option value="server">Server</option>
                   <option value="bartender">Bartender</option>
                 </select>
                 <input
                   type="text"
-                  maxLength={4}
+                  inputMode="numeric"
+                  maxLength={newTeamRole === 'gm' ? 6 : 4}
                   value={newTeamPin}
                   onChange={(e) => setNewTeamPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder="PIN"
+                  placeholder={newTeamRole === 'gm' ? '6-digit GM PIN' : '4-digit PIN'}
                   className="px-2 py-1.5 rounded bg-[#120A24] border border-purple-400/30 text-xs text-white font-mono"
                 />
               </div>
@@ -3549,6 +3584,10 @@ export function StaffPosApp() {
                 type="button"
                 onClick={async () => {
                   if (!newTeamName.trim()) return;
+                  if (newTeamRole === 'gm' && !/^\d{6}$/.test(newTeamPin)) {
+                    showToast('GM requires a 6-digit numeric PIN.', 'warn');
+                    return;
+                  }
                   await addVenueMember({
                     venue_id: activeTenantVenueId,
                     email:
@@ -3561,6 +3600,7 @@ export function StaffPosApp() {
                   });
                   setNewTeamName('');
                   setNewTeamEmail('');
+                  setNewTeamPin(newTeamRole === 'gm' ? '' : '1234');
                   showToast('Team member added.', 'success');
                 }}
                 className="w-full py-1.5 rounded-md bg-purple-600/40 border border-purple-400/45 text-xs font-bold text-white cursor-pointer"
@@ -3575,22 +3615,67 @@ export function StaffPosApp() {
                 .map((m) => (
                   <div
                     key={m.id}
-                    className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2 text-xs"
+                    className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/10 space-y-1.5 text-xs"
                   >
-                    <div className="min-w-0">
-                      <p className="font-bold text-white truncate">{m.full_name}</p>
-                      <p className="text-[10px] text-purple-300/75 uppercase tracking-wider">
-                        {m.role} • PIN {m.pin_code || '1234'}
-                      </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-white truncate">{m.full_name}</p>
+                        <p className="text-[10px] text-purple-300/75 uppercase tracking-wider">
+                          {m.role} • PIN {m.pin_code || '1234'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {m.role !== 'owner' && m.role !== 'gm' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPromoteTargetId((prev) => (prev === m.id ? null : m.id));
+                              setPromotePin('');
+                            }}
+                            className="px-2 py-1 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-bold text-amber-200 cursor-pointer"
+                          >
+                            Promote GM
+                          </button>
+                        )}
+                        {m.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={() => void removeVenueMember(m.id)}
+                            className="px-2 py-1 rounded bg-rose-500/15 border border-rose-400/35 text-[10px] font-bold text-rose-200 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {m.role !== 'owner' && (
-                      <button
-                        type="button"
-                        onClick={() => void removeVenueMember(m.id)}
-                        className="px-2 py-1 rounded bg-rose-500/15 border border-rose-400/35 text-[10px] font-bold text-rose-200 cursor-pointer"
-                      >
-                        Remove
-                      </button>
+                    {promoteTargetId === m.id && (
+                      <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={promotePin}
+                          onChange={(e) => setPromotePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="Assign 6-digit GM PIN"
+                          className="flex-1 px-2 py-1 rounded bg-[#080412] border border-amber-400/35 text-[11px] text-white font-mono"
+                        />
+                        <button
+                          type="button"
+                          disabled={!/^\d{6}$/.test(promotePin)}
+                          onClick={async () => {
+                            await updateVenueMember(m.id, {
+                              role: 'gm',
+                              pin_code: promotePin,
+                            });
+                            setPromoteTargetId(null);
+                            setPromotePin('');
+                            showToast(`${m.full_name} promoted to GM`, 'success');
+                          }}
+                          className="px-2.5 py-1 rounded bg-amber-500 text-[#140D04] text-[10px] font-extrabold cursor-pointer disabled:opacity-45"
+                        >
+                          Confirm
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}

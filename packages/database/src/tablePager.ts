@@ -12,7 +12,8 @@ export type TablePageKind =
   | 'bill_out'
   | 'ice_mixers'
   | 'more_bottles'
-  | 'fresh_glasses';
+  | 'fresh_glasses'
+  | 'manager_escalation';
 export type TablePageStatus = 'pending' | 'acknowledged';
 
 export interface TablePageRequest {
@@ -187,6 +188,9 @@ export function canStaffSeeTablePage(
 export function resolveTablePageKind(value: unknown): { kind: TablePageKind; label: string } {
   const raw = String(value || 'call_server').trim();
   const lower = raw.toLowerCase();
+  if (lower === 'manager_escalation' || lower.includes('escalat')) {
+    return { kind: 'manager_escalation', label: 'Owner Escalation' };
+  }
   const byKind = TABLE_PAGE_OPTIONS.find((o) => o.kind === lower);
   if (byKind) return { kind: byKind.kind, label: byKind.label };
   const byLabel = TABLE_PAGE_OPTIONS.find((o) => o.label.toLowerCase() === lower);

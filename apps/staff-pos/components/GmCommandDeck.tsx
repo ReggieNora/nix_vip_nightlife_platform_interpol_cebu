@@ -14,6 +14,7 @@ import {
   type DrinkTicket,
   type FloorServerKey,
   type FloorServerProfile,
+  type NightlyPhase,
   type ServerRatingSummary,
   type TablePageRequest,
   type VenueMemberRecord,
@@ -37,6 +38,11 @@ interface GmCommandDeckProps {
   barReconciledBy?: string | null;
   isDemoVenue?: boolean;
   venueMembers?: VenueMemberRecord[];
+  staffRole?: 'owner' | 'gm' | 'staff';
+  nightlyPhase?: NightlyPhase;
+  onChangeNightlyPhase?: (phase: NightlyPhase) => Promise<unknown> | void;
+  pendingEscalations?: TablePageRequest[];
+  onAcknowledgeEscalation?: (page: TablePageRequest) => Promise<void>;
   isSuperAdmin?: boolean;
   superAdminEmail?: string | null;
   onFinalizeMasterEodCsv?: () => void;
@@ -116,6 +122,11 @@ export function GmCommandDeck({
   barReconciledBy,
   isDemoVenue = true,
   venueMembers = [],
+  staffRole = 'owner',
+  nightlyPhase = 'pre_open',
+  onChangeNightlyPhase,
+  pendingEscalations = [],
+  onAcknowledgeEscalation,
   isSuperAdmin = false,
   superAdminEmail = null,
   onFinalizeMasterEodCsv,
@@ -390,7 +401,26 @@ export function GmCommandDeck({
     };
   }, [compRequests]);
 
+  const isRestrictedGm = staffRole === 'gm';
+
   const ownerKpiSlides = useMemo(() => {
+    if (isRestrictedGm) {
+      return [
+        {
+          id: 'gm_ops_booths',
+          eyebrow: 'OPERATIONAL MODE • GM',
+          value: `${activeBoothCount} / ${gmBooths.length}`,
+          sublabel: 'ACTIVE BOOTHS ON FLOOR',
+        },
+        {
+          id: 'gm_ops_tickets',
+          eyebrow: 'LIVE BAR DISPATCH',
+          value: `${tickets.filter((t) => t.status === 'sent' || t.status === 'ready').length}`,
+          sublabel: 'TICKETS IN QUEUE • PAYOUTS OWNER ONLY',
+        },
+      ];
+    }
+
     if (isSuperAdmin && superAdminScope === 'platform') {
       return [
         {
@@ -451,6 +481,8 @@ export function GmCommandDeck({
     approvedCompsCount,
     approvedCompsTotalPhp,
     avgBoothSpendPhp,
+    gmBooths.length,
+    isRestrictedGm,
     isSuperAdmin,
     nightTotalVolumePhp,
     nixFeeSplitPhp,
@@ -463,6 +495,7 @@ export function GmCommandDeck({
     platformSummary.totalSetupFeesPhp,
     platformSummary.totalTenantsCount,
     superAdminScope,
+    tickets,
   ]);
 
   const activeKpiSlide = ownerKpiSlides[kpiIndex] ?? ownerKpiSlides[0];
@@ -1324,6 +1357,86 @@ export function GmCommandDeck({
             </div>
           </div>
         </div>
+
+        {/* LIVE OWNER ALERTS: COMP REQUESTS & ESCALATIONS BEYOND GM */}
+        {!isRestrictedGm && (pendingCompCount > 0 || pendingEscalations.length > 0) && (
+          <div className="mb-3 w-full max-w-[360px] rounded-xl bg-amber-500/15 border border-amber-400/55 px-3 py-2 flex items-center justify-between gap-2 text-left shadow-[0_0_24px_rgba(245,158,11,0.25)]">
+            <div className="min-w-0">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-amber-200 block">
+                Owner Alert • Action Required
+              </span>
+              <span className="text-[11px] text-amber-100/90 block truncate">
+                {pendingCompCount > 0 ? `${pendingCompCount} Comp Request` : ''}
+                {pendingCompCount > 0 && pendingEscalations.length > 0 ? ' • ' : ''}
+                {pendingEscalations.length > 0
+                  ? `${pendingEscalations.length} Escalation (${pendingEscalations[0]?.table_code})`
+                  : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {pendingCompCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenLegacyOps}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#140D04] text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
+                >
+                  Review
+                </button>
+              )}
+              {pendingEscalations.length > 0 && onAcknowledgeEscalation && (
+                <button
+                  type="button"
+                  onClick={() => void onAcknowledgeEscalation(pendingEscalations[0])}
+                  className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
+                >
+                  Resolve
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* NIGHTLY FLOW STEP ACTION STRIP */}
+        {onChangeNightlyPhase && (
+          <div className="mt-3 w-full max-w-[340px] flex items-center justify-center gap-2">
+            {nightlyPhase === 'pre_open' && (
+              <button
+                type="button"
+                onClick={() => {
+                  void onChangeNightlyPhase('staff_assignments');
+                  setDrawerTab('assignments');
+                  setDrawerSnap('expanded');
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-purple-600/35 hover:bg-purple-600/50 border border-purple-400/45 text-[10.5px] font-extrabold uppercase tracking-wider text-purple-100 cursor-pointer"
+              >
+                Next: Staff Assignments →
+              </button>
+            )}
+            {nightlyPhase === 'staff_assignments' && (
+              <button
+                type="button"
+                onClick={() => void onChangeNightlyPhase('open')}
+                className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 text-[#140D04] text-[10.5px] font-extrabold uppercase tracking-wider shadow-[0_0_20px_rgba(245,158,11,0.35)] cursor-pointer"
+              >
+                Ignite Night to Open →
+              </button>
+            )}
+            {nightlyPhase === 'open' && shiftStatus !== 'RECONCILED' && (
+              <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-300/85">
+                Night Live • Floor &amp; Bar Active
+              </span>
+            )}
+            {nightlyPhase === 'open' && shiftStatus === 'RECONCILED' && (
+              <button
+                type="button"
+                onClick={() => void onChangeNightlyPhase('reconciliation')}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-200 cursor-pointer"
+              >
+                Proceed to Closing Reconciliation →
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Ready-to-Export Master EOD CSV Signal When Bar Completes Reconciliation */}
         {shiftStatus === 'RECONCILED' && onFinalizeMasterEodCsv && (

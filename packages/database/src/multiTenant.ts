@@ -10,7 +10,37 @@ export interface VenueFeatureFlags {
   live_payments: boolean;
   bar_kds: boolean;
   staff_push: boolean;
+  [key: string]: boolean | undefined;
 }
+
+export interface FeatureFlagDefinition {
+  key: string;
+  label: string;
+  description: string;
+}
+
+export const FEATURE_FLAG_REGISTRY: FeatureFlagDefinition[] = [
+  {
+    key: 'wallet_passes',
+    label: 'Wallet Passes',
+    description: 'Dynamic Apple/Google Wallet & QR entry passes',
+  },
+  {
+    key: 'live_payments',
+    label: 'Live Payments',
+    description: 'InstaPay, Cash & Maya Card POS closeout',
+  },
+  {
+    key: 'bar_kds',
+    label: 'Bar KDS',
+    description: 'Realtime Bar Dispatch & 86 inventory sync',
+  },
+  {
+    key: 'staff_push',
+    label: 'Staff Push',
+    description: 'Web Push alerts for staff & owner escalations',
+  },
+];
 
 export const DEFAULT_FEATURE_FLAGS: VenueFeatureFlags = {
   wallet_passes: true,
@@ -216,6 +246,23 @@ const SEED_VENUES: VenueRecord[] = [
     setup_fee_php: 0,
     feature_flags: { ...DEFAULT_FEATURE_FLAGS },
     owner_email: null,
+    logo_url: '/interpol-logo.png',
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'interpol-live',
+    name: 'Interpol Cebu',
+    slug: 'interpol-live',
+    city: 'Cebu City',
+    timezone: 'Asia/Manila',
+    is_demo: false,
+    onboarding_completed: true,
+    status: 'active',
+    fee_rate_bps: 250,
+    setup_fee_php: 0,
+    feature_flags: { ...DEFAULT_FEATURE_FLAGS },
+    owner_email: null,
+    logo_url: '/interpol-logo.png',
     created_at: new Date().toISOString(),
   },
 ];
@@ -895,6 +942,30 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     []
   );
 
+  const updateVenueMember = useCallback(
+    async (
+      memberId: string,
+      patch: Partial<Pick<VenueMemberRecord, 'role' | 'pin_code' | 'full_name' | 'email' | 'active'>>
+    ) => {
+      setMembers((prev) => {
+        const next = prev.map((m) => (m.id === memberId ? { ...m, ...patch } : m));
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, members: next });
+        return next;
+      });
+
+      const supabase = createNixSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase.from('venue_members').update(patch).eq('id', memberId);
+        } catch {
+          // Ignore
+        }
+      }
+    },
+    []
+  );
+
   const removeVenueMember = useCallback(async (memberId: string) => {
     setMembers((prev) => {
       const next = prev.filter((m) => m.id !== memberId);
@@ -907,6 +978,53 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     if (supabase) {
       try {
         await supabase.from('venue_members').delete().eq('id', memberId);
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  const transferVenueOwnerEmail = useCallback(
+    async (venueId: string, newOwnerEmail: string) => {
+      const cleanEmail = newOwnerEmail.trim().toLowerCase();
+      const nowIso = new Date().toISOString();
+      setVenues((prev) => {
+        const next = prev.map((v) =>
+          v.id === venueId ? { ...v, owner_email: cleanEmail || null, updated_at: nowIso } : v
+        );
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, venues: next });
+        return next;
+      });
+      setMembers((prev) => {
+        const next = prev.map((m) =>
+          m.venue_id === venueId && m.role === 'owner' ? { ...m, email: cleanEmail } : m
+        );
+        const local = readLocalTenantStore();
+        writeLocalTenantStore({ ...local, members: next });
+        return next;
+      });
+    },
+    []
+  );
+
+  const resetLiveVenueState = useCallback((venueId: string) => {
+    setLedger((prev) => {
+      const next = prev.filter((e) => e.venue_id !== venueId);
+      const local = readLocalTenantStore();
+      writeLocalTenantStore({ ...local, ledger: next });
+      return next;
+    });
+    if (typeof window !== 'undefined') {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const k = window.localStorage.key(i);
+          if (k && k.includes(venueId) && !k.includes('nix_multi_tenant_store')) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => window.localStorage.removeItem(k));
       } catch {
         // Ignore
       }
@@ -954,6 +1072,9 @@ export function useMultiTenantPlatform(options?: { enabled?: boolean }) {
     deleteTenantVenue,
     createOrUpdateBlankTenantVenue,
     addVenueMember,
+    updateVenueMember,
     removeVenueMember,
+    transferVenueOwnerEmail,
+    resetLiveVenueState,
   };
 }

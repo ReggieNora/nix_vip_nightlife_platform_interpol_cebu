@@ -43,6 +43,7 @@ interface OwnerDashboardProps {
   compRequests: CompDiscountRequest[];
   nowMs: number;
   zReadOpen: boolean;
+  staffRole?: 'owner' | 'gm' | 'staff';
   onCloseZRead: () => void;
   onToggleOutOfStock: (skuId: string) => void;
   onRestoreAllStock: () => void;
@@ -120,6 +121,7 @@ export function OwnerDashboard({
   compRequests,
   nowMs,
   zReadOpen,
+  staffRole = 'owner',
   onCloseZRead,
   onToggleOutOfStock,
   onRestoreAllStock,
@@ -429,9 +431,24 @@ export function OwnerDashboard({
     <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Pinned Compact KPI Summary + Exclusive Section Tabs */}
       <div className="shrink-0 px-3.5 pt-2.5 pb-2 space-y-2 border-b border-purple-500/15">
-        {/* Nightly Gross Revenue Hero Card (Compact) */}
+        {/* Nightly Gross Revenue Hero Card (Hidden for restricted GM role) */}
         <section aria-label="Live Floor and Revenue KPIs" className="space-y-2">
-          <div className="rounded-2xl bg-gradient-to-br from-velvet via-plum to-midnight border border-purple-400/35 p-3 space-y-2 shadow-[0_10px_28px_rgba(139,92,246,0.18)]">
+          {staffRole === 'gm' ? (
+            <div className="rounded-2xl bg-gradient-to-br from-velvet via-plum to-midnight border border-amber-400/35 p-3 flex items-center justify-between gap-2">
+              <div>
+                <span className="text-[9px] uppercase tracking-[0.2em] font-extrabold text-amber-300 block">
+                  GM Operational Mode
+                </span>
+                <p className="text-xs font-bold text-white mt-0.5">
+                  Floor Ops, Comps &amp; Reconciliation Active • Payouts Owner Only
+                </p>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9px] font-extrabold uppercase text-amber-200">
+                GM
+              </span>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-gradient-to-br from-velvet via-plum to-midnight border border-purple-400/35 p-3 space-y-2 shadow-[0_10px_28px_rgba(139,92,246,0.18)]">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="text-[9px] uppercase tracking-[0.2em] font-extrabold text-purple-300/85 block">
@@ -498,6 +515,7 @@ export function OwnerDashboard({
               </div>
             </div>
           </div>
+          )}
 
           {/* Bar Speed & Queue Health (Compact 3-Column Strip) */}
           <div className="grid grid-cols-3 gap-1.5 tabular-nums">
@@ -1529,9 +1547,9 @@ export function OwnerDashboard({
         </div>
       )}
 
-      {/* End-of-Night Shift Z-Read Modal */}
+      {/* End-of-Night Shift Z-Read Modal (Owner Only) */}
       <ShiftZReadModal
-        open={zReadOpen}
+        open={zReadOpen && staffRole !== 'gm'}
         data={metrics.zReadData}
         onClose={onCloseZRead}
       />

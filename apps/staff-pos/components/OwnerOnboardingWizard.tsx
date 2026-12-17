@@ -109,12 +109,17 @@ export function OwnerOnboardingWizard({
   const [newDrinkCat, setNewDrinkCat] = useState('whisky');
   const [newDrinkPrice, setNewDrinkPrice] = useState(3500);
 
-  // Slide 4: Staff Roster
+  // Slide 4: Required GM (6-digit PIN) + Staff Roster
+  const [gmName, setGmName] = useState('');
+  const [gmEmail, setGmEmail] = useState('');
+  const [gmPin, setGmPin] = useState('');
   const [staffRoster, setStaffRoster] = useState<DraftStaffMember[]>([]);
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<VenueMemberRole>('server');
   const [newStaffPin, setNewStaffPin] = useState('1234');
+
+  const isGmValid = gmName.trim().length > 0 && /^\d{6}$/.test(gmPin);
 
   const autoSlug = useMemo(() => {
     const base = venueName
@@ -125,7 +130,7 @@ export function OwnerOnboardingWizard({
   }, [venueName]);
 
   const handleFinish = async () => {
-    if (!venueName.trim() || submitting) return;
+    if (!venueName.trim() || !isGmValid || submitting) return;
     setSubmitting(true);
     try {
       await onComplete({
@@ -146,6 +151,15 @@ export function OwnerOnboardingWizard({
             full_name: `${venueName.trim()} Owner`,
             role: 'owner',
             pin_code: '8888',
+            active: true,
+          },
+          {
+            email:
+              gmEmail.trim() ||
+              `${gmName.trim().toLowerCase().replace(/\s+/g, '.')}@nix.vip`,
+            full_name: gmName.trim(),
+            role: 'gm',
+            pin_code: gmPin,
             active: true,
           },
           ...staffRoster.map((s) => ({
@@ -627,20 +641,56 @@ export function OwnerOnboardingWizard({
               </div>
             )}
 
-            {/* SLIDE 4: STAFF ROSTER */}
+            {/* SLIDE 4: REQUIRED GM (6-DIGIT PIN) & STAFF ROSTER */}
             {step === 4 && (
-              <div className="w-full space-y-3">
-                <p className="text-xs text-purple-200/75 text-center">
-                  Add initial Servers, Bartenders, or Hosts (editable anytime in{' '}
-                  <strong className="text-white">Settings → Team</strong>).
-                </p>
+              <div className="w-full space-y-2.5">
+                {/* Required General Manager Card */}
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/40 backdrop-blur-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">
+                      Required • General Manager (GM)
+                    </span>
+                    <span
+                      className={`text-[9.5px] font-bold ${
+                        isGmValid ? 'text-emerald-300' : 'text-amber-200/75'
+                      }`}
+                    >
+                      {isGmValid ? '6-Digit PIN Ready' : '6-Digit PIN Required'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={gmName}
+                      onChange={(e) => setGmName(e.target.value)}
+                      placeholder="GM Full Name *"
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-amber-400/35 text-xs text-white focus:outline-none focus:border-amber-300"
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={gmPin}
+                      onChange={(e) => setGmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="6-Digit PIN *"
+                      className="px-3 py-2 rounded-lg bg-[#090514] border border-amber-400/35 text-xs text-white font-mono tracking-widest focus:outline-none focus:border-amber-300"
+                    />
+                  </div>
+                  <input
+                    type="email"
+                    value={gmEmail}
+                    onChange={(e) => setGmEmail(e.target.value)}
+                    placeholder="GM Email (optional)"
+                    className="w-full px-3 py-1.5 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none"
+                  />
+                </div>
 
                 <div className="p-3 rounded-xl bg-white/[0.04] border border-purple-400/25 backdrop-blur-xl space-y-2">
                   <input
                     type="text"
                     value={newStaffName}
                     onChange={(e) => setNewStaffName(e.target.value)}
-                    placeholder="Staff Full Name"
+                    placeholder="Additional Staff Full Name"
                     className="w-full px-3 py-2 rounded-lg bg-[#090514] border border-purple-400/25 text-xs text-white focus:outline-none focus:border-purple-300"
                   />
                   <input
@@ -755,7 +805,7 @@ export function OwnerOnboardingWizard({
               <button
                 type="button"
                 aria-label="Launch Venue"
-                disabled={submitting || !venueName.trim()}
+                disabled={submitting || !venueName.trim() || !isGmValid}
                 onClick={() => void handleFinish()}
                 className="h-12 px-2 rounded-xl inline-flex items-center gap-1 text-emerald-300/90 hover:text-emerald-200 hover:drop-shadow-[0_0_14px_rgba(52,211,153,0.65)] active:scale-95 disabled:opacity-35 transition-all cursor-pointer"
               >

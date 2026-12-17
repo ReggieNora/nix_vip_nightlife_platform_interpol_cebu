@@ -19,13 +19,18 @@ export async function POST(request: Request) {
         | 'transfer_owner'
         | 'force_reauth'
         | 'update_pricing'
-        | 'delete_tenant';
+        | 'delete_tenant'
+        | 'create_venue'
+        | 'reset_live_venue';
       venueId: string;
       status?: VenueStatus;
       featureFlags?: VenueFeatureFlags;
       newOwnerEmail?: string;
       feeRateBps?: number;
       setupFeePhp?: number;
+      name?: string;
+      city?: string;
+      cloneFromDemo?: boolean;
     };
 
     const actorEmail = (body.actorEmail || '').trim().toLowerCase();
@@ -132,6 +137,127 @@ export async function POST(request: Request) {
         action: 'force_reauth',
         invalidatedSessions,
       });
+    }
+
+    if (body.action === 'create_venue') {
+      const cleanName = String(body.name || '').trim();
+      if (!cleanName) {
+        return NextResponse.json({ ok: false, error: 'Venue name is required.' }, { status: 400 });
+      }
+      const cleanSlug =
+        cleanName
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/(^-|-$)/g, '') || `venue-${Date.now().toString(36)}`;
+      const feeRateBps = Math.max(0, Math.min(5000, Number(body.feeRateBps ?? 250)));
+      const setupFeePhp = Math.max(0, Number(body.setupFeePhp ?? 0));
+      const cleanOwnerEmail = body.newOwnerEmail ? body.newOwnerEmail.trim().toLowerCase() : null;
+
+      const venuePayload = {
+        id: cleanSlug,
+        name: cleanName,
+        slug: cleanSlug,
+        city: String(body.city || 'Cebu City').trim() || 'Cebu City',
+        timezone: 'Asia/Manila',
+        is_demo: false,
+        onboarding_completed: true,
+        status: 'active',
+        fee_rate_bps: feeRateBps,
+        setup_fee_php: setupFeePhp,
+        feature_flags: {
+          wallet_passes: true,
+          live_payments: true,
+          bar_kds: true,
+          staff_push: true,
+        },
+        owner_email: cleanOwnerEmail,
+        logo_url: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const { error: upsertErr } = await supabase
+        .from('venues')
+        .upsert(venuePayload, { onConflict: 'id' });
+      if (upsertErr) {
+        return NextResponse.json({ ok: false, error: upsertErr.message }, { status: 500 });
+      }
+
+      if (cleanOwnerEmail) {
+        await supabase.from('venue_members').insert({
+          venue_id: cleanSlug,
+          email: cleanOwnerEmail,
+          full_name: `${cleanName} Owner`,
+          role: 'owner',
+          pin_code: '8888',
+          active: true,
+        });
+      }
+
+      await supabase.from('venue_shifts').upsert(
+        { venue_id: cleanSlug, shift_status: 'OPEN', nightly_phase: 'pre_open' },
+        { onConflict: 'venue_id' }
+      );
+
+      if (body.cloneFromDemo) {
+        const { data: demoTables } = await supabase
+          .from('floorplan_tables')
+          .select('*')
+          .eq('venue_id', 'interpol-cebu');
+        if (Array.isArray(demoTables) && demoTables.length > 0) {
+          await supabase.from('floorplan_tables').upsert(
+            demoTables.map((t) => ({
+              venue_id: cleanSlug,
+              event_night_slug: t.event_night_slug,
+              code: t.code,
+              name: t.name,
+              zone: t.zone,
+              capacity: t.capacity,
+              min_spend_php: t.min_spend_php,
+              deposit_php: t.deposit_php,
+              vibe: t.vibe,
+              status: 'available',
+              svg_x: t.svg_x,
+              svg_y: t.svg_y,
+              svg_w: t.svg_w,
+              svg_h: t.svg_h,
+            })),
+            { onConflict: 'venue_id,event_night_slug,code' }
+          );
+        }
+      }
+
+      return NextResponse.json({ ok: true, action: 'create_venue', venue: venuePayload });
+    }
+
+    if (body.action === 'reset_live_venue') {
+      const targetId = body.venueId;
+      // Wipe operational test data scoped strictly to targetId while preserving venue, members, logo, and floorplan
+      const wipeOps = [
+        supabase.from('drink_tickets').delete().eq('venue_id', targetId),
+        supabase.from('table_pages').delete().eq('venue_id', targetId),
+        supabase.from('bookings').delete().eq('venue_id', targetId),
+        supabase.from('platform_ledger').delete().eq('venue_id', targetId),
+        supabase
+          .from('floorplan_tables')
+          .update({ status: 'available', held_until: null, hold_token: null })
+          .eq('venue_id', targetId),
+        supabase.from('venue_shifts').upsert(
+          {
+            venue_id: targetId,
+            shift_status: 'OPEN',
+            nightly_phase: 'pre_open',
+            last_call_started_at: null,
+            last_call_ends_at: null,
+            reconciled_at: null,
+            reconciled_by: null,
+            updated_at: nowIso,
+          },
+          { onConflict: 'venue_id' }
+        ),
+      ];
+      await Promise.allSettled(wipeOps);
+      return NextResponse.json({ ok: true, action: 'reset_live_venue', venueId: targetId });
     }
 
     return NextResponse.json({ ok: false, error: 'Unsupported admin action.' }, { status: 400 });
