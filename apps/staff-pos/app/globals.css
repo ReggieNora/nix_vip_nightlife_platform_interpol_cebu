@@ -372,6 +372,28 @@ input:focus-visible {
   animation: gmKpiCrossfade 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes nixCountdownPop {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.72);
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.22);
+    filter: drop-shadow(0 0 18px rgba(255, 255, 255, 0.85));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.45));
+  }
+}
+
+.nix-countdown-pop {
+  animation: nixCountdownPop 0.36s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
 .liquid-slosh-primary {
   transform-origin: 50% 25%;
   animation: nixConcaveSloshPrimary 3.2s ease-in-out infinite alternate;

@@ -1251,13 +1251,13 @@ export function GmCommandDeck({
                     {ignitionCountdownLabel ? (
                       <div
                         key={ignitionCountdownLabel}
-                        className="gm-kpi-fade flex flex-col items-center justify-center gap-1 transform scale-110 transition-transform duration-150"
+                        className="relative z-20 pointer-events-none nix-countdown-pop flex flex-col items-center justify-center gap-1"
                       >
                         <span className="font-display font-extrabold text-4xl leading-none text-white tabular-nums drop-shadow-sm">
                           {ignitionCountdownLabel}
                         </span>
                         <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white/95 mt-1">
-                          IGNITING NIGHT
+                          Starting Night
                         </span>
                       </div>
                     ) : (
