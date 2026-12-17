@@ -476,6 +476,7 @@ export function BarDispatchKiosk({
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [queueOrderKeys, setQueueOrderKeys] = useState<string[]>([]);
   const [orbFlash, setOrbFlash] = useState<{
     kind: 'accepted' | 'ready';
     tableId: string;
@@ -663,24 +664,63 @@ export function BarDispatchKiosk({
     }
   }, [activeTickets.length, lockedEodSummary]);
 
-  // Maintain valid focused ticket (auto-advance to oldest active ticket when current disappears)
+  // Sync FIFO queueOrderKeys with activeTickets
   useEffect(() => {
-    if (activeTickets.length === 0) {
+    const activeKeys = activeTickets.map((t) => t.idempotency_key);
+    const activeSet = new Set(activeKeys);
+    setQueueOrderKeys((prev) => {
+      const kept = prev.filter((k) => activeSet.has(k));
+      const keptSet = new Set(kept);
+      const added = activeKeys.filter((k) => !keptSet.has(k));
+      const next = [...kept, ...added];
+      if (next.length === prev.length && next.every((k, i) => k === prev[i])) {
+        return prev;
+      }
+      return next;
+    });
+  }, [activeTickets]);
+
+  const orderedActiveTickets = useMemo(() => {
+    if (!activeTickets.length) return [];
+    const byKey = new Map(activeTickets.map((t) => [t.idempotency_key, t]));
+    const ordered: DrinkTicket[] = [];
+    const seen = new Set<string>();
+    for (const k of queueOrderKeys) {
+      const match = byKey.get(k);
+      if (match) {
+        ordered.push(match);
+        seen.add(k);
+      }
+    }
+    for (const t of activeTickets) {
+      if (!seen.has(t.idempotency_key)) {
+        ordered.push(t);
+      }
+    }
+    return ordered;
+  }, [activeTickets, queueOrderKeys]);
+
+  // Maintain valid focused ticket (auto-advance to front of orderedActiveTickets when current disappears)
+  useEffect(() => {
+    if (orderedActiveTickets.length === 0) {
       if (focusedKey !== null) setFocusedKey(null);
       return;
     }
     const stillActive = focusedKey
-      ? activeTickets.some((t) => t.idempotency_key === focusedKey)
+      ? orderedActiveTickets.some((t) => t.idempotency_key === focusedKey)
       : false;
     if (!stillActive) {
-      setFocusedKey(activeTickets[0].idempotency_key);
+      setFocusedKey(orderedActiveTickets[0].idempotency_key);
     }
-  }, [activeTickets, focusedKey]);
+  }, [orderedActiveTickets, focusedKey]);
 
   const focusedTicket = useMemo(() => {
-    if (!activeTickets.length) return null;
-    return activeTickets.find((t) => t.idempotency_key === focusedKey) || activeTickets[0];
-  }, [activeTickets, focusedKey]);
+    if (!orderedActiveTickets.length) return null;
+    return (
+      orderedActiveTickets.find((t) => t.idempotency_key === focusedKey) ||
+      orderedActiveTickets[0]
+    );
+  }, [orderedActiveTickets, focusedKey]);
 
   // Bottom iPad Dock: persist ALL bumped tickets for the entire shift (ready / picked_up / delivered / settled) until Archive Night
   const recentlyBumpedTickets = useMemo(() => {
@@ -715,30 +755,28 @@ export function BarDispatchKiosk({
       );
   }, [tickets]);
 
-  // Step 1 Action: Confirm receipt (pending/sent -> preparing) -> stops flash, flashes ORDER RECEIVED ✓, transitions into Step 2 POURING
+  // Step 1 Action: Acknowledge order (pending/sent -> preparing) and cycle it to the back of the orb stack
   const handleAcceptTicket = useCallback(
     async (ticket: DrinkTicket) => {
-      const serverShort = formatServerShortName(ticket.staff_name);
-      setFocusedKey(ticket.idempotency_key);
-      setOrbFlash({
-        kind: 'accepted',
-        tableId: ticket.table_id,
-        serverName: serverShort,
-        key: Date.now(),
-      });
-      if (orbFlashTimerRef.current) clearTimeout(orbFlashTimerRef.current);
-      orbFlashTimerRef.current = setTimeout(() => {
-        setOrbFlash(null);
-      }, 900);
+      const remaining = orderedActiveTickets.filter(
+        (t) => t.idempotency_key !== ticket.idempotency_key
+      );
+      setQueueOrderKeys((prev) => [
+        ...prev.filter((k) => k !== ticket.idempotency_key),
+        ticket.idempotency_key,
+      ]);
+      setFocusedKey(remaining[0]?.idempotency_key ?? ticket.idempotency_key);
 
       if (soundEnabled) {
         playBumpConfirmTone(audioCtxRef);
       }
 
-      await markPreparing(ticket.idempotency_key);
-
       const tableMeta = INTERPOL_VIP_TABLES.find((t) => t.code === ticket.table_id);
       const tableLabel = tableMeta?.name || ticket.table_id;
+      showToast(`Accepted • ${tableLabel} moved to pouring`);
+
+      await markPreparing(ticket.idempotency_key);
+
       void sendPushNotification({
         appType: 'guest',
         tableId: ticket.table_id,
@@ -751,7 +789,7 @@ export function BarDispatchKiosk({
         accent: 'gold',
       });
     },
-    [markPreparing, soundEnabled]
+    [markPreparing, orderedActiveTickets, showToast, soundEnabled]
   );
 
   // Step 2 Action: Mark Ready for Pickup (preparing -> ready) -> emerald flash, moves to Recently Bumped, advances queue
@@ -839,6 +877,10 @@ export function BarDispatchKiosk({
       lastCardTapRef.current = { key: ticket.idempotency_key, at: now };
 
       setOrbFlash(null);
+      setQueueOrderKeys((prev) => [
+        ticket.idempotency_key,
+        ...prev.filter((k) => k !== ticket.idempotency_key),
+      ]);
       setFocusedKey(ticket.idempotency_key);
     },
     [handleOrbPrimaryAction]
@@ -2181,13 +2223,13 @@ export function BarDispatchKiosk({
               </svg>
             )}
 
-            {/* Vertical Stack of Queued Order Orbs Behind & Slightly Above Front Active Orb */}
+            {/* Vertical Fanned Stack of Queued Order Orbs Behind & Above Front Active Orb */}
             {!isShowingOrbFlash &&
               focusedTicket &&
-              activeTickets.length > 1 &&
+              orderedActiveTickets.length > 1 &&
               [
                 focusedTicket,
-                ...activeTickets.filter(
+                ...orderedActiveTickets.filter(
                   (t) => t.idempotency_key !== focusedTicket.idempotency_key
                 ),
               ]
@@ -2199,13 +2241,15 @@ export function BarDispatchKiosk({
                     INTERPOL_VIP_TABLES.find((t) => t.code === queuedTicket.table_id)
                       ?.name || queuedTicket.table_id;
                   const isPendingQueued = isPendingOrderStatus(queuedTicket.status);
-                  const stepOffsetY = -depth * 22;
-                  const stepScale = 1 - depth * 0.085;
-                  const stepOpacity = Math.max(0.32, 0.86 - depth * 0.2);
+                  const stepOffsetY = depth === 1 ? -64 : depth === 2 ? -122 : -174;
+                  const stepScale = 1 - depth * 0.06;
+                  const stepOpacity = depth === 1 ? 0.85 : depth === 2 ? 0.65 : 0.45;
                   const ringStyle =
-                    depth % 2 === 1
-                      ? 'border-purple-300/45 bg-gradient-to-b from-[#2c1558] via-[#1a0d38] to-[#0f0620] shadow-[0_0_32px_rgba(168,85,247,0.34)]'
-                      : 'border-amber-300/40 bg-gradient-to-b from-[#331a47] via-[#1b0f2f] to-[#0f071c] shadow-[0_0_28px_rgba(251,191,36,0.24)]';
+                    depth === 1
+                      ? 'border-cyan-300/60 bg-gradient-to-b from-cyan-950/80 via-[#121c38] to-[#0a0f22] shadow-[0_0_36px_rgba(34,211,238,0.32)]'
+                      : depth === 2
+                        ? 'border-indigo-300/55 bg-gradient-to-b from-indigo-950/80 via-[#1a113b] to-[#0e0824] shadow-[0_0_32px_rgba(129,140,248,0.3)]'
+                        : 'border-amber-300/50 bg-gradient-to-b from-amber-950/75 via-[#281336] to-[#12081e] shadow-[0_0_28px_rgba(251,191,36,0.28)]';
                   return (
                     <div
                       key={queuedTicket.idempotency_key}
@@ -2215,12 +2259,12 @@ export function BarDispatchKiosk({
                         opacity: stepOpacity,
                         transform: `translate3d(0, ${stepOffsetY}px, 0) scale(${stepScale})`,
                       }}
-                      className={`pointer-events-none absolute w-64 h-64 rounded-full border flex flex-col items-center justify-start pt-3 px-6 text-center transition-all duration-300 ease-out ${ringStyle}`}
+                      className={`pointer-events-none absolute w-64 h-64 rounded-full border flex flex-col items-center justify-start pt-4 px-6 text-center transition-all duration-300 ease-out ${ringStyle}`}
                     >
-                      <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-white/90 truncate max-w-[160px] drop-shadow-sm">
+                      <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-white/95 truncate max-w-[170px] drop-shadow-sm">
                         {queuedTableName}
                       </span>
-                      <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-amber-200/75">
+                      <span className="text-[8.5px] font-bold uppercase tracking-[0.2em] text-cyan-200/80 mt-0.5">
                         {isPendingQueued ? 'WAITING' : 'POURING'}
                       </span>
                     </div>
