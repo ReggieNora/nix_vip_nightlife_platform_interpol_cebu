@@ -1901,6 +1901,37 @@ export function StaffPosApp() {
   const readyAtBarCount = tickets.filter((t) => isPickupReadyStatus(t.status)).length;
   const isOwnerView = (activeTab === 'owner' || activeTab === 'owner_ops') && ownerUnlocked;
 
+  // 5-Minute Idle Auto-Lock for Owner / GM View (non-Master accounts)
+  useEffect(() => {
+    if (!ownerUnlocked || isSuperAdmin || typeof window === 'undefined') return;
+    const IDLE_LOCK_MS = 5 * 60 * 1000;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const lockOwnerView = () => {
+      setOwnerUnlocked(false);
+      setZReadOpen(false);
+      setTeamModalOpen(false);
+      setLogoModalOpen(false);
+      setHeaderMenuOpen(false);
+      setActiveTab((prev) => (prev === 'owner' || prev === 'owner_ops' ? 'order' : prev));
+      showToast('Owner View auto-locked after 5m inactivity.', 'info');
+    };
+
+    const resetTimer = () => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(lockOwnerView, IDLE_LOCK_MS);
+    };
+
+    resetTimer();
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true, capture: true }));
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer, { capture: true }));
+    };
+  }, [isSuperAdmin, ownerUnlocked, showToast]);
+
   const venueLoading = !tenantHydrated;
   const sessionHydrated =
     shiftHydrated && (!oauthUserEmail || isSuperAdmin || onboardingCompleted !== null);
@@ -2164,161 +2195,88 @@ export function StaffPosApp() {
                       aria-label="Staff utilities"
                       className="absolute right-0 top-[calc(100%+8px)] z-50 w-[268px] rounded-2xl bg-[#120A24]/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
                     >
-                      {/* Workspace Views Navigation (Hidden in Master Mode) */}
+                      {/* 1. FLOOR SECTION (Hidden in Master Mode) */}
                       {!(isSuperAdmin && superAdminMode === 'master') && (
-                      <div className="p-1.5 space-y-0.5 bg-midnight/40">
-                        {activeTab !== 'order' && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setActiveTab('order');
-                            }}
-                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
-                          >
-                            <span>Floor Action Stage</span>
-                            <span className="text-[10px] text-purple-300">Orb</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setActiveTab('tickets');
-                          }}
-                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
-                            activeTab === 'tickets'
-                              ? 'bg-purple-500/25 text-white'
-                              : 'text-purple-100 hover:bg-white/5'
-                          }`}
-                        >
-                          <span>Live Tickets Log</span>
-                          {(activeSentCount + cachedCount + readyAtBarCount) > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-[10px] font-extrabold text-emerald-200 tabular-nums">
-                              {activeSentCount + cachedCount + readyAtBarCount}
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setActiveTab('promoters');
-                          }}
-                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
-                            activeTab === 'promoters'
-                              ? 'bg-purple-500/25 text-white'
-                              : 'text-purple-100 hover:bg-white/5'
-                          }`}
-                        >
-                          <span>Promoters &amp; Links</span>
-                          <span className="text-[10px] text-purple-300/75">10% Cut</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setTeamModalOpen(true);
-                          }}
-                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-white/5 transition-colors"
-                        >
-                          <span>Settings → Team</span>
-                          <span className="text-[10px] text-purple-300/75">
-                            {tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
+                        <div className="p-1.5 space-y-0.5 bg-midnight/40">
+                          <span className="px-3 pt-1 pb-0.5 block text-[9px] font-extrabold uppercase tracking-[0.18em] text-purple-300/60">
+                            Floor
                           </span>
-                        </button>
-                        {ownerUnlocked && !isDemoVenue && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setLogoError('');
-                              setLogoModalOpen(true);
-                            }}
-                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/10 transition-colors"
-                          >
-                            <span>Venue Logo</span>
-                            <span className="text-[10px] text-amber-300/80">
-                              {activeTenantVenue?.logo_url ? 'Replace' : 'Upload'}
-                            </span>
-                          </button>
-                        )}
-                        {!isSuperAdmin && ownerUnlocked && (
-                          <div className="pt-1 mt-1 border-t border-purple-500/15 space-y-0.5">
-                            {ownerVenues.length > 1 &&
-                              ownerVenues.map((v) => (
-                                <button
-                                  key={v.id}
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    setActiveTenantVenueId(v.id);
-                                    setStaffName(v.name);
-                                    showToast(`Switched to ${v.name}`, 'info');
-                                  }}
-                                  className={`w-full px-3 py-1.5 rounded-lg flex items-center justify-between text-left text-[11px] font-bold transition-colors ${
-                                    v.id === activeTenantVenueId
-                                      ? 'bg-amber-500/20 text-amber-200'
-                                      : 'text-purple-200/80 hover:bg-white/5'
-                                  }`}
-                                >
-                                  <span className="truncate">{v.name}</span>
-                                  {v.id === activeTenantVenueId && <span>✓</span>}
-                                </button>
-                              ))}
+                          {activeTab !== 'order' && (
                             <button
                               type="button"
                               role="menuitem"
                               onClick={() => {
                                 setHeaderMenuOpen(false);
-                                setShowOnboardingWizard(true);
+                                setActiveTab('order');
                               }}
-                              className="w-full px-3 py-1.5 rounded-lg text-left text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/10 transition-colors"
+                              className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
                             >
-                              + Add New Venue
+                              <span>Floor Action Stage</span>
+                              <span className="text-[10px] text-purple-300">Orb</span>
                             </button>
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            if (!ownerUnlocked) {
-                              setOwnerPinModalOpen(true);
-                              return;
-                            }
-                            setActiveTab('owner');
-                          }}
-                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
-                            activeTab === 'owner'
-                              ? 'bg-amber-500/20 text-amber-100'
-                              : 'text-amber-200/90 hover:bg-amber-500/10'
-                          }`}
-                        >
-                          <span>Owner / GM Command</span>
-                          {pendingCompRequestsCount > 0 ? (
-                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/30 border border-amber-400/45 text-[10px] font-extrabold text-amber-100 tabular-nums">
-                              {pendingCompRequestsCount}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-amber-300/80">
-                              {ownerUnlocked ? 'Open' : 'PIN'}
-                            </span>
                           )}
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setActiveTab('tickets');
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
+                              activeTab === 'tickets'
+                                ? 'bg-purple-500/25 text-white'
+                                : 'text-purple-100 hover:bg-white/5'
+                            }`}
+                          >
+                            <span>Live Tickets Log</span>
+                            {(activeSentCount + cachedCount + readyAtBarCount) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-[10px] font-extrabold text-emerald-200 tabular-nums">
+                                {activeSentCount + cachedCount + readyAtBarCount}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setActiveTab('promoters');
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
+                              activeTab === 'promoters'
+                                ? 'bg-purple-500/25 text-white'
+                                : 'text-purple-100 hover:bg-white/5'
+                            }`}
+                          >
+                            <span>Promoters &amp; Links</span>
+                            <span className="text-[10px] text-purple-300/75">10% Cut</span>
+                          </button>
+                        </div>
                       )}
 
-                      {/* Owner Mode Controls (Hidden in Master Mode) */}
+                      {/* 2. OWNER / GM COMMAND SECTION (Strictly Hidden When Locked or Master Mode) */}
                       {!(isSuperAdmin && superAdminMode === 'master') && ownerUnlocked && (
-                        <div className="bg-amber-500/10 divide-y divide-amber-400/15">
+                        <div className="p-1.5 space-y-0.5 bg-amber-500/10">
+                          <span className="px-3 pt-1 pb-0.5 block text-[9px] font-extrabold uppercase tracking-[0.18em] text-amber-300/75">
+                            Owner / GM Command
+                          </span>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setActiveTab('owner');
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
+                              activeTab === 'owner'
+                                ? 'bg-amber-500/20 text-amber-100'
+                                : 'text-amber-200/90 hover:bg-amber-500/15'
+                            }`}
+                          >
+                            <span>Command Deck</span>
+                            <span className="text-[10px] text-amber-300/80">Open</span>
+                          </button>
+
                           <button
                             type="button"
                             role="menuitem"
@@ -2326,22 +2284,15 @@ export function StaffPosApp() {
                               setHeaderMenuOpen(false);
                               setActiveTab('owner_ops');
                             }}
-                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/15 transition-colors"
                           >
-                            <div>
-                              <span className="block text-xs font-extrabold text-amber-200">
-                                Comps, 86 SKUs &amp; Audit
-                              </span>
-                              <span className="block text-[10px] text-amber-200/70">
-                                Approvals, min spends &amp; shift roster
-                              </span>
-                            </div>
+                            <span>Comps, 86 SKUs &amp; Audit</span>
                             {pendingCompRequestsCount > 0 ? (
-                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/50 text-[9px] font-extrabold text-amber-100 tabular-nums">
+                              <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/50 text-[9px] font-extrabold text-amber-100 tabular-nums">
                                 {pendingCompRequestsCount}
                               </span>
                             ) : (
-                              <span className="text-[10px] font-bold text-amber-300">Ops</span>
+                              <span className="text-[10px] text-amber-300/80">Ops</span>
                             )}
                           </button>
 
@@ -2353,19 +2304,10 @@ export function StaffPosApp() {
                               setActiveTab('owner_ops');
                               setZReadOpen(true);
                             }}
-                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-500/15 transition-colors"
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/15 transition-colors"
                           >
-                            <div>
-                              <span className="block text-xs font-extrabold text-amber-200">
-                                View Shift Z-Read
-                              </span>
-                              <span className="block text-[10px] text-amber-200/70">
-                                End-of-night reconciliation receipt
-                              </span>
-                            </div>
-                            <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-[9px] font-extrabold uppercase text-amber-200">
-                              Z-Read
-                            </span>
+                            <span>View Shift Z-Read</span>
+                            <span className="text-[10px] text-amber-300/80">Z-Read</span>
                           </button>
 
                           <button
@@ -2373,22 +2315,14 @@ export function StaffPosApp() {
                             role="menuitem"
                             onClick={() => {
                               setHeaderMenuOpen(false);
-                              setZReadOpen(false);
-                              setOwnerUnlocked(false);
-                              setActiveTab('order');
-                              showToast('Owner View Locked', 'info');
+                              setTeamModalOpen(true);
                             }}
-                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/15 transition-colors"
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-white/5 transition-colors"
                           >
-                            <div>
-                              <span className="block text-xs font-bold text-white">
-                                Lock Owner View
-                              </span>
-                              <span className="block text-[10px] text-purple-300/75">
-                                Return header to STAFF mode
-                              </span>
-                            </div>
-                            <span className="text-[10px] font-bold text-amber-300">Lock GM</span>
+                            <span>Settings → Team</span>
+                            <span className="text-[10px] text-purple-300/75">
+                              {tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
+                            </span>
                           </button>
                         </div>
                       )}
@@ -2461,7 +2395,8 @@ export function StaffPosApp() {
                       </div>
                       )}
 
-                      {/* 1. Connection & Sync Status */}
+                      {/* 1. Connection & Sync Status (Master Only) */}
+                      {isSuperAdmin && (
                       <div className="p-3 space-y-2 bg-midnight/45">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -2531,6 +2466,7 @@ export function StaffPosApp() {
                           </button>
                         )}
                       </div>
+                      )}
 
                       {/* 2. Shift Status (Hidden in Master Mode) */}
                       {!(isSuperAdmin && superAdminMode === 'master') &&
@@ -2572,34 +2508,67 @@ export function StaffPosApp() {
                         </div>
                       )}
 
-                      {/* 3. Switch Staff / Lock Screen (Hidden in Master Mode) */}
+                      {/* 3. Session Section (Hidden in Master Mode except Sign Out) */}
                       {!(isSuperAdmin && superAdminMode === 'master') && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setStaffName(null);
-                            setPinGateResetNonce((n) => n + 1);
-                            setOwnerUnlocked(false);
-                            setOwnerPinModalOpen(false);
-                            setZReadOpen(false);
-                            setClockModalOpen(false);
-                            setWelcomeModalOpen(false);
-                            setActiveTab('order');
-                          }}
-                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors"
-                        >
-                          <div>
-                            <span className="block text-xs font-bold text-white">
-                              Lock / Switch Staff
-                            </span>
-                            <span className="block text-[10px] text-purple-300/75">
-                              Return to staff PIN gate
-                            </span>
-                          </div>
-                          <span className="text-[10px] font-bold text-purple-300">Lock</span>
-                        </button>
+                        <div className="p-1.5 space-y-0.5 bg-midnight/40">
+                          <span className="px-3 pt-1 pb-0.5 block text-[9px] font-extrabold uppercase tracking-[0.18em] text-purple-300/60">
+                            Session
+                          </span>
+                          {ownerUnlocked ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setHeaderMenuOpen(false);
+                                setZReadOpen(false);
+                                setTeamModalOpen(false);
+                                setLogoModalOpen(false);
+                                setOwnerUnlocked(false);
+                                setActiveTab('order');
+                                showToast('Owner View Locked', 'info');
+                              }}
+                              className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-white hover:bg-rose-500/15 transition-colors"
+                            >
+                              <span>Lock Owner View</span>
+                              <span className="text-[10px] text-amber-300">Lock</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setHeaderMenuOpen(false);
+                                setOwnerPinModalOpen(true);
+                              }}
+                              className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/15 transition-colors"
+                            >
+                              <span>Unlock Owner View</span>
+                              <span className="text-[10px] text-amber-300">PIN</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setStaffName(null);
+                              setPinGateResetNonce((n) => n + 1);
+                              setOwnerUnlocked(false);
+                              setOwnerPinModalOpen(false);
+                              setZReadOpen(false);
+                              setTeamModalOpen(false);
+                              setLogoModalOpen(false);
+                              setClockModalOpen(false);
+                              setWelcomeModalOpen(false);
+                              setActiveTab('order');
+                            }}
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-white hover:bg-white/5 transition-colors"
+                          >
+                            <span>Lock / Switch Staff</span>
+                            <span className="text-[10px] text-purple-300">Lock</span>
+                          </button>
+                        </div>
                       )}
 
                       {/* 4. Reset Demo (Master Only) */}
@@ -3576,8 +3545,8 @@ export function StaffPosApp() {
         </div>
       )}
 
-      {/* SETTINGS -> TEAM ROSTER MODAL */}
-      {teamModalOpen && (
+      {/* SETTINGS -> TEAM ROSTER MODAL (Strictly Gated Behind ownerUnlocked) */}
+      {ownerUnlocked && teamModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
@@ -3592,7 +3561,7 @@ export function StaffPosApp() {
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-amber-300 block">
-                  Settings • Team Roster
+                  Settings • Team &amp; Venue
                 </span>
                 <h3 className="font-display font-extrabold text-sm text-white">
                   {activeTenantVenue?.name || 'Venue Staff'}
@@ -3606,6 +3575,23 @@ export function StaffPosApp() {
                 ✕
               </button>
             </div>
+
+            {!isDemoVenue && (
+              <div className="px-3 py-2 rounded-lg bg-[#080412] border border-amber-400/25 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-200">Venue Logo</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamModalOpen(false);
+                    setLogoError('');
+                    setLogoModalOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[10px] font-extrabold text-amber-200 cursor-pointer"
+                >
+                  {activeTenantVenue?.logo_url ? 'Replace' : 'Upload'}
+                </button>
+              </div>
+            )}
 
             <div className="p-2.5 rounded-lg bg-[#080412] border border-purple-400/25 space-y-2">
               <input
