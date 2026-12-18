@@ -50,6 +50,8 @@ interface GmCommandDeckProps {
   onFinalizeMasterEodCsv?: () => void;
   onAssignBooth: (boothCode: string, serverKey: FloorServerKey) => Promise<void>;
   onAssignSection: (boothCodes: string[], serverKey: FloorServerKey) => Promise<void>;
+  onApproveCompRequest?: (id: string) => void;
+  onDeclineCompRequest?: (id: string) => void;
   onOpenLegacyOps: () => void;
   onToast: (text: string, tone?: 'info' | 'success' | 'warn') => void;
 }
@@ -150,6 +152,8 @@ export function GmCommandDeck({
   onFinalizeMasterEodCsv,
   onAssignBooth,
   onAssignSection,
+  onApproveCompRequest,
+  onDeclineCompRequest,
   onOpenLegacyOps,
   onToast,
 }: GmCommandDeckProps) {
@@ -177,6 +181,8 @@ export function GmCommandDeck({
   const [inspectReceiptRecord, setInspectReceiptRecord] = useState<SettledTabRecord | null>(null);
   const [volumePulseKey, setVolumePulseKey] = useState<number>(0);
   const [orbDragOffsetX, setOrbDragOffsetX] = useState<number>(0);
+  const [compReviewModalOpen, setCompReviewModalOpen] = useState(false);
+  const [compReviewIndex, setCompReviewIndex] = useState(0);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -433,7 +439,7 @@ export function GmCommandDeck({
   const avgBoothSpendPhp =
     activeBoothCount > 0 ? Math.round(nightTotalVolumePhp / activeBoothCount) : 0;
 
-  const { approvedCompsTotalPhp, approvedCompsCount, topPendingComp } = useMemo(() => {
+  const { approvedCompsTotalPhp, approvedCompsCount, pendingCompRequests, topPendingComp } = useMemo(() => {
     const approved = compRequests.filter((r) => r.status === 'approved');
     const pending = compRequests.filter((r) => r.status === 'pending');
     return {
@@ -442,9 +448,19 @@ export function GmCommandDeck({
         0
       ),
       approvedCompsCount: approved.length,
+      pendingCompRequests: pending,
       topPendingComp: pending[0] ?? null,
     };
   }, [compRequests]);
+
+  useEffect(() => {
+    if (pendingCompRequests.length === 0) {
+      setCompReviewModalOpen(false);
+      setCompReviewIndex(0);
+    } else if (compReviewIndex >= pendingCompRequests.length) {
+      setCompReviewIndex(pendingCompRequests.length - 1);
+    }
+  }, [compReviewIndex, pendingCompRequests.length]);
 
   const isRestrictedGm = staffRole === 'gm';
 
@@ -1768,13 +1784,25 @@ export function GmCommandDeck({
 
         {/* LIVE OWNER ALERTS: COMP REQUESTS & ESCALATIONS BEYOND GM */}
         {!isRestrictedGm && (pendingCompCount > 0 || pendingEscalations.length > 0) && (
-          <div className="mb-3 w-full max-w-[360px] rounded-xl bg-amber-500/15 border border-amber-400/55 px-3 py-2 flex items-center justify-between gap-2 text-left shadow-[0_0_24px_rgba(245,158,11,0.25)]">
+          <div
+            onClick={() => {
+              if (pendingCompRequests.length > 0) {
+                setCompReviewIndex(0);
+                setCompReviewModalOpen(true);
+              }
+            }}
+            className={`mb-3 w-full max-w-[360px] rounded-xl bg-amber-500/15 border border-amber-400/55 px-3 py-2 flex items-center justify-between gap-2 text-left shadow-[0_0_24px_rgba(245,158,11,0.25)] ${
+              pendingCompRequests.length > 0 ? 'cursor-pointer hover:bg-amber-500/20 transition-colors' : ''
+            }`}
+          >
             <div className="min-w-0">
               <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-amber-200 block">
                 Owner Alert • Action Required
               </span>
               <span className="text-[11px] text-amber-100/90 block truncate">
-                {pendingCompCount > 0 ? `${pendingCompCount} Comp Request` : ''}
+                {pendingCompCount > 0
+                  ? `${pendingCompCount} Comp Request${pendingCompCount === 1 ? '' : 's'}`
+                  : ''}
                 {pendingCompCount > 0 && pendingEscalations.length > 0 ? ' • ' : ''}
                 {pendingEscalations.length > 0
                   ? `${pendingEscalations.length} Escalation (${pendingEscalations[0]?.table_code})`
@@ -1785,8 +1813,12 @@ export function GmCommandDeck({
               {pendingCompCount > 0 && (
                 <button
                   type="button"
-                  onClick={onOpenLegacyOps}
-                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#140D04] text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCompReviewIndex(0);
+                    setCompReviewModalOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#140D04] text-[10px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
                 >
                   Review
                 </button>
@@ -1794,7 +1826,10 @@ export function GmCommandDeck({
               {pendingEscalations.length > 0 && onAcknowledgeEscalation && (
                 <button
                   type="button"
-                  onClick={() => void onAcknowledgeEscalation(pendingEscalations[0])}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void onAcknowledgeEscalation(pendingEscalations[0]);
+                  }}
                   className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
                 >
                   Resolve
@@ -2888,6 +2923,146 @@ export function GmCommandDeck({
             })()}
         </div>
       </div>
+
+      {/* DIRECT OWNER COMP REQUEST APPROVE / DENY MODAL */}
+      {compReviewModalOpen && pendingCompRequests.length > 0 && (() => {
+        const safeIdx = Math.min(compReviewIndex, pendingCompRequests.length - 1);
+        const activeComp = pendingCompRequests[safeIdx];
+        if (!activeComp) return null;
+        const createdTime = (() => {
+          try {
+            return new Date(activeComp.createdAt).toLocaleTimeString([], {
+              hour: 'numeric',
+              minute: '2-digit',
+            });
+          } catch {
+            return '';
+          }
+        })();
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Review Comp Request"
+            onClick={() => setCompReviewModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xl gm-kpi-fade"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[360px] rounded-2xl bg-[#130A24]/95 border border-amber-300/45 shadow-[0_24px_64px_rgba(0,0,0,0.8),0_0_40px_rgba(245,158,11,0.18)] p-5 space-y-4"
+            >
+              {/* Modal Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300">
+                      Comp Request
+                    </span>
+                    {pendingCompRequests.length > 1 && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-300/35 text-[9.5px] font-extrabold text-amber-200 tabular-nums">
+                        {safeIdx + 1} of {pendingCompRequests.length}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="font-display font-extrabold text-lg text-white mt-0.5">
+                    {activeComp.tableName || activeComp.tableCode}
+                  </h3>
+                  {activeComp.guestName && (
+                    <span className="text-[11px] text-purple-200/75 block">
+                      Guest: {activeComp.guestName}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close comp review modal"
+                  onClick={() => setCompReviewModalOpen(false)}
+                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 hover:text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Comped Item & Value */}
+              <div className="rounded-xl bg-[#0A0515] border border-purple-400/25 p-3.5 space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-bold text-white">
+                    {activeComp.offerSummary || activeComp.itemName || 'Table Comp'}
+                  </span>
+                  <span className="font-display font-extrabold text-base text-amber-300 tabular-nums shrink-0">
+                    {formatPhpCurrency(activeComp.discountAmountPhp)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-purple-200/75 border-t border-white/10 pt-2">
+                  <span>
+                    Requested by <strong className="text-white">{activeComp.requestedBy}</strong>
+                  </span>
+                  {createdTime && <span className="tabular-nums">{createdTime}</span>}
+                </div>
+                {(activeComp.reason || activeComp.note) && (
+                  <div className="text-[11px] text-purple-100/85 bg-white/[0.04] rounded-lg px-2.5 py-2 border border-white/[0.06]">
+                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300/75 block mb-0.5">
+                      Reason
+                    </span>
+                    <span>{activeComp.reason}</span>
+                    {activeComp.note ? ` — ${activeComp.note}` : ''}
+                  </div>
+                )}
+              </div>
+
+              {/* Stepper controls if multiple pending */}
+              {pendingCompRequests.length > 1 && (
+                <div className="flex items-center justify-between text-[11px] text-purple-200/75">
+                  <button
+                    type="button"
+                    disabled={safeIdx === 0}
+                    onClick={() => setCompReviewIndex((i) => Math.max(0, i - 1))}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                  >
+                    ← Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeIdx >= pendingCompRequests.length - 1}
+                    onClick={() =>
+                      setCompReviewIndex((i) => Math.min(pendingCompRequests.length - 1, i + 1))
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+
+              {/* Direct Approve / Deny Actions */}
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const isLast = pendingCompRequests.length <= 1;
+                    onDeclineCompRequest?.(activeComp.id);
+                    if (isLast) setCompReviewModalOpen(false);
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-xs font-display font-extrabold uppercase tracking-wider text-rose-200 transition-colors cursor-pointer"
+                >
+                  Deny
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const isLast = pendingCompRequests.length <= 1;
+                    onApproveCompRequest?.(activeComp.id);
+                    if (isLast) setCompReviewModalOpen(false);
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] text-xs font-display font-extrabold uppercase tracking-wider shadow-[0_6px_20px_rgba(16,185,129,0.35)] transition-colors cursor-pointer"
+                >
+                  Approve Comp
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

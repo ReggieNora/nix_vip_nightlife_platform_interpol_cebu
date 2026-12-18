@@ -547,7 +547,43 @@ export function StaffPosApp() {
       }
       if (cancelled) return;
 
-      if (isSuperAdminEmail(cleanEmail)) {
+      let isDbSuperAdmin = isSuperAdminEmail(cleanEmail);
+      if (!isDbSuperAdmin) {
+        const memMatch = tenantMembers.some(
+          (m) =>
+            m.active !== false &&
+            (m.role === 'super_admin' || m.is_super_admin === true) &&
+            ((authUserId && m.user_id === authUserId) ||
+              (m.email && m.email.trim().toLowerCase() === cleanEmail))
+        );
+        if (memMatch) {
+          isDbSuperAdmin = true;
+        } else {
+          try {
+            const { data: superRows } = await supabase
+              .from('venue_members')
+              .select('role, is_super_admin')
+              .eq('active', true)
+              .or(
+                authUserId
+                  ? `user_id.eq.${authUserId},email.ilike.${cleanEmail}`
+                  : `email.ilike.${cleanEmail}`
+              )
+              .limit(5);
+            if (
+              Array.isArray(superRows) &&
+              superRows.some((r) => r.role === 'super_admin' || r.is_super_admin === true)
+            ) {
+              isDbSuperAdmin = true;
+            }
+          } catch {
+            // Ignore lookup errors
+          }
+        }
+      }
+      if (cancelled) return;
+
+      if (isDbSuperAdmin) {
         setIsSuperAdmin(true);
         setSuperAdminMode(savedMemory?.super_admin_mode ?? 'master');
         if (savedMemory?.active_venue_id) {
@@ -2929,6 +2965,7 @@ export function StaffPosApp() {
             {/* =============================================================== */}
             {activeTab === 'order' && (
               <StaffFloorStage
+                venueId={scopedVenueId}
                 venueSlug={activeTenantVenue?.slug || 'interpol-cebu'}
                 booths={activeBooths}
                 allBooths={tablesWithLiveSpend}
@@ -3448,6 +3485,8 @@ export function StaffPosApp() {
                 onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
                 onAssignBooth={handleAssignFloorBooth}
                 onAssignSection={handleAssignFloorSection}
+                onApproveCompRequest={handleApproveCompRequest}
+                onDeclineCompRequest={handleDeclineCompRequest}
                 onOpenLegacyOps={() => setActiveTab('owner_ops')}
                 onToast={showToast}
               />
@@ -3610,6 +3649,8 @@ export function StaffPosApp() {
 
       {/* BLANK-SLATE GOOGLE OAUTH OWNER ONBOARDING WIZARD */}
       {isAppReady &&
+        !isSuperAdmin &&
+        !isSuperAdminEmail(oauthUserEmail) &&
         showOnboardingWizard &&
         oauthUserEmail &&
         !(activeTenantVenue && !activeTenantVenue.is_demo && activeTenantVenue.name?.trim()) && (
