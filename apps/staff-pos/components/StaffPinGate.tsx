@@ -39,9 +39,24 @@ interface OrbStaffProfile {
   initials: string;
   accentGradient: string;
   isOwner: boolean;
+  isQrScanner?: boolean;
   floatDurationSec: number;
   floatDelaySec: number;
 }
+
+const QR_SCANNER_PROFILE: OrbStaffProfile = {
+  id: 'qr-scanner',
+  shortName: 'QR Scanner',
+  fullName: 'QR Scanner',
+  role: 'DOOR',
+  avatarUrl: null,
+  initials: 'QR',
+  accentGradient: 'from-emerald-500 via-teal-500 to-cyan-600',
+  isOwner: false,
+  isQrScanner: true,
+  floatDurationSec: 4.1,
+  floatDelaySec: -0.9,
+};
 
 const DEMO_ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
   {
@@ -150,7 +165,7 @@ interface StaffPinGateProps {
   onOrbClockIn: (id: StaffProfileId, timestampIso: string) => void;
   onUnlock: (
     staffName: string,
-    options?: { isOwner?: boolean; role?: 'owner' | 'gm' | 'staff' }
+    options?: { isOwner?: boolean; role?: 'owner' | 'gm' | 'staff'; isQrScanner?: boolean }
   ) => void;
 }
 
@@ -236,14 +251,14 @@ export function StaffPinGate({
     [effectiveLiveMembers]
   );
 
-  const isLiveEmptyRoster = !isDemoVenue && liveNonOwnerStaff.length === 0;
+  const isLiveEmptyRoster = false;
 
   const orbProfiles: readonly OrbStaffProfile[] = useMemo(() => {
     if (isDemoVenue) {
-      return DEMO_ORB_STAFF_PROFILES;
+      return [...DEMO_ORB_STAFF_PROFILES, QR_SCANNER_PROFILE];
     }
     if (liveNonOwnerStaff.length === 0) {
-      return [OWNER_FALLBACK_PROFILE];
+      return [QR_SCANNER_PROFILE, OWNER_FALLBACK_PROFILE];
     }
     const mapped: OrbStaffProfile[] = liveNonOwnerStaff.map((m, idx) => {
       const firstName = m.full_name.trim().split(/\s+/)[0] || m.full_name;
@@ -272,6 +287,7 @@ export function StaffPinGate({
         floatDelaySec: -(idx * 0.6),
       };
     });
+    mapped.push(QR_SCANNER_PROFILE);
     mapped.push(OWNER_FALLBACK_PROFILE);
     return mapped;
   }, [isDemoVenue, liveNonOwnerStaff]);
@@ -645,6 +661,10 @@ export function StaffPinGate({
       return;
     }
     if (authStage === 'selecting') {
+      if (activeProfile?.isQrScanner) {
+        onUnlock('QR Scanner', { isOwner: false, isQrScanner: true });
+        return;
+      }
       setPin('');
       setPinError('');
       setAuthStage('pin');
@@ -869,6 +889,29 @@ export function StaffPinGate({
   };
 
   const renderProfileAvatar = (profile: OrbStaffProfile, sizeClass: string, textClass: string) => {
+    if (profile.isQrScanner) {
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center text-white shadow-inner`}
+        >
+          <svg
+            className="w-6 h-6 text-white"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <path d="M14 14h3v3h-3zM20 14v3h-1M14 20h3M20 20h1" />
+          </svg>
+        </span>
+      );
+    }
     const showPhoto = Boolean(profile.avatarUrl && !failedAvatars[profile.id]);
     if (showPhoto && profile.avatarUrl) {
       return (
@@ -1078,6 +1121,10 @@ export function StaffPinGate({
                           if (Date.now() < suppressBubbleClickUntilRef.current) return;
                           if (authStage !== 'selecting') return;
                           if (isActive) {
+                            if (profile.isQrScanner) {
+                              onUnlock('QR Scanner', { isOwner: false, isQrScanner: true });
+                              return;
+                            }
                             setPin('');
                             setPinError('');
                             setAuthStage('pin');
@@ -1422,7 +1469,7 @@ export function StaffPinGate({
                     {activeProfile.role} • {activeStatusLabel}
                   </span>
                   <span className="mt-1 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                    TAP TO ENTER PIN
+                    {activeProfile.isQrScanner ? 'TAP TO OPEN SCANNER' : 'TAP TO ENTER PIN'}
                   </span>
                 </div>
               ) : (

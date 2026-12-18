@@ -70,6 +70,7 @@ import {
 } from './ShiftClockOutSummaryModal';
 import { StaffFloorStage } from './StaffFloorStage';
 import { StaffPinGate } from './StaffPinGate';
+import { StaffQrScannerView } from './StaffQrScannerView';
 import { StaffWelcomeModal } from './StaffWelcomeModal';
 import {
   ATTENDANCE_STORAGE_KEY,
@@ -413,6 +414,7 @@ export function StaffPosApp() {
   const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>(() =>
     hasSavedOAuthSession ? 'owner' : 'staff'
   );
+  const [isQrScannerMode, setIsQrScannerMode] = useState(false);
   const [promoteTargetId, setPromoteTargetId] = useState<string | null>(null);
   const [promotePin, setPromotePin] = useState('');
   const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(
@@ -2267,6 +2269,21 @@ export function StaffPosApp() {
     );
   }
 
+  if (isQrScannerMode && staffName) {
+    return (
+      <StaffQrScannerView
+        venueId={scopedVenueId}
+        venueName={activeTenantVenue?.name || 'Interpol'}
+        onExit={() => {
+          setIsQrScannerMode(false);
+          setStaffName(null);
+          setOwnerUnlocked(false);
+          setPinGateResetNonce((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   return (
     <>
       {/* Toast Layer */}
@@ -2316,6 +2333,14 @@ export function StaffPosApp() {
               setPickupAlertQueue([]);
               setClockOutSummary(null);
               setStaffName(name);
+              if (options?.isQrScanner) {
+                setIsQrScannerMode(true);
+                setOwnerUnlocked(false);
+                setClockModalOpen(false);
+                setWelcomeModalOpen(false);
+                return;
+              }
+              setIsQrScannerMode(false);
               const resolvedRole = options?.role ?? (options?.isOwner ? 'owner' : 'staff');
               setStaffRole(resolvedRole);
               if (options?.isOwner) {
