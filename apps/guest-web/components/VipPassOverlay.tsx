@@ -1443,12 +1443,6 @@ export function VipPassOverlay({
         setShowEntryQrModal(true);
         return;
       }
-      if (!activeOrderTracker && !isGuestBarClosed) {
-        // Active table ordering state: open the Menu view to add drinks/bottles
-        setDrawerPanelTab('menu');
-        setDrawerSnap('expanded');
-        return;
-      }
       void handleSendTablePage('call_server');
     }
   };
@@ -2632,24 +2626,6 @@ export function VipPassOverlay({
                             <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
                             <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z" />
                           </svg>
-                        ) : !isGuestBarClosed && !isRadialOpen && !isPagerLocked ? (
-                          /* Active Table Ordering State: Plus-Cocktail Icon */
-                          <svg
-                            className="w-8 h-8 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                          >
-                            <path d="M7 22h7" />
-                            <path d="M10.5 11v11" />
-                            <path d="m17 3-6.5 8L4 3Z" />
-                            <path d="M18.5 11v5" />
-                            <path d="M16 13.5h5" />
-                          </svg>
                         ) : (
                           <svg
                             className={`w-9 h-9 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
@@ -2718,7 +2694,9 @@ export function VipPassOverlay({
                                         ? 'BAR CLOSED'
                                         : isWelcomeOrbActive
                                           ? welcomeOrbMessage
-                                          : 'ADD DRINK'}
+                                          : serverUpper
+                                            ? `CALL ${serverUpper}`
+                                            : 'CALL SERVER'}
                       </span>
 
                       {/* Sub-Label */}
@@ -2758,7 +2736,7 @@ export function VipPassOverlay({
                         </span>
                       ) : (
                         <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-purple-100/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-                          TAP MENU • HOLD TO CALL
+                          TAP TO CALL • HOLD FOR MENU
                         </span>
                       )}
                     </div>
