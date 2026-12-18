@@ -101,14 +101,24 @@ export function createDefaultCompRequests(nowMs: number = Date.now()): CompDisco
   ];
 }
 
-export function loadStoredCompRequests(demoZeroBaseSpend: boolean): CompDiscountRequest[] {
+function getScopedCompStorageKey(venueId = 'interpol-cebu'): string {
+  return venueId === 'interpol-cebu'
+    ? COMP_REQUESTS_STORAGE_KEY
+    : `${COMP_REQUESTS_STORAGE_KEY}:${venueId}`;
+}
+
+export function loadStoredCompRequests(
+  demoZeroBaseSpend: boolean,
+  venueId = 'interpol-cebu'
+): CompDiscountRequest[] {
+  const isDemo = venueId === 'interpol-cebu';
   if (typeof window === 'undefined') {
-    return demoZeroBaseSpend ? [] : createDefaultCompRequests();
+    return isDemo && !demoZeroBaseSpend ? createDefaultCompRequests() : [];
   }
   try {
-    const raw = window.localStorage.getItem(COMP_REQUESTS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getScopedCompStorageKey(venueId));
     if (raw === null) {
-      return demoZeroBaseSpend ? [] : createDefaultCompRequests();
+      return isDemo && !demoZeroBaseSpend ? createDefaultCompRequests() : [];
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -117,22 +127,25 @@ export function loadStoredCompRequests(demoZeroBaseSpend: boolean): CompDiscount
   } catch {
     // Ignore malformed localStorage state
   }
-  return demoZeroBaseSpend ? [] : createDefaultCompRequests();
+  return isDemo && !demoZeroBaseSpend ? createDefaultCompRequests() : [];
 }
 
-export function persistCompRequests(requests: CompDiscountRequest[]) {
+export function persistCompRequests(
+  requests: CompDiscountRequest[],
+  venueId = 'interpol-cebu'
+) {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(COMP_REQUESTS_STORAGE_KEY, JSON.stringify(requests));
+    window.localStorage.setItem(getScopedCompStorageKey(venueId), JSON.stringify(requests));
   } catch {
     // Ignore quota errors
   }
 
-  // Broadcast live updates across local browser tabs without touching missing Supabase tables
+  // Broadcast live updates across local browser tabs
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const channel = new BroadcastChannel(COMP_SYNC_CHANNEL_NAME);
-      channel.postMessage({ type: 'comp_requests_updated', requests });
+      channel.postMessage({ type: 'comp_requests_updated', venueId, requests });
       channel.close();
     } catch {
       // Ignore BroadcastChannel errors
@@ -140,16 +153,44 @@ export function persistCompRequests(requests: CompDiscountRequest[]) {
   }
 }
 
-/**
- * Guarded no-op hook for optional Supabase `comp_requests` / `audit_logs` sync.
- * Only attempts remote writes when explicitly enabled via `NEXT_PUBLIC_ENABLE_COMP_SUPABASE_SYNC=true`,
- * preventing browser console 404 errors when optional tables are not provisioned.
- */
-export async function syncCompAuditSafely(
-  _entry: CompDiscountRequest
-): Promise<void> {
-  if (process.env.NEXT_PUBLIC_ENABLE_COMP_SUPABASE_SYNC !== 'true') {
-    return;
+export async function fetchRemoteCompRequests(
+  venueId = 'interpol-cebu'
+): Promise<CompDiscountRequest[] | null> {
+  try {
+    const res = await fetch(`/api/comp-requests?venueId=${encodeURIComponent(venueId)}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      console.debug('[compRequests] GET /api/comp-requests failed:', res.status, venueId);
+      return null;
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      requests?: CompDiscountRequest[];
+    };
+    if (data?.ok && Array.isArray(data.requests)) {
+      return data.requests;
+    }
+  } catch (err) {
+    console.debug('[compRequests] fetchRemoteCompRequests error:', err);
   }
-  // Reserved for live Postgres comp_requests / audit_logs table persistence when provisioned
+  return null;
+}
+
+export async function syncCompAuditSafely(
+  entry: CompDiscountRequest,
+  venueId = 'interpol-cebu'
+): Promise<void> {
+  try {
+    const res = await fetch('/api/comp-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ venueId, request: entry }),
+    });
+    if (!res.ok) {
+      console.debug('[compRequests] POST /api/comp-requests failed:', res.status, entry.id);
+    }
+  } catch (err) {
+    console.debug('[compRequests] syncCompAuditSafely error:', err);
+  }
 }

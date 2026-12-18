@@ -46,6 +46,7 @@ import {
   COMP_SYNC_CHANNEL_NAME,
   computeBoothCompSummary,
   createDefaultCompRequests,
+  fetchRemoteCompRequests,
   loadStoredCompRequests,
   persistCompRequests,
   syncCompAuditSafely,
@@ -1046,21 +1047,76 @@ export function StaffPosApp() {
             bea: parsed.bea ? { ...defaults.bea, ...parsed.bea } : defaults.bea,
           });
         }
-        setCompRequests(loadStoredCompRequests(demoZeroBaseSpend));
+        setCompRequests(loadStoredCompRequests(demoZeroBaseSpend, scopedVenueId));
       } else {
-        setCompRequests([]);
+        setCompRequests(loadStoredCompRequests(true, scopedVenueId));
       }
     } catch {
       // Ignore storage errors
     }
   }, [demoZeroBaseSpend, isDemoVenue, scopedVenueId]);
 
-  // Keep comp/discount requests synced across tabs via BroadcastChannel & storage events
+  // Keep comp/discount requests synced across tabs, accounts, and sessions (API/Supabase + Realtime + BroadcastChannel)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let cancelled = false;
+
+    const mergeRemote = (remoteList: CompDiscountRequest[]) => {
+      setCompRequests((prev) => {
+        const byId = new Map<string, CompDiscountRequest>();
+        for (const item of remoteList) {
+          byId.set(item.id, item);
+        }
+        for (const localItem of prev) {
+          const remoteItem = byId.get(localItem.id);
+          if (!remoteItem) {
+            // Keep locally created pending items until remote confirms
+            byId.set(localItem.id, localItem);
+          } else if (
+            localItem.status !== 'pending' &&
+            remoteItem.status === 'pending' &&
+            localItem.resolvedAt
+          ) {
+            // Preserve local resolution if remote hasn't caught up yet
+            byId.set(localItem.id, localItem);
+          }
+        }
+        const merged = Array.from(byId.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        persistCompRequests(merged, scopedVenueId);
+        return merged;
+      });
+    };
+
+    const syncFromRemote = async () => {
+      const remote = await fetchRemoteCompRequests(scopedVenueId);
+      if (!cancelled && remote && remote.length > 0) {
+        mergeRemote(remote);
+      }
+    };
+
+    void syncFromRemote();
+
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void syncFromRemote();
+      }
+    }, 3000);
+
+    const handleFocus = () => {
+      void syncFromRemote();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    const expectedStorageKey =
+      scopedVenueId === 'interpol-cebu'
+        ? COMP_REQUESTS_STORAGE_KEY
+        : `${COMP_REQUESTS_STORAGE_KEY}:${scopedVenueId}`;
+
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== COMP_REQUESTS_STORAGE_KEY) return;
-      setCompRequests(loadStoredCompRequests(demoZeroBaseSpend));
+      if (event.key !== expectedStorageKey) return;
+      setCompRequests(loadStoredCompRequests(demoZeroBaseSpend, scopedVenueId));
     };
     window.addEventListener('storage', handleStorage);
 
@@ -1071,7 +1127,8 @@ export function StaffPosApp() {
         channel.onmessage = (event) => {
           if (
             event.data?.type === 'comp_requests_updated' &&
-            Array.isArray(event.data.requests)
+            Array.isArray(event.data.requests) &&
+            (!event.data.venueId || event.data.venueId === scopedVenueId)
           ) {
             setCompRequests(event.data.requests as CompDiscountRequest[]);
           }
@@ -1081,11 +1138,36 @@ export function StaffPosApp() {
       }
     }
 
+    const supabase = createNixSupabaseClient();
+    const rtChannel = supabase
+      ? supabase
+          .channel(`nix-comp-requests-${scopedVenueId}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'comp_requests',
+              filter: `venue_id=eq.${scopedVenueId}`,
+            },
+            () => {
+              void syncFromRemote();
+            }
+          )
+          .subscribe()
+      : null;
+
     return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+      window.removeEventListener('focus', handleFocus);
       window.removeEventListener('storage', handleStorage);
       channel?.close();
+      if (supabase && rtChannel) {
+        void supabase.removeChannel(rtChannel);
+      }
     };
-  }, [demoZeroBaseSpend]);
+  }, [activeTab, demoZeroBaseSpend, scopedVenueId, staffName]);
 
   // Watch UPDATE transitions to 'ready' / 'poured' / 'completed' matching active staff_name
   useEffect(() => {
@@ -1310,18 +1392,18 @@ export function StaffPosApp() {
 
   const handleSubmitCompRequest = useCallback((request: CompDiscountRequest) => {
     setCompRequests((prev) => {
-      const next = [request, ...prev];
-      persistCompRequests(next);
+      const next = [request, ...prev.filter((r) => r.id !== request.id)];
+      persistCompRequests(next, scopedVenueId);
       return next;
     });
-    void syncCompAuditSafely(request);
+    void syncCompAuditSafely(request, scopedVenueId);
 
     if (request.status === 'approved') {
       showToast(`Applied ${request.offerSummary} on Booth ${request.tableCode}`, 'success');
     } else {
       showToast(`Sent to Owner for Approval • Booth ${request.tableCode}`, 'info');
     }
-  }, [showToast]);
+  }, [scopedVenueId, showToast]);
 
   const handleApproveCompRequest = useCallback((id: string) => {
     const nowIso = new Date().toISOString();
@@ -1339,16 +1421,16 @@ export function StaffPosApp() {
         };
         return approvedEntry;
       });
-      persistCompRequests(next);
+      persistCompRequests(next, scopedVenueId);
       return next;
     });
 
     if (approvedEntry) {
       const entry = approvedEntry as CompDiscountRequest;
-      void syncCompAuditSafely(entry);
+      void syncCompAuditSafely(entry, scopedVenueId);
       showToast(`Approved ${entry.offerSummary} • Booth ${entry.tableCode}`, 'success');
     }
-  }, [showToast]);
+  }, [scopedVenueId, showToast]);
 
   const handleDeclineCompRequest = useCallback((id: string) => {
     const nowIso = new Date().toISOString();
@@ -1365,16 +1447,16 @@ export function StaffPosApp() {
         };
         return declinedEntry;
       });
-      persistCompRequests(next);
+      persistCompRequests(next, scopedVenueId);
       return next;
     });
 
     if (declinedEntry) {
       const entry = declinedEntry as CompDiscountRequest;
-      void syncCompAuditSafely(entry);
+      void syncCompAuditSafely(entry, scopedVenueId);
       showToast(`Declined comp request for Booth ${entry.tableCode}`, 'warn');
     }
-  }, [showToast]);
+  }, [scopedVenueId, showToast]);
 
   const handleResetDemo = async () => {
     if (resettingDemo) return;
@@ -1393,7 +1475,14 @@ export function StaffPosApp() {
       setAttendanceRecords(createDefaultAttendanceRecords(Date.now()));
       setCompRequests([]);
       setCompModalState({ open: false, tableCode: null, allowTablePicker: false });
-      persistCompRequests([]);
+      persistCompRequests([], scopedVenueId);
+      try {
+        await fetch(`/api/comp-requests?venueId=${encodeURIComponent(scopedVenueId)}`, {
+          method: 'DELETE',
+        });
+      } catch {
+        // Ignore
+      }
       await clearTablePagesPilotState(INTERPOL_CEBU_BRAND.venueId);
       await resetFloorAssignments();
       await reopenVenueShift();
