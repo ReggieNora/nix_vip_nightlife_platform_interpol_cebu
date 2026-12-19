@@ -71,7 +71,13 @@ export interface PersistedCheckInSession {
 }
 
 export function isBookingCheckedIn(booking: ConfirmedBooking | null | undefined): boolean {
-  return Boolean(booking && (booking.status === 'checked_in' || booking.checkedInAt));
+  if (!booking || booking.status === 'completed') return false;
+  return Boolean(
+    booking.status === 'checked_in' ||
+      booking.status === 'seated' ||
+      booking.status === 'billed_out' ||
+      booking.checkedInAt
+  );
 }
 
 function loadCheckInSession(): PersistedCheckInSession | null {
@@ -229,11 +235,16 @@ function mapSupabaseBookingRow(
     paymentReference: row.payment_reference
       ? String(row.payment_reference)
       : existing?.paymentReference ?? null,
-    status: row.seated_at
-      ? 'seated'
-      : checkedInAt
-        ? 'checked_in'
-        : existing?.status || 'confirmed',
+    status:
+      row.status === 'completed'
+        ? 'completed'
+        : row.status === 'billed_out'
+          ? 'billed_out'
+          : row.status === 'seated' || row.seated_at
+            ? 'seated'
+            : row.status === 'checked_in' || checkedInAt
+              ? 'checked_in'
+              : (row.status as ConfirmedBooking['status']) || existing?.status || 'confirmed',
     checkedInAt,
     assignedServerId: row.assigned_server_id
       ? String(row.assigned_server_id)
@@ -644,14 +655,23 @@ export function useNixStore(selectedDate: string, venueIdOverride?: string | nul
         (payload) => {
           const row = payload.new as Record<string, unknown> | undefined;
           if (!row || !row.pass_code) return;
-          if (row.venue_id && String(row.venue_id) !== venueId) return;
+          const expectedUuid = resolvedVenueUuidCache[venueId] || venueId;
+          if (
+            row.venue_id &&
+            String(row.venue_id) !== venueId &&
+            String(row.venue_id) !== expectedUuid
+          ) {
+            return;
+          }
           const code = String(row.pass_code);
           setBookings((prev) => {
             const existing =
               prev.find((b) => b.passCode.toUpperCase() === code.toUpperCase()) || null;
             if (!existing) return prev;
             const mapped = mapSupabaseBookingRow(row, existing);
-            if (isBookingCheckedIn(mapped)) {
+            if (mapped.status === 'completed') {
+              clearCheckInSession();
+            } else if (isBookingCheckedIn(mapped)) {
               saveCheckInSession({
                 status: 'checked_in',
                 pass_code: mapped.passCode,
@@ -710,7 +730,11 @@ export function useNixStore(selectedDate: string, venueIdOverride?: string | nul
 
   const activeBooking = useMemo(() => {
     if (!lastBookingPassCode) return null;
-    return bookings.find((b) => b.passCode === lastBookingPassCode) || bookings[0] || null;
+    const match = bookings.find(
+      (b) => b.passCode === lastBookingPassCode && b.status !== 'completed'
+    );
+    if (match) return match;
+    return bookings.find((b) => b.status !== 'completed') || null;
   }, [bookings, lastBookingPassCode]);
 
   const updateLocalTable = useCallback(
@@ -1201,16 +1225,33 @@ export function useNixStore(selectedDate: string, venueIdOverride?: string | nul
             }
           : existing.tablesByNight;
 
-        saveDemoState({
-          ...existing,
-          tablesByNight: nextTablesByNight,
-          bookings: remaining,
-          lastBookingPassCode: null,
-        });
+        saveDemoState(
+          {
+            ...existing,
+            tablesByNight: nextTablesByNight,
+            bookings: remaining,
+            lastBookingPassCode: null,
+          },
+          venueId
+        );
         return remaining;
       });
 
       setLastBookingPassCode(null);
+
+      // Mark booking as 'completed' in Supabase `public.bookings` so the patron lock clears everywhere
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && normalizedCode) {
+        void supabase
+          .from('bookings')
+          .update({ status: 'completed' })
+          .ilike('pass_code', normalizedCode)
+          .then(({ error }) => {
+            if (error) {
+              console.debug('[guest-web/store] bookings complete update warning:', error.message);
+            }
+          });
+      }
 
       if (targetBooking) {
         updateLocalTable(targetBooking.eventNightSlug, targetBooking.tableId, {

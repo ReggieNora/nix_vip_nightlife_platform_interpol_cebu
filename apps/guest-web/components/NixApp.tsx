@@ -92,7 +92,9 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
     store.localHydrated && isCheckedInPass && (showVipPass || !browsingFloorplan);
   const prevCheckedInPassRef = useRef(false);
 
-  // Auto-route checked-in patrons straight into Checked-In VIP Concierge (Welcome Orb -> Active Ordering)
+  // Auto-route patrons by booking lifecycle status:
+  // - confirmed / pending_checkin / paid -> lock onto QR Pass screen across reloads until scanned
+  // - checked_in / seated / billed_out -> open VipPassOverlay ("CALL [SERVER]" orb / post-night survey)
   useEffect(() => {
     if (!store.localHydrated) return;
 
@@ -114,13 +116,27 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
       if (store.activeBooking?.eventNightSlug) {
         setSelectedDate(store.activeBooking.eventNightSlug);
       }
+      return;
+    }
+
+    const active = store.activeBooking;
+    if (
+      active &&
+      !isCheckedInPass &&
+      active.status !== 'completed' &&
+      !reservationModalOpen
+    ) {
+      setSelectedDate(active.eventNightSlug);
+      setReservationModalView('pass');
+      setReservationModalOpen(true);
     }
   }, [
     store.localHydrated,
     isCheckedInPass,
     browsingFloorplan,
     showVipPass,
-    store.activeBooking?.eventNightSlug,
+    reservationModalOpen,
+    store.activeBooking,
   ]);
 
   const showToast = useCallback((message: string, type: ToastItem['type'] = 'info') => {
@@ -247,7 +263,7 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
           paymentMethod: form.paymentChoice,
           paymentReference: form.paymentReference ?? null,
           paymentBadge: isInstaPay ? 'PENDING VERIFICATION' : 'PAY AT DOOR',
-          status: 'pending_checkin',
+          status: 'confirmed',
           checkedInAt: null,
           welcomeAcknowledged: false,
           scanCount: 0,

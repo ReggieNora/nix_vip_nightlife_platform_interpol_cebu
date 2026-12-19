@@ -638,6 +638,17 @@ export function VipPassOverlay({
     return `${booking.passCode.toUpperCase()}:${ids}`;
   }, [booking, isTabSettled, settledTickets]);
 
+  // Trigger post-checkout Server Rating modal immediately when Supabase booking status transitions to 'billed_out'
+  useEffect(() => {
+    if (!open || !booking || postCheckoutPhase !== 'idle') return;
+    if (booking.status === 'billed_out') {
+      triggeredSettlementKeyRef.current = settlementSessionKey;
+      setShowEntryQrModal(false);
+      setSelectedStars(5);
+      setPostCheckoutPhase('rate');
+    }
+  }, [booking, open, postCheckoutPhase, settlementSessionKey]);
+
   // Trigger post-checkout Server Rating modal once when the checked-in session's tab settles
   useEffect(() => {
     if (!open || !booking || !isCheckedIn) return;

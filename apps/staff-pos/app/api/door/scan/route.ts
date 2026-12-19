@@ -204,13 +204,14 @@ export async function POST(request: Request) {
       .update({
         status: 'checked_in',
         checked_in_at: nowIso,
+        server_scanned_at: nowIso,
         scan_count: nextScanCount,
       })
       .eq('id', bookingId)
       .eq('venue_id', venueId);
 
     if (updateErr) {
-      // Retry minimal update in case scan_count column is absent
+      // Retry minimal update in case scan_count / server_scanned_at columns are absent
       await supabase
         .from('bookings')
         .update({

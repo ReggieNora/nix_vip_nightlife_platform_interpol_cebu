@@ -1783,6 +1783,36 @@ export function StaffPosApp() {
       amountPaidPhp: record.amountPaidPhp,
       receiptImageUrl: record.receiptImageUrl ?? null,
     });
+
+    // Mark active booking(s) for this table as 'billed_out' in Supabase so guest-web transitions to post-night survey
+    const supabase = createNixSupabaseClient();
+    if (supabase) {
+      void (async () => {
+        try {
+          const uuidRegex =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          let targetVenueUuid = scopedVenueId;
+          if (!uuidRegex.test(targetVenueUuid)) {
+            const { data: vRow } = await supabase
+              .from('venues')
+              .select('id')
+              .eq('slug', targetVenueUuid)
+              .maybeSingle();
+            if (vRow?.id) targetVenueUuid = String(vRow.id);
+          }
+          if (uuidRegex.test(targetVenueUuid)) {
+            await supabase
+              .from('bookings')
+              .update({ status: 'billed_out' })
+              .eq('venue_id', targetVenueUuid)
+              .ilike('table_code', record.tableCode)
+              .in('status', ['checked_in', 'seated', 'confirmed', 'pending_checkin', 'paid']);
+          }
+        } catch {
+          // Ignore if bookings table or status update is unavailable
+        }
+      })();
+    }
     showToast(
       `Booth ${record.tableCode} Tab Settled (${formatPaymentMethodLabel(record.method)})`,
       'success'

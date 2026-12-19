@@ -85,7 +85,14 @@ export interface ConfirmedBooking {
   paymentMethod?: 'instapay_qr' | 'pay_at_door' | 'gcash';
   paymentReference?: string | null;
   paymentBadge?: 'PENDING VERIFICATION' | 'PAY AT DOOR' | 'ESCROW PAID' | 'PAID';
-  status?: 'confirmed' | 'paid' | 'pending_checkin' | 'checked_in' | 'seated' | 'completed';
+  status?:
+    | 'confirmed'
+    | 'paid'
+    | 'pending_checkin'
+    | 'checked_in'
+    | 'seated'
+    | 'billed_out'
+    | 'completed';
   checkedInAt?: string | null;
   assignedServerId?: string | null;
   serverName?: string | null;
