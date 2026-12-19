@@ -2665,7 +2665,7 @@ export function StaffPosApp() {
 
   if (!isAppReady) {
     return (
-      <main className="relative h-full w-full max-w-[430px] bg-[#0F0A1A] min-h-screen flex items-center justify-center overflow-hidden">
+      <main className="relative h-[100dvh] min-h-[100dvh] w-full max-w-[430px] bg-[#0F0A1A] flex items-center justify-center overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <div className="w-8 h-8 rounded-full border-2 border-purple-400/20 border-t-amber-300/70 animate-spin" />
       </main>
     );
@@ -2693,7 +2693,7 @@ export function StaffPosApp() {
       <div
         role="status"
         aria-live="polite"
-        className="fixed top-3 inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
+        className="fixed top-[max(env(safe-area-inset-top),12px)] inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
       >
         {toast && (
           <div
@@ -2711,7 +2711,7 @@ export function StaffPosApp() {
       </div>
 
       {/* Locked 100dvh Seamless Midnight-Purple Mobile BYOD Container (Zero Outer Border) */}
-      <main className="relative h-full w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden">
+      <main className="relative h-[100dvh] min-h-[100dvh] w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         {authHydrating && !staffName ? (
           <div className="flex-1 flex items-center justify-center bg-[#07050f]">
             <div className="w-8 h-8 rounded-full border-2 border-purple-400/25 border-t-amber-300 animate-spin" />
@@ -2787,7 +2787,7 @@ export function StaffPosApp() {
         ) : (
           <>
             {/* Seamless Unclipped Interpol Cat Emblem Header (Zero Border / Divider Line) */}
-            <header className="relative z-50 shrink-0 bg-transparent overflow-visible px-4 pt-4 pb-2 min-h-[144px]">
+            <header className="relative z-50 shrink-0 bg-transparent overflow-visible px-4 pt-[max(env(safe-area-inset-top),12px)] pb-2 min-h-[132px]">
               <div className="relative flex items-center justify-center overflow-visible min-h-[124px]">
                 {/* Soft Radial Ambient Backlight + Full Unclipped Interpol Black-Cat Emblem */}
                 <div

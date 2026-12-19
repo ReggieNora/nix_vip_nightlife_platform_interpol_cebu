@@ -1539,7 +1539,7 @@ export function StaffFloorStage({
                   ? `Hold to clock out ${clockOutCountdownDigit}. Release to cancel.`
                   : `${orbHeadline} — ${orbSubText}`
             }
-            className={`relative z-10 w-48 h-48 rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white disabled:opacity-90 cursor-pointer ${
+            className={`relative z-10 w-[clamp(160px,42vw,192px)] h-[clamp(160px,42vw,192px)] rounded-full overflow-hidden flex flex-col items-center justify-center gap-1.5 px-4 transition-all duration-300 select-none text-white disabled:opacity-90 cursor-pointer ${
               isClockOutDone
                 ? 'bg-[#07050f] shadow-[inset_6px_0_18px_rgba(217,155,78,0.24),0_0_40px_rgba(7,5,15,0.95)]'
                 : isClockOutHolding
@@ -1965,7 +1965,7 @@ export function StaffFloorStage({
       <div
         style={{ transform: drawerTransform }}
         onWheel={drawerSnap === 'peek' ? handleDrawerWheel : undefined}
-        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden ${
+        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden pb-[max(env(safe-area-inset-bottom),12px)] ${
           isFocusedOwners && !isOverviewOpen
             ? 'bg-gradient-to-b from-[#1B140A] via-[#130E08] to-midnight border-[#E5B869]/65 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(229,184,105,0.22)]'
             : 'bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)]'

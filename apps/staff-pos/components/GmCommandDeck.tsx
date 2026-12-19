@@ -1947,7 +1947,7 @@ export function GmCommandDeck({
           onPointerCancel={handleDrawerPointerEnd}
           onClick={handleDrawerHandleClick}
           style={{ touchAction: 'none', userSelect: 'none' }}
-          className="shrink-0 pt-2.5 pb-3.5 cursor-grab active:cursor-grabbing select-none"
+          className="shrink-0 pt-2.5 pb-[max(env(safe-area-inset-bottom),12px)] cursor-grab active:cursor-grabbing select-none"
         >
           {/* Centered Gold-Tinted Pill Grab Handle */}
           <div className="flex justify-center pb-2">

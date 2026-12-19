@@ -3003,7 +3003,7 @@ export function VipPassOverlay({
           return (
             <div
               style={{ transform: drawerTransform }}
-              className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden ${
+              className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden pb-[max(env(safe-area-inset-bottom),12px)] ${
                 isOwnersTable
                   ? 'bg-gradient-to-b from-[#1F170B] via-[#120D06] to-midnight border-[#E5B869]/45 shadow-[0_-18px_52px_rgba(0,0,0,0.88),0_-2px_28px_rgba(229,184,105,0.18)]'
                   : 'bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)]'

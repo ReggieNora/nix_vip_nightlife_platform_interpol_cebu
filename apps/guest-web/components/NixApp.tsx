@@ -471,7 +471,7 @@ export function NixApp({ venueOverride }: { venueOverride?: NixAppVenueOverride 
       </div>
 
       {/* LOCKED 100dvh SEAMLESS MIDNIGHT-PURPLE CONTAINER */}
-      <main className="relative h-full w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden">
+      <main className="relative h-[100dvh] min-h-[100dvh] w-full max-w-[430px] bg-transparent flex flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         {/* Subtle Bottom Floor Anchor Glow */}
         <div className="absolute bottom-0 inset-x-0 h-28 bg-gradient-to-t from-purple-950/35 via-purple-900/10 to-transparent pointer-events-none" />
 
