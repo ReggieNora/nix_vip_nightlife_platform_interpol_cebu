@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       code?: string;
       passCode?: string;
     };
-    const venueId = String(body.venueId || 'interpol-cebu').trim();
+    const rawVenueId = String(body.venueId || 'interpol-cebu').trim();
     const rawCode = String(body.code || body.passCode || '').trim();
 
     if (!rawCode) {
@@ -78,6 +78,27 @@ export async function POST(request: Request) {
         status: 'invalid',
         passCode,
         message: 'Supabase client unavailable for booking verification.',
+      });
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let venueId = rawVenueId;
+    if (!UUID_REGEX.test(rawVenueId)) {
+      const { data: venueRow } = await supabase
+        .from('venues')
+        .select('id')
+        .eq('slug', rawVenueId)
+        .maybeSingle();
+      if (venueRow?.id) {
+        venueId = String(venueRow.id);
+      }
+    }
+
+    if (!UUID_REGEX.test(venueId)) {
+      return NextResponse.json({
+        status: 'invalid',
+        passCode: passCode || rawUpper,
+        message: `Venue "${rawVenueId}" could not be resolved.`,
       });
     }
 

@@ -52,25 +52,38 @@ export async function POST(request: Request) {
 
     if (supabase && !forceMode) {
       try {
+        const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        let resolvedVenueUuid = venueId;
+        if (!UUID_REGEX.test(venueId)) {
+          const { data: venueRow } = await supabase
+            .from('venues')
+            .select('id')
+            .eq('slug', venueId)
+            .maybeSingle();
+          if (venueRow?.id) {
+            resolvedVenueUuid = String(venueRow.id);
+          }
+        }
+
         let booking: Record<string, unknown> | null = null;
         let error: { code?: string; message?: string } | null = null;
 
-        if (qrToken) {
+        if (qrToken && UUID_REGEX.test(resolvedVenueUuid)) {
           const byToken = await supabase
             .from('bookings')
             .select('*')
-            .eq('venue_id', venueId)
+            .eq('venue_id', resolvedVenueUuid)
             .eq('qr_token', qrToken)
             .maybeSingle();
           booking = (byToken.data as Record<string, unknown> | null) ?? null;
           error = byToken.error;
         }
 
-        if (!booking) {
+        if (!booking && UUID_REGEX.test(resolvedVenueUuid)) {
           const byPass = await supabase
             .from('bookings')
             .select('*')
-            .eq('venue_id', venueId)
+            .eq('venue_id', resolvedVenueUuid)
             .eq('pass_code', passCode)
             .maybeSingle();
           booking = (byPass.data as Record<string, unknown> | null) ?? null;

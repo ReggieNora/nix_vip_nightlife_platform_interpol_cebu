@@ -3,6 +3,9 @@ import { getSupabaseAdminClient, getSupabaseBrowserClient } from '@/lib/supabase
 
 export const dynamic = 'force-dynamic';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const venueUuidCache: Record<string, string> = {};
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
@@ -25,6 +28,22 @@ export async function POST(request: Request) {
     }
 
     const workingPayload: Record<string, unknown> = { ...rowPayload };
+    const rawVenueId = String(workingPayload.venue_id).trim();
+    if (!UUID_REGEX.test(rawVenueId)) {
+      if (venueUuidCache[rawVenueId]) {
+        workingPayload.venue_id = venueUuidCache[rawVenueId];
+      } else {
+        const { data: venueRow } = await supabase
+          .from('venues')
+          .select('id')
+          .eq('slug', rawVenueId)
+          .maybeSingle();
+        if (venueRow?.id) {
+          venueUuidCache[rawVenueId] = String(venueRow.id);
+          workingPayload.venue_id = String(venueRow.id);
+        }
+      }
+    }
     let lastError: { code?: string; message?: string } | null = null;
 
     for (let attempt = 0; attempt < 6; attempt += 1) {

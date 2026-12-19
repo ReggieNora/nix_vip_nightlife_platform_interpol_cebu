@@ -24,6 +24,34 @@ import type {
 
 const STORAGE_KEY = 'nix_interpol_cebu_store_v3_orbit';
 const CHECKIN_SESSION_KEY = 'nix_interpol_vip_checkin_v1';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const resolvedVenueUuidCache: Record<string, string> = {};
+
+async function resolveBookingsVenueUuid(
+  supabase: ReturnType<typeof getSupabaseBrowserClient>,
+  venueIdOrSlug: string
+): Promise<string> {
+  const clean = venueIdOrSlug.trim();
+  if (!clean) return clean;
+  if (UUID_REGEX.test(clean)) return clean;
+  if (resolvedVenueUuidCache[clean]) return resolvedVenueUuidCache[clean];
+  if (!supabase) return clean;
+  try {
+    const { data } = await supabase
+      .from('venues')
+      .select('id')
+      .eq('slug', clean)
+      .maybeSingle();
+    if (data?.id) {
+      const uuid = String(data.id);
+      resolvedVenueUuidCache[clean] = uuid;
+      return uuid;
+    }
+  } catch {
+    // Fall through
+  }
+  return clean;
+}
 
 function getScopedStoreKey(venueId: string): string {
   return venueId === 'interpol-cebu' ? STORAGE_KEY : `${STORAGE_KEY}:${venueId}`;
@@ -818,8 +846,11 @@ export function useNixStore(selectedDate: string, venueIdOverride?: string | nul
       };
 
       void (async () => {
+        const resolvedUuid = await resolveBookingsVenueUuid(supabase, booking.venueId);
+        rowPayload.venue_id = resolvedUuid;
+
         let savedRow: { id?: string; pass_code?: string; qr_token?: string } | null = null;
-        if (supabase) {
+        if (supabase && UUID_REGEX.test(resolvedUuid)) {
           let attempt = 0;
           let lastErr: { code?: string; message?: string } | null = null;
           while (attempt < 6) {

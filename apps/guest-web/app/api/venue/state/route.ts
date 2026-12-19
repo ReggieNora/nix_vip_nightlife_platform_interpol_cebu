@@ -41,33 +41,52 @@ export async function GET(request: Request) {
   let bookingsLive = false;
 
   try {
-    const bookingQuery = passCode
-      ? supabase
-          .from('bookings')
-          .select('*')
-          .eq('venue_id', venueId)
-          .eq('pass_code', passCode)
-          .maybeSingle()
-      : supabase
-          .from('bookings')
-          .select('*')
-          .eq('venue_id', venueId)
-          .not('checked_in_at', 'is', null)
-          .order('checked_in_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let resolvedVenueUuid = venueId;
+    if (!UUID_REGEX.test(venueId)) {
+      const { data: venueRow } = await supabase
+        .from('venues')
+        .select('id')
+        .eq('slug', venueId)
+        .maybeSingle();
+      if (venueRow?.id) {
+        resolvedVenueUuid = String(venueRow.id);
+      }
+    }
+
+    const bookingQuery = UUID_REGEX.test(resolvedVenueUuid)
+      ? passCode
+        ? supabase
+            .from('bookings')
+            .select('*')
+            .eq('venue_id', resolvedVenueUuid)
+            .eq('pass_code', passCode)
+            .maybeSingle()
+        : supabase
+            .from('bookings')
+            .select('*')
+            .eq('venue_id', resolvedVenueUuid)
+            .not('checked_in_at', 'is', null)
+            .order('checked_in_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+      : Promise.resolve({ data: null, error: null });
 
     const [tablesRes, promotersRes, bookingRes] = await Promise.all([
-      supabase
-        .from('floorplan_tables')
-        .select('*')
-        .eq('venue_id', venueId)
-        .order('code', { ascending: true }),
-      supabase
-        .from('promoters')
-        .select('*')
-        .eq('venue_id', venueId)
-        .order('total_volume_php', { ascending: false }),
+      UUID_REGEX.test(resolvedVenueUuid)
+        ? supabase
+            .from('floorplan_tables')
+            .select('*')
+            .eq('venue_id', resolvedVenueUuid)
+            .order('code', { ascending: true })
+        : Promise.resolve({ data: null, error: null }),
+      UUID_REGEX.test(resolvedVenueUuid)
+        ? supabase
+            .from('promoters')
+            .select('*')
+            .eq('venue_id', resolvedVenueUuid)
+            .order('total_volume_php', { ascending: false })
+        : Promise.resolve({ data: null, error: null }),
       bookingQuery,
     ]);
 

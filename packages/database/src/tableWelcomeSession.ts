@@ -218,10 +218,26 @@ export function useTableWelcomeSync(params: {
     let cancelled = false;
     let remoteDisabled = false;
     let useMinimalColumns = false;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let resolvedUuid = uuidRegex.test(venueId) ? venueId : '';
 
     const fetchRemote = async () => {
       if (!supabase || cancelled || remoteDisabled || !venueId) return;
       try {
+        if (!resolvedUuid) {
+          const { data: venueRow } = await supabase
+            .from('venues')
+            .select('id')
+            .eq('slug', venueId)
+            .maybeSingle();
+          if (venueRow?.id && uuidRegex.test(String(venueRow.id))) {
+            resolvedUuid = String(venueRow.id);
+          } else {
+            remoteDisabled = true;
+            return;
+          }
+        }
+
         const selectCols = useMinimalColumns
           ? 'pass_code, table_code, server_name, checked_in_at'
           : 'pass_code, table_code, server_name, checked_in_at, server_scanned_at, first_order_at, welcome_acknowledged';
@@ -229,7 +245,7 @@ export function useTableWelcomeSync(params: {
         let query = supabase
           .from('bookings')
           .select(selectCols)
-          .eq('venue_id', venueId);
+          .eq('venue_id', resolvedUuid);
 
         if (cleanPass) {
           query = query.eq('pass_code', cleanPass);
