@@ -622,12 +622,8 @@ export function VipPassOverlay({
       sessionOrderCount > 0
   );
   const isWelcomeOrbActive = isCheckedIn && !isWelcomeAcknowledged && !isTabSettled;
-  const welcomeServerName = (
-    welcomeSync?.serverName ||
-    booking?.serverName ||
-    boothInfo?.assignedServer?.name ||
-    ''
-  ).trim();
+  const liveServerName = (booking?.serverName || '').trim();
+  const welcomeServerName = liveServerName;
   const welcomeOrbMessage = welcomeServerName
     ? `Welcome! Your server ${welcomeServerName} will meet you shortly`
     : 'Welcome! Your server will meet you shortly';
@@ -1277,7 +1273,7 @@ export function VipPassOverlay({
       });
       setNowMs(Date.now());
       const satSpec = RADIAL_SATELLITES.find((s) => s.kind === kind);
-      const serverName = created.assigned_host || boothInfo.assignedServer.name;
+      const serverName = created.assigned_host || liveServerName || 'VIP Server';
       if (confirmToastTimerRef.current) {
         clearTimeout(confirmToastTimerRef.current);
       }
@@ -1482,7 +1478,7 @@ export function VipPassOverlay({
     if (rating !== null) {
       void recordRating({
         booth_id: boothInfo.code,
-        server_name: boothInfo.assignedServer.name,
+        server_name: liveServerName || 'VIP Server',
         rating,
         created_at: createdAt,
       });
@@ -1919,7 +1915,7 @@ export function VipPassOverlay({
             const deliveredHeroSummary = deliveredConfirmation
               ? deliveredConfirmation.summaryLabel.replace(/\s*•\s*\+/, ' +').toUpperCase()
               : '';
-            const serverUpper = boothInfo.assignedServer.name.toUpperCase();
+            const serverUpper = liveServerName ? liveServerName.toUpperCase() : '';
             const orderElapsedSec = heroOrder
               ? Math.max(0, Math.floor((nowMs - heroOrder.createdAtMs) / 1000))
               : 0;
@@ -2720,7 +2716,7 @@ export function VipPassOverlay({
                         </span>
                       ) : ackCelebration ? (
                         <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/90 drop-shadow-sm">
-                          {(latestBoothPage?.acknowledged_by || boothInfo.assignedServer.name).toUpperCase()} IS ON IT
+                          {(latestBoothPage?.acknowledged_by || liveServerName || 'Your server').toUpperCase()} IS ON IT
                         </span>
                       ) : isPagerLocked ? (
                         lastDispatchedConfirm ? (

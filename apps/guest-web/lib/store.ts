@@ -249,7 +249,12 @@ function mapSupabaseBookingRow(
     assignedServerId: row.assigned_server_id
       ? String(row.assigned_server_id)
       : existing?.assignedServerId ?? null,
-    serverName: row.server_name ? String(row.server_name) : existing?.serverName ?? null,
+    serverName:
+      'server_name' in row
+        ? row.server_name
+          ? String(row.server_name).trim()
+          : null
+        : (existing?.serverName ?? null),
     serverScannedAt: row.server_scanned_at
       ? String(row.server_scanned_at)
       : existing?.serverScannedAt ?? null,

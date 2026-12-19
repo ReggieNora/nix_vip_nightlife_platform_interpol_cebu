@@ -1667,6 +1667,7 @@ export function StaffPosApp() {
         depositPhp: number;
         capacity: number;
         status: 'available' | 'held' | 'booked' | 'seated';
+        bookingStatus: string;
         serverName: string;
       }
     >();
@@ -1701,6 +1702,7 @@ export function StaffPosApp() {
         depositPhp: Number(row.deposit_php ?? 0),
         capacity: Number(row.guest_count ?? venueTableMeta?.capacity ?? demoMeta?.capacity ?? 6),
         status: mappedStatus,
+        bookingStatus: rawStatus,
         serverName: (() => {
           const bookingServer = String(row.server_name || '').trim();
           if (bookingServer) return bookingServer;
@@ -2219,6 +2221,8 @@ export function StaffPosApp() {
     const list = isManagement
       ? tablesWithLiveSpend
       : tablesWithLiveSpend.filter((t) => {
+          const bStatus = String((t as typeof t & { bookingStatus?: string }).bookingStatus || '').toLowerCase();
+          if (bStatus !== 'checked_in') return false;
           const bookingServer = ((t as typeof t & { serverName?: string }).serverName || '')
             .trim()
             .toLowerCase();
@@ -2238,12 +2242,14 @@ export function StaffPosApp() {
     });
   }, [ownerUnlocked, staffName, staffRole, tablesWithLiveSpend]);
 
-  const activeTable =
-    activeBooths.find((t) => t.code === selectedTableId) ||
-    tablesWithLiveSpend.find((t) => t.code === selectedTableId) ||
-    activeBooths[0] ||
-    tablesWithLiveSpend[0] ||
-    null;
+  const isManagementView = ownerUnlocked || staffRole === 'owner' || staffRole === 'gm';
+  const activeTable = isManagementView
+    ? activeBooths.find((t) => t.code === selectedTableId) ||
+      tablesWithLiveSpend.find((t) => t.code === selectedTableId) ||
+      activeBooths[0] ||
+      tablesWithLiveSpend[0] ||
+      null
+    : activeBooths.find((t) => t.code === selectedTableId) || activeBooths[0] || null;
   const activeTableCode = activeTable?.code || selectedTableId || '';
 
   const {
