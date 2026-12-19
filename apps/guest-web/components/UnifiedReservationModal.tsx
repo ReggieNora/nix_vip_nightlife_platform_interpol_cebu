@@ -137,14 +137,23 @@ export function UnifiedReservationModal({
     setDevicePlatform(detectDevicePlatform());
   }, []);
 
-  // Sync view when modal opens
+  const wasOpenRef = useRef(false);
+
+  // Sync view strictly when modal transitions closed -> open (never reset while already open on booking updates)
   useEffect(() => {
-    if (!open) return;
-    setView(initialView);
-    setDetailsError('');
-    setPaymentError('');
-    if (initialView === 'pass' && activeBooking) {
-      setIssuedBooking(activeBooking);
+    if (!open) {
+      wasOpenRef.current = false;
+      setIssuedBooking(null);
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setView(initialView);
+      setDetailsError('');
+      setPaymentError('');
+      if (initialView === 'pass' && activeBooking) {
+        setIssuedBooking(activeBooking);
+      }
     }
   }, [open, initialView, activeBooking]);
 
