@@ -1518,6 +1518,140 @@ export function StaffPosApp() {
     };
   }, [scopedVenueId]);
 
+  const resolveAssignedStaffDisplayName = useCallback(
+    (serverKey: string): string => {
+      if (!isDemoVenue) {
+        const keyLower = String(serverKey || '').trim().toLowerCase();
+        const member = tenantMembers.find(
+          (m) =>
+            m.venue_id === scopedVenueId &&
+            (m.id.toLowerCase() === keyLower || m.full_name.trim().toLowerCase() === keyLower)
+        );
+        if (member?.full_name) {
+          return member.full_name.trim();
+        }
+      }
+      return resolveFloorServer(serverKey as Parameters<typeof resolveFloorServer>[0]).name.trim();
+    },
+    [isDemoVenue, scopedVenueId, tenantMembers]
+  );
+
+  const syncBookingServerAssignment = useCallback(
+    async (boothCodes: string[], serverKey: string) => {
+      const selectedStaffName = resolveAssignedStaffDisplayName(serverKey);
+      if (!selectedStaffName || boothCodes.length === 0) return;
+
+      const normCodes = new Set(
+        boothCodes.map((c) => c.trim().toUpperCase()).filter(Boolean)
+      );
+      if (normCodes.size === 0) return;
+
+      // Optimistically update local liveBookings so GM & staff state reflect immediately
+      setLiveBookings((prev) =>
+        prev.map((row) => {
+          const rowCode = String(row.table_code || row.table_name || '')
+            .trim()
+            .toUpperCase();
+          return normCodes.has(rowCode) ? { ...row, server_name: selectedStaffName } : row;
+        })
+      );
+
+      const supabase = createNixSupabaseClient();
+      if (!supabase) return;
+
+      try {
+        let venueUuid = scopedVenueId;
+        const isUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            scopedVenueId
+          );
+        if (!isUuid) {
+          const { data: venueRow, error: venueErr } = await supabase
+            .from('venues')
+            .select('id')
+            .eq('slug', scopedVenueId)
+            .maybeSingle();
+          if (venueErr) {
+            console.error('[StaffPosApp] Failed to resolve venue UUID for assignment:', venueErr);
+            showToast(`Could not resolve venue for assignment: ${venueErr.message}`, 'warn');
+            return;
+          }
+          if (!venueRow?.id) return;
+          venueUuid = String(venueRow.id);
+        }
+
+        const matchingIds = liveBookings
+          .filter((row) =>
+            normCodes.has(
+              String(row.table_code || row.table_name || '')
+                .trim()
+                .toUpperCase()
+            )
+          )
+          .map((row) => String(row.id || ''))
+          .filter(Boolean);
+
+        const activeStatuses = ['confirmed', 'checked_in', 'seated', 'pending_checkin', 'paid'];
+        let query = supabase
+          .from('bookings')
+          .update({ server_name: selectedStaffName })
+          .eq('venue_id', venueUuid)
+          .in('status', activeStatuses);
+
+        if (matchingIds.length > 0) {
+          query = query.in('id', matchingIds);
+        } else if (normCodes.size === 1) {
+          query = query.ilike('table_code', Array.from(normCodes)[0]);
+        } else {
+          query = query.in('table_code', Array.from(normCodes));
+        }
+
+        const { data: updatedRows, error: updateErr } = await query.select(
+          'id, table_code, server_name, status'
+        );
+
+        if (updateErr) {
+          console.error('[StaffPosApp] Failed to assign server_name on bookings:', updateErr);
+          showToast(`Assignment sync failed: ${updateErr.message}`, 'warn');
+          return;
+        }
+
+        if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+          const updatedById = new Map(updatedRows.map((r) => [String(r.id), r]));
+          setLiveBookings((prev) =>
+            prev.map((row) => {
+              const updated = updatedById.get(String(row.id));
+              return updated ? { ...row, server_name: updated.server_name } : row;
+            })
+          );
+        }
+      } catch (err) {
+        console.error('[StaffPosApp] Unexpected error syncing booking assignment:', err);
+        showToast(
+          `Assignment sync error: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          'warn'
+        );
+      }
+    },
+    [liveBookings, resolveAssignedStaffDisplayName, scopedVenueId, showToast]
+  );
+
+  const handleAssignBoothWithBookingSync = useCallback(
+    async (boothCode: string, serverKey: Parameters<typeof handleAssignFloorBooth>[1]) => {
+      await handleAssignFloorBooth(boothCode, serverKey);
+      await syncBookingServerAssignment([boothCode], serverKey);
+    },
+    [handleAssignFloorBooth, syncBookingServerAssignment]
+  );
+
+  const handleAssignSectionWithBookingSync = useCallback(
+    async (boothCodes: string[], serverKey: Parameters<typeof handleAssignFloorSection>[1]) => {
+      await handleAssignFloorSection(boothCodes, serverKey);
+      await syncBookingServerAssignment(boothCodes, serverKey);
+    },
+    [handleAssignFloorSection, syncBookingServerAssignment]
+  );
+
   // Compute live table spend strictly from Supabase `public.bookings` scoped to active venue
   const tablesWithLiveSpend = useMemo(() => {
     const byTableCode = new Map<
@@ -1567,7 +1701,12 @@ export function StaffPosApp() {
         depositPhp: Number(row.deposit_php ?? 0),
         capacity: Number(row.guest_count ?? venueTableMeta?.capacity ?? demoMeta?.capacity ?? 6),
         status: mappedStatus,
-        serverName: String(row.server_name || '').trim(),
+        serverName: (() => {
+          const bookingServer = String(row.server_name || '').trim();
+          if (bookingServer) return bookingServer;
+          const preAssignedKey = floorAssignments?.[normCode];
+          return preAssignedKey ? resolveAssignedStaffDisplayName(preAssignedKey) : '';
+        })(),
       });
     }
 
@@ -3866,8 +4005,8 @@ export function StaffPosApp() {
                 isSuperAdmin={isSuperAdmin}
                 superAdminEmail={oauthUserEmail}
                 onFinalizeMasterEodCsv={handleFinalizeMasterEodCsv}
-                onAssignBooth={handleAssignFloorBooth}
-                onAssignSection={handleAssignFloorSection}
+                onAssignBooth={handleAssignBoothWithBookingSync}
+                onAssignSection={handleAssignSectionWithBookingSync}
                 onApproveCompRequest={handleApproveCompRequest}
                 onDeclineCompRequest={handleDeclineCompRequest}
                 onOpenLegacyOps={() => setActiveTab('owner_ops')}

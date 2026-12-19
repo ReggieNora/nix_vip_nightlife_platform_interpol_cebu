@@ -259,12 +259,18 @@ export function GmCommandDeck({
   }, [isDemoVenue, venueMembers]);
 
   const resolveBoothServer = useMemo(() => {
+    const serverNameByCode = new Map(
+      tablesWithLiveSpend.map((t) => [
+        normalizeBoothCode(t.code),
+        String((t as typeof t & { serverName?: string }).serverName || '').trim(),
+      ])
+    );
     return (boothCode: string): FloorServerProfile => {
       if (isDemoVenue) {
         return getAssignedServerForBooth(boothCode, floorAssignments);
       }
       const code = normalizeBoothCode(boothCode);
-      const assignedKey = floorAssignments?.[code];
+      const assignedKey = floorAssignments?.[code] || serverNameByCode.get(code);
       if (!assignedKey) {
         return UNASSIGNED_SERVER_PROFILE;
       }
@@ -278,7 +284,7 @@ export function GmCommandDeck({
       );
       return matched || UNASSIGNED_SERVER_PROFILE;
     };
-  }, [activeServerProfiles, floorAssignments, isDemoVenue]);
+  }, [activeServerProfiles, floorAssignments, isDemoVenue, tablesWithLiveSpend]);
 
   // Map booths with live status & revenue (strictly scoped to tenant when !isDemoVenue)
   const gmBooths = useMemo(() => {
