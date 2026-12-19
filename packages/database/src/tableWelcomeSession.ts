@@ -18,6 +18,34 @@ export interface TableWelcomeSnapshot {
 const WELCOME_STORAGE_KEY = 'nix_interpol_table_welcome_v1';
 const WELCOME_CHANNEL_NAME = 'nix_interpol_table_welcome_sync_v1';
 const WELCOME_LOCAL_EVENT = 'nix:table_welcome:updated';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const venueUuidCache: Record<string, string> = {};
+
+async function resolveBookingVenueUuid(
+  supabase: ReturnType<typeof createNixSupabaseClient>,
+  venueIdOrSlug: string
+): Promise<string | null> {
+  const clean = venueIdOrSlug.trim();
+  if (!clean) return null;
+  if (UUID_REGEX.test(clean)) return clean;
+  if (venueUuidCache[clean]) return venueUuidCache[clean];
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase
+      .from('venues')
+      .select('id')
+      .eq('slug', clean)
+      .maybeSingle();
+    if (data?.id && UUID_REGEX.test(String(data.id))) {
+      const uuid = String(data.id);
+      venueUuidCache[clean] = uuid;
+      return uuid;
+    }
+  } catch {
+    // Ignore lookup error
+  }
+  return null;
+}
 
 function readLocalWelcomeMap(): Record<string, TableWelcomeSnapshot> {
   if (typeof window === 'undefined') return {};
@@ -78,24 +106,27 @@ export async function recordTableGreetingScan(params: {
   const supabase = createNixSupabaseClient();
   if (supabase) {
     try {
-      const updatePayload: Record<string, unknown> = {
-        server_name: cleanServer,
-        server_scanned_at: nowIso,
-        welcome_acknowledged: true,
-      };
+      const resolvedUuid = await resolveBookingVenueUuid(supabase, venueId);
+      if (resolvedUuid) {
+        const updatePayload: Record<string, unknown> = {
+          server_name: cleanServer,
+          server_scanned_at: nowIso,
+          welcome_acknowledged: true,
+        };
 
-      if (cleanPass) {
-        await supabase
-          .from('bookings')
-          .update(updatePayload)
-          .eq('venue_id', venueId)
-          .eq('pass_code', cleanPass);
-      } else {
-        await supabase
-          .from('bookings')
-          .update(updatePayload)
-          .eq('venue_id', venueId)
-          .ilike('table_code', normTable);
+        if (cleanPass) {
+          await supabase
+            .from('bookings')
+            .update(updatePayload)
+            .eq('venue_id', resolvedUuid)
+            .eq('pass_code', cleanPass);
+        } else {
+          await supabase
+            .from('bookings')
+            .update(updatePayload)
+            .eq('venue_id', resolvedUuid)
+            .ilike('table_code', normTable);
+        }
       }
     } catch {
       // Fallback already persisted locally & API route below handles server-side write
@@ -144,22 +175,25 @@ export async function recordTableFirstOrderAck(params: {
   const supabase = createNixSupabaseClient();
   if (supabase) {
     try {
-      const payload = {
-        first_order_at: nowIso,
-        welcome_acknowledged: true,
-      };
-      if (cleanPass) {
-        await supabase
-          .from('bookings')
-          .update(payload)
-          .eq('venue_id', venueId)
-          .eq('pass_code', cleanPass);
-      } else {
-        await supabase
-          .from('bookings')
-          .update(payload)
-          .eq('venue_id', venueId)
-          .ilike('table_code', normTable);
+      const resolvedUuid = await resolveBookingVenueUuid(supabase, venueId);
+      if (resolvedUuid) {
+        const payload = {
+          first_order_at: nowIso,
+          welcome_acknowledged: true,
+        };
+        if (cleanPass) {
+          await supabase
+            .from('bookings')
+            .update(payload)
+            .eq('venue_id', resolvedUuid)
+            .eq('pass_code', cleanPass);
+        } else {
+          await supabase
+            .from('bookings')
+            .update(payload)
+            .eq('venue_id', resolvedUuid)
+            .ilike('table_code', normTable);
+        }
       }
     } catch {
       // Optional columns not yet migrated — local + ticket count check still transitions orb cleanly

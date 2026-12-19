@@ -26,31 +26,43 @@ export async function POST(request: Request) {
     const supabase = createNixSupabaseAdminClient() ?? createNixSupabaseClient();
     if (supabase) {
       try {
-        const updatePayload: Record<string, unknown> = {
-          status: 'seated',
-          seated_at: nowIso,
-          server_name: serverName,
-          server_scanned_at: nowIso,
-          welcome_acknowledged: true,
-        };
-        if (qrToken) {
-          await supabase
-            .from('bookings')
-            .update(updatePayload)
-            .eq('venue_id', venueId)
-            .eq('qr_token', qrToken);
-        } else if (passCode) {
-          await supabase
-            .from('bookings')
-            .update(updatePayload)
-            .eq('venue_id', venueId)
-            .eq('pass_code', passCode);
-        } else if (tableCode) {
-          await supabase
-            .from('bookings')
-            .update(updatePayload)
-            .eq('venue_id', venueId)
-            .ilike('table_code', tableCode);
+        const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        let resolvedVenueUuid = venueId;
+        if (!UUID_REGEX.test(venueId)) {
+          const { data: venueRow } = await supabase
+            .from('venues')
+            .select('id')
+            .eq('slug', venueId)
+            .maybeSingle();
+          if (venueRow?.id) resolvedVenueUuid = String(venueRow.id);
+        }
+        if (UUID_REGEX.test(resolvedVenueUuid)) {
+          const updatePayload: Record<string, unknown> = {
+            status: 'seated',
+            seated_at: nowIso,
+            server_name: serverName,
+            server_scanned_at: nowIso,
+            welcome_acknowledged: true,
+          };
+          if (qrToken) {
+            await supabase
+              .from('bookings')
+              .update(updatePayload)
+              .eq('venue_id', resolvedVenueUuid)
+              .eq('qr_token', qrToken);
+          } else if (passCode) {
+            await supabase
+              .from('bookings')
+              .update(updatePayload)
+              .eq('venue_id', resolvedVenueUuid)
+              .eq('pass_code', passCode);
+          } else if (tableCode) {
+            await supabase
+              .from('bookings')
+              .update(updatePayload)
+              .eq('venue_id', resolvedVenueUuid)
+              .ilike('table_code', tableCode);
+          }
         }
       } catch (dbErr) {
         console.warn('[guest-web/api/table-session/greet] supabase warning:', dbErr);
