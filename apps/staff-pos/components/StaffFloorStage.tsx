@@ -457,17 +457,18 @@ export function StaffFloorStage({
     return idx >= 0 ? idx : 0;
   }, [booths, focusedBoothCode]);
 
+  const hasNoAssignedTables = booths.length === 0;
   const focusedBooth: StaffBoothViewModel = booths[focusedIndex] ||
     booths[0] || {
       id: 'empty-booth',
-      code: focusedBoothCode || 'VIP 1',
-      name: 'No Tables',
+      code: '',
+      name: 'No tables assigned yet',
       zone: 'vip',
-      guestName: 'Open Booth',
+      guestName: 'Waiting for check-ins or assignments',
       minSpendPhp: 0,
       baseSpendPhp: 0,
       depositPhp: 0,
-      capacity: 4,
+      capacity: 0,
       status: 'available',
       grossSpendPhp: 0,
       approvedCompPhp: 0,
@@ -477,8 +478,8 @@ export function StaffFloorStage({
     };
   const focusedWelcomeSync = useTableWelcomeSync({
     venueId,
-    tableCode: focusedBooth?.code ?? null,
-    enabled: Boolean(venueId && focusedBooth?.code),
+    tableCode: focusedBooth.code || null,
+    enabled: Boolean(venueId && focusedBooth.code),
   });
 
   const cycleBooth = useCallback(
@@ -1217,8 +1218,11 @@ export function StaffFloorStage({
     if (shiftStatus === 'LAST_CALL' && lastCallCountdownLabel) {
       return `LAST CALL • ${lastCallCountdownLabel}`;
     }
+    if (hasNoAssignedTables) {
+      return 'Waiting for check-ins or assignments';
+    }
     return `TAP TO ORDER FOR ${heroAction.boothCode}`;
-  }, [barClosed, heroAction, lastCallCountdownLabel, shiftStatus]);
+  }, [barClosed, hasNoAssignedTables, heroAction, lastCallCountdownLabel, shiftStatus]);
 
   const orbHeadline = useMemo(() => {
     if (heroAction.kind === 'guest_page') {
@@ -1230,8 +1234,9 @@ export function StaffFloorStage({
     if (heroAction.kind === 'pouring') return 'BAR POURING';
     if (heroAction.kind === 'order_sent') return 'ORDER SENT';
     if (barClosed) return 'BAR CLOSED';
+    if (hasNoAssignedTables) return 'NO TABLES ASSIGNED';
     return 'ADD DRINK';
-  }, [barClosed, heroAction]);
+  }, [barClosed, hasNoAssignedTables, heroAction]);
 
   const isClockOutHolding = clockOutPhase === 'holding';
   const isClockOutDone = clockOutPhase === 'done_flash';
