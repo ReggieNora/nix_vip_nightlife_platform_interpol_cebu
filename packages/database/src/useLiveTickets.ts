@@ -117,6 +117,7 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
     id,
     idempotency_key: idempotencyKey,
     table_id: tableId,
+    booking_id: row.booking_id ? String(row.booking_id) : null,
     items: Array.isArray(row.items) ? (row.items as DrinkTicket['items']) : [],
     status: row.status as DrinkTicket['status'],
     created_at: String(row.created_at),
@@ -133,9 +134,16 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
   };
 }
 
-function rowMatchesVenue(row: Record<string, unknown>, venueId: string): boolean {
+function rowMatchesVenue(
+  row: Record<string, unknown>,
+  venueIdOrAliases: string | Set<string>
+): boolean {
   if (!row.venue_id) return true;
-  return String(row.venue_id) === venueId;
+  const rowVenue = String(row.venue_id);
+  if (typeof venueIdOrAliases === 'string') {
+    return rowVenue === venueIdOrAliases;
+  }
+  return venueIdOrAliases.has(rowVenue);
 }
 
 export interface UseLiveTicketsOptions {
@@ -162,6 +170,37 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
   const simulateOfflineRef = useRef(simulateOffline);
   simulateOfflineRef.current = simulateOffline;
   const lastResetVersionRef = useRef<number>(0);
+  const venueAliasesRef = useRef<Set<string>>(new Set([venueId]));
+
+  useEffect(() => {
+    const nextAliases = new Set<string>([venueId]);
+    venueAliasesRef.current = nextAliases;
+    if (demoMode) return;
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(venueId);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const query = supabase
+          .from('venues')
+          .select('id, slug')
+          .eq(isUuid ? 'id' : 'slug', venueId)
+          .maybeSingle();
+        const { data, error } = await query;
+        if (!cancelled && !error && data) {
+          if (data.id) nextAliases.add(String(data.id));
+          if (data.slug) nextAliases.add(String(data.slug));
+          venueAliasesRef.current = new Set(nextAliases);
+        }
+      } catch {
+        // Ignore lookup error
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId, demoMode]);
 
   const refreshPendingCount = useCallback(async () => {
     const pending = await getPendingOfflineTickets();
@@ -194,10 +233,10 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
       let zeroSpend = isDefaultDemo ? readDemoZeroSpendFlag() : true;
       const hasStoredKey = window.localStorage.getItem(TICKETS_STORAGE_KEY) !== null;
       let local = readLocalTickets().filter((t) =>
-        rowMatchesVenue(t as unknown as Record<string, unknown>, venueId)
+        rowMatchesVenue(t as unknown as Record<string, unknown>, venueAliasesRef.current)
       );
       const queued = (await getPendingOfflineTickets()).filter((t) =>
-        rowMatchesVenue(t as unknown as Record<string, unknown>, venueId)
+        rowMatchesVenue(t as unknown as Record<string, unknown>, venueAliasesRef.current)
       );
 
       if (demoMode) {
@@ -254,7 +293,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           if (!error && data) {
             setSupabaseSyncStatus('live_supabase');
             const remote = data
-              .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueId))
+              .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueAliasesRef.current))
               .map((row) => mapSupabaseTicketRow(row as Record<string, unknown>));
             setTickets((prev) => {
               const merged = reconcileWithRemoteTickets(prev, remote);
@@ -399,7 +438,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
 
     const handleRealtimeRow = (row: Record<string, unknown> | undefined) => {
       if (!row || (!row.idempotency_key && !row.id)) return;
-      if (!rowMatchesVenue(row, venueId)) return;
+      if (!rowMatchesVenue(row, venueAliasesRef.current)) return;
       setSupabaseSyncStatus('live_supabase');
       const mapped = mapSupabaseTicketRow(row);
       upsertLocalTicket(mapped, false);
@@ -465,7 +504,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
         supabasePollBackoffUntil = 0;
         setSupabaseSyncStatus('live_supabase');
         const remote = data
-          .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueId))
+          .filter((row) => rowMatchesVenue(row as Record<string, unknown>, venueAliasesRef.current))
           .map((row) => mapSupabaseTicketRow(row as Record<string, unknown>));
         setTickets((prev) => {
           const merged = reconcileWithRemoteTickets(prev, remote);

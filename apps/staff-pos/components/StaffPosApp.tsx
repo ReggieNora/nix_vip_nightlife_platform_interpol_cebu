@@ -2194,8 +2194,13 @@ export function StaffPosApp() {
     unlockStaffAudio(audioCtxRef);
     setSubmitting(true);
     try {
+      const normalizedTableCode = activeTable.code.trim().toUpperCase();
+      const matchingBooking = liveBookings.find(
+        (b) => String(b.table_code || '').trim().toUpperCase() === normalizedTableCode
+      );
       const created = await submit({
         table_id: activeTable.code,
+        booking_id: matchingBooking?.id ? String(matchingBooking.id) : undefined,
         items: cartItems,
         staff_name: staffName || 'Demo Server',
         notes: orderNotes.trim() || undefined,

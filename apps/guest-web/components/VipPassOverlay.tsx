@@ -564,7 +564,10 @@ export function VipPassOverlay({
       if (statusLower === 'canceled' || statusLower === 'cancelled' || statusLower === 'void') {
         continue;
       }
-      if (normalizeBoothCode(t.table_id) !== targetCode) {
+      if (
+        !(t.booking_id && booking.id && t.booking_id === booking.id) &&
+        normalizeBoothCode(t.table_id) !== targetCode
+      ) {
         continue;
       }
       if (statusLower === 'settled' || statusLower === 'paid' || statusLower === 'closed') {
@@ -3711,6 +3714,67 @@ export function VipPassOverlay({
                               </li>
                             ))}
                           </ul>
+                        )}
+
+                        {unsettledTickets.length > 0 && (
+                          <div className="pt-2 border-t border-white/10 space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-purple-200/60">
+                              Live Order Status
+                            </p>
+                            <ul className="space-y-1.5">
+                              {unsettledTickets.slice().reverse().map((ticket) => {
+                                const s = String(ticket.status || 'sent').toLowerCase();
+                                const statusMeta =
+                                  s === 'delivered' ||
+                                  s === 'fulfilled_manual' ||
+                                  s === 'fulfilled_bar' ||
+                                  s === 'manual_override'
+                                    ? {
+                                        label: 'Served',
+                                        badgeClass:
+                                          'bg-emerald-500/15 text-emerald-300 border-emerald-400/30',
+                                      }
+                                    : s === 'ready' ||
+                                        s === 'poured' ||
+                                        s === 'completed' ||
+                                        s === 'picked_up'
+                                      ? {
+                                          label: s === 'picked_up' ? 'On the Way' : 'Ready',
+                                          badgeClass:
+                                            'bg-cyan-500/15 text-cyan-200 border-cyan-400/35',
+                                        }
+                                      : s === 'preparing' || s === 'making'
+                                        ? {
+                                            label: 'Preparing',
+                                            badgeClass:
+                                              'bg-amber-500/15 text-amber-200 border-amber-400/35',
+                                          }
+                                        : {
+                                            label: 'Ordered',
+                                            badgeClass:
+                                              'bg-purple-500/15 text-purple-200 border-purple-400/30',
+                                          };
+                                const summary = ticket.items
+                                  .map((item) => `${item.qty}× ${item.name}`)
+                                  .join(', ');
+                                return (
+                                  <li
+                                    key={ticket.idempotency_key || ticket.id}
+                                    className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/10 px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    <span className="truncate text-white/90 font-medium">
+                                      {summary || 'Order'}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 px-2 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider ${statusMeta.badgeClass}`}
+                                    >
+                                      {statusMeta.label}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
                         )}
 
                         {!isTabSettled && hasPriorSettlement && settledTabItems.length > 0 && (

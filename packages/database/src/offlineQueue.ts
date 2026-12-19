@@ -366,6 +366,34 @@ export async function fetchLocalBridgeTickets(
 /* SUPABASE HELPER WITH TIMEOUT                                               */
 /* -------------------------------------------------------------------------- */
 
+const venueUuidCache = new Map<string, string>();
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function resolveVenueUuidForTicket(venueIdOrSlug: string): Promise<string> {
+  const trimmed = (venueIdOrSlug || '').trim() || 'interpol-cebu';
+  if (UUID_PATTERN.test(trimmed)) return trimmed;
+  const cached = venueUuidCache.get(trimmed);
+  if (cached) return cached;
+
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return trimmed;
+  try {
+    const { data, error } = await supabase
+      .from('venues')
+      .select('id')
+      .eq('slug', trimmed)
+      .maybeSingle();
+    if (!error && data?.id) {
+      const resolved = String(data.id);
+      venueUuidCache.set(trimmed, resolved);
+      return resolved;
+    }
+  } catch {
+    // Fallback to raw value if venues lookup fails
+  }
+  return trimmed;
+}
+
 async function upsertTicketInSupabase(
   ticket: DrinkTicket,
   timeoutMs = 5000
@@ -373,6 +401,7 @@ async function upsertTicketInSupabase(
   const supabase = createNixSupabaseClient();
   if (!supabase) return { ok: false, error: 'Supabase not configured' };
 
+  const resolvedVenueId = await resolveVenueUuidForTicket(ticket.venue_id || 'interpol-cebu');
   const totalAmountPhp = ticket.items.reduce(
     (sum, item) => sum + Number(item.qty || 0) * Number(item.unit_price_php || 0),
     0
@@ -381,9 +410,9 @@ async function upsertTicketInSupabase(
   const updatedAt = ticket.updated_at || new Date().toISOString();
 
   // Matches live production `public.drink_tickets` columns exactly (zero 400 PGRST204 retries)
-  const livePayload = {
+  const baseLivePayload = {
     id: ticket.id,
-    venue_id: ticket.venue_id || 'interpol-cebu',
+    venue_id: resolvedVenueId,
     idempotency_key: ticket.idempotency_key,
     table_id: ticket.table_id,
     table_name: `Booth ${ticket.table_id}`,
@@ -396,6 +425,9 @@ async function upsertTicketInSupabase(
     created_at: ticket.created_at,
     updated_at: updatedAt,
   };
+  const livePayload = ticket.booking_id
+    ? { ...baseLivePayload, booking_id: ticket.booking_id }
+    : baseLivePayload;
 
   // Fallback payload if a project provisions the alternate `booth_id` schema
   const boothSchemaPayload = {
@@ -423,6 +455,15 @@ async function upsertTicketInSupabase(
     ]);
     if (result.error) {
       if (isSupabaseMissingColumnError(result.error)) {
+        if (ticket.booking_id) {
+          const retryWithoutBooking = await Promise.race([
+            supabase.from('drink_tickets').upsert(baseLivePayload, { onConflict: 'idempotency_key' }),
+            timeoutPromise,
+          ]);
+          if (!retryWithoutBooking.error) {
+            return { ok: true };
+          }
+        }
         const retry = await Promise.race([
           supabase.from('drink_tickets').upsert(boothSchemaPayload, { onConflict: 'id' }),
           timeoutPromise,
@@ -454,6 +495,7 @@ async function upsertTicketInSupabase(
 
 export interface SubmitTicketInput {
   table_id: string;
+  booking_id?: string | null;
   items: DrinkTicketItem[];
   staff_name?: string;
   notes?: string;
@@ -479,6 +521,7 @@ export async function submitTicket(
     id: generateUuid(),
     idempotency_key: input.idempotency_key || generateUuid(),
     table_id: input.table_id,
+    booking_id: input.booking_id ?? null,
     items: input.items,
     status: 'pending',
     created_at: nowIso,

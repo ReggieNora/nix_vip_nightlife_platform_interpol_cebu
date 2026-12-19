@@ -55,6 +55,7 @@ export interface DrinkTicket {
   id: string;
   idempotency_key: string;
   table_id: string;
+  booking_id?: string | null;
   items: DrinkTicketItem[];
   status: DrinkTicketStatus;
   created_at: string;
