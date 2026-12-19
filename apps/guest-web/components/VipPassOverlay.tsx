@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  createNixSupabaseClient,
   getBoothPilotInfo,
   INTERPOL_FLOOR_SERVERS,
   MENU_CATEGORIES,
@@ -311,6 +312,63 @@ export function VipPassOverlay({
 
   const venueId = booking?.venueId || 'interpol-cebu';
   const isCheckedIn = Boolean(booking?.checkedInAt || booking?.status === 'checked_in');
+  const [liveBookingServerName, setLiveBookingServerName] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    setLiveBookingServerName(undefined);
+    if (!open || !booking) return;
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+
+    const bookingId = booking.id ? String(booking.id).trim() : '';
+    const passCode = booking.passCode ? String(booking.passCode).trim() : '';
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingId);
+    if (!isUuid && !passCode) return;
+
+    let cancelled = false;
+    const fetchServerName = async () => {
+      try {
+        const query = supabase
+          .from('bookings')
+          .select('id, pass_code, server_name')
+          .eq(isUuid ? 'id' : 'pass_code', isUuid ? bookingId : passCode)
+          .maybeSingle();
+        const { data, error } = await query;
+        if (!cancelled && !error && data) {
+          setLiveBookingServerName(data.server_name ? String(data.server_name).trim() : '');
+        }
+      } catch {
+        // Ignore transient lookup error
+      }
+    };
+
+    void fetchServerName();
+
+    const channel = supabase
+      .channel(`nix-patron-booking-server-${isUuid ? bookingId : passCode}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'bookings',
+          filter: isUuid ? `id=eq.${bookingId}` : `pass_code=eq.${passCode}`,
+        },
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | undefined;
+          if (!row) return;
+          if ('server_name' in row) {
+            setLiveBookingServerName(row.server_name ? String(row.server_name).trim() : '');
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [open, booking?.id, booking?.passCode]);
 
   const { tickets, submit: submitLiveTicket } = useLiveTickets({
     venueId,
@@ -622,7 +680,9 @@ export function VipPassOverlay({
       sessionOrderCount > 0
   );
   const isWelcomeOrbActive = isCheckedIn && !isWelcomeAcknowledged && !isTabSettled;
-  const liveServerName = (booking?.serverName || '').trim();
+  const liveServerName = (
+    liveBookingServerName !== undefined ? liveBookingServerName : booking?.serverName || ''
+  ).trim();
   const welcomeServerName = liveServerName;
   const welcomeOrbMessage = welcomeServerName
     ? `Welcome! Your server ${welcomeServerName} will meet you shortly`

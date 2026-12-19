@@ -624,10 +624,6 @@ export function StaffPosApp() {
           setIsSuperAdmin(false);
           setOnboardingCompleted(true);
           setShowOnboardingWizard(false);
-          if (hasSavedOAuthSession && !initialDeviceSession) {
-            setStaffName(null);
-            setOwnerUnlocked(false);
-          }
         }
         return;
       }
@@ -1461,7 +1457,15 @@ export function StaffPosApp() {
           .from('bookings')
           .select('*')
           .eq('venue_id', venueUuid)
-          .in('status', ['confirmed', 'checked_in', 'seated', 'pending_checkin', 'paid'])
+          .in('status', [
+            'confirmed',
+            'checked_in',
+            'seated',
+            'pending_checkin',
+            'paid',
+            'billed_out',
+            'completed',
+          ])
           .order('created_at', { ascending: false });
 
         if (!cancelled && !error && Array.isArray(data)) {
@@ -1652,6 +1656,40 @@ export function StaffPosApp() {
     [handleAssignFloorSection, syncBookingServerAssignment]
   );
 
+  // Live billed-out / completed bookings total from Supabase `public.bookings` + `public.drink_tickets`
+  const nightlyBilledOutMetrics = useMemo(() => {
+    let billedOutRevenuePhp = 0;
+    let billedOutBoothCount = 0;
+    const seenIds = new Set<string>();
+
+    for (const row of liveBookings) {
+      const rowStatus = String(row.status || '').toLowerCase();
+      if (rowStatus !== 'billed_out' && rowStatus !== 'completed') continue;
+      const rowId = String(row.id || '');
+      if (rowId && seenIds.has(rowId)) continue;
+      if (rowId) seenIds.add(rowId);
+
+      billedOutBoothCount += 1;
+      const paidPhp = Number(row.total_paid_php ?? 0);
+      if (Number.isFinite(paidPhp) && paidPhp > 0) {
+        billedOutRevenuePhp += paidPhp;
+      } else {
+        const tableCode = String(row.table_code || row.table_name || '').trim().toUpperCase();
+        const ticketSum = tickets
+          .filter(
+            (t) =>
+              (rowId && t.booking_id === rowId) ||
+              (tableCode && t.table_id.trim().toUpperCase() === tableCode)
+          )
+          .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
+        const depositPhp = Number(row.deposit_php ?? 0);
+        billedOutRevenuePhp += Math.max(ticketSum, Number.isFinite(depositPhp) ? depositPhp : 0);
+      }
+    }
+
+    return { billedOutRevenuePhp, billedOutBoothCount };
+  }, [liveBookings, tickets]);
+
   // Compute live table spend strictly from Supabase `public.bookings` scoped to active venue
   const tablesWithLiveSpend = useMemo(() => {
     const byTableCode = new Map<
@@ -1675,10 +1713,11 @@ export function StaffPosApp() {
     for (const row of liveBookings) {
       const code = String(row.table_code || row.table_name || '').trim();
       if (!code) continue;
+      const rawStatus = String(row.status || '').toLowerCase();
+      if (rawStatus === 'billed_out' || rawStatus === 'completed') continue;
       const normCode = code.toUpperCase();
       if (byTableCode.has(normCode)) continue;
 
-      const rawStatus = String(row.status || '').toLowerCase();
       const mappedStatus: 'available' | 'held' | 'booked' | 'seated' =
         rawStatus === 'checked_in' || rawStatus === 'seated'
           ? 'seated'
@@ -2167,12 +2206,20 @@ export function StaffPosApp() {
             if (vRow?.id) targetVenueUuid = String(vRow.id);
           }
           if (uuidRegex.test(targetVenueUuid)) {
-            await supabase
+            const { error: billErr } = await supabase
               .from('bookings')
-              .update({ status: 'billed_out' })
+              .update({ status: 'billed_out', total_paid_php: record.amountPaidPhp })
               .eq('venue_id', targetVenueUuid)
               .ilike('table_code', record.tableCode)
               .in('status', ['checked_in', 'seated', 'confirmed', 'pending_checkin', 'paid']);
+            if (billErr) {
+              await supabase
+                .from('bookings')
+                .update({ status: 'billed_out' })
+                .eq('venue_id', targetVenueUuid)
+                .ilike('table_code', record.tableCode)
+                .in('status', ['checked_in', 'seated', 'confirmed', 'pending_checkin', 'paid']);
+            }
           }
         } catch {
           // Ignore if bookings table or status update is unavailable
@@ -2577,37 +2624,6 @@ export function StaffPosApp() {
   const activeSentCount = tickets.filter((t) => t.status === 'sent').length;
   const readyAtBarCount = tickets.filter((t) => isPickupReadyStatus(t.status)).length;
   const isOwnerView = (activeTab === 'owner' || activeTab === 'owner_ops') && ownerUnlocked;
-
-  // 5-Minute Idle Auto-Lock for Owner / GM View (non-Master accounts)
-  useEffect(() => {
-    if (!ownerUnlocked || isSuperAdmin || typeof window === 'undefined') return;
-    const IDLE_LOCK_MS = 5 * 60 * 1000;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-
-    const lockOwnerView = () => {
-      setOwnerUnlocked(false);
-      setZReadOpen(false);
-      setTeamModalOpen(false);
-      setLogoModalOpen(false);
-      setHeaderMenuOpen(false);
-      setActiveTab((prev) => (prev === 'owner' || prev === 'owner_ops' ? 'order' : prev));
-      showToast('Owner View auto-locked after 5m inactivity.', 'info');
-    };
-
-    const resetTimer = () => {
-      if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(lockOwnerView, IDLE_LOCK_MS);
-    };
-
-    resetTimer();
-    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
-    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true, capture: true }));
-
-    return () => {
-      if (timerId) clearTimeout(timerId);
-      events.forEach((evt) => window.removeEventListener(evt, resetTimer, { capture: true }));
-    };
-  }, [isSuperAdmin, ownerUnlocked, showToast]);
 
   const [bootTimeoutReached, setBootTimeoutReached] = useState(false);
 
@@ -3965,6 +3981,8 @@ export function StaffPosApp() {
                 tickets={tickets}
                 visiblePendingTablePages={visiblePendingTablePages}
                 settledTabs={settledTabs}
+                billedOutRevenuePhp={nightlyBilledOutMetrics.billedOutRevenuePhp}
+                billedOutBoothCount={nightlyBilledOutMetrics.billedOutBoothCount}
                 floorAssignments={floorAssignments}
                 getServerRatingSummary={getServerRatingSummary}
                 compRequests={compRequests}

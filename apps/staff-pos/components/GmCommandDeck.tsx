@@ -30,6 +30,8 @@ interface GmCommandDeckProps {
   tickets: DrinkTicket[];
   visiblePendingTablePages: TablePageRequest[];
   settledTabs: Record<string, SettledTabRecord>;
+  billedOutRevenuePhp?: number;
+  billedOutBoothCount?: number;
   floorAssignments: Record<string, FloorServerKey>;
   getServerRatingSummary: (serverKey: FloorServerKey) => ServerRatingSummary;
   compRequests: CompDiscountRequest[];
@@ -132,6 +134,8 @@ export function GmCommandDeck({
   tickets,
   visiblePendingTablePages,
   settledTabs,
+  billedOutRevenuePhp = 0,
+  billedOutBoothCount = 0,
   floorAssignments,
   getServerRatingSummary,
   compRequests,
@@ -377,7 +381,7 @@ export function GmCommandDeck({
     [gmBooths]
   );
 
-  // Tonight's live VIP volume: settled + active drink tickets & booth spend + escrowed deposits
+  // Tonight's live VIP volume: active drink tickets & booth spend + escrowed deposits + billed-out bookings
   const nightTotalVolumePhp = useMemo(() => {
     let total = 0;
     for (const table of tablesWithLiveSpend) {
@@ -390,8 +394,8 @@ export function GmCommandDeck({
       );
       total += boothRevenue;
     }
-    return total;
-  }, [settledTabs, tablesWithLiveSpend]);
+    return total + billedOutRevenuePhp;
+  }, [billedOutRevenuePhp, settledTabs, tablesWithLiveSpend]);
 
   const nixFeeSplitPhp = Math.round(nightTotalVolumePhp * NIX_PLATFORM_FEE_RATE);
 
@@ -516,7 +520,10 @@ export function GmCommandDeck({
         id: 'volume',
         eyebrow: isSuperAdmin ? 'SANDBOX VOLUME' : "TONIGHT'S VOLUME",
         value: formatPhpCurrency(nightTotalVolumePhp),
-        sublabel: `${activeBoothCount} / ${gmBooths.length} BOOTHS ACTIVE`,
+        sublabel:
+          billedOutBoothCount > 0
+            ? `${activeBoothCount} ACTIVE • BILLED OUT ${formatPhpCurrency(billedOutRevenuePhp)} (${billedOutBoothCount})`
+            : `${activeBoothCount} / ${gmBooths.length} BOOTHS ACTIVE`,
       },
       {
         id: 'open_tabs',
