@@ -40,6 +40,7 @@ export interface StaffBoothViewModel extends StaffTableSnapshot {
 export type FloorDrawerSubView = 'menu' | 'tab';
 
 interface StaffFloorStageProps {
+  venueId?: string;
   venueSlug?: string;
   booths: StaffBoothViewModel[];
   allBooths?: StaffBoothViewModel[];
@@ -322,6 +323,7 @@ type HeroOrbAction =
     };
 
 export function StaffFloorStage({
+  venueId,
   venueSlug = 'interpol-cebu',
   booths,
   allBooths,
@@ -474,8 +476,9 @@ export function StaffFloorStage({
       pct: 0,
     };
   const focusedWelcomeSync = useTableWelcomeSync({
+    venueId,
     tableCode: focusedBooth?.code ?? null,
-    enabled: Boolean(focusedBooth?.code),
+    enabled: Boolean(venueId && focusedBooth?.code),
   });
 
   const cycleBooth = useCallback(

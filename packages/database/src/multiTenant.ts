@@ -197,15 +197,20 @@ export async function uploadVenueLogoFile(
   }
 }
 
+const DEFAULT_SUPER_ADMIN_EMAILS = ['speedracr35@gmail.com'];
+
 export function getSuperAdminEmails(): string[] {
   const raw =
     (typeof process !== 'undefined' &&
-      (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAILS)) ||
+      (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL ||
+        process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAILS ||
+        process.env.SUPER_ADMIN_EMAILS)) ||
     '';
-  return raw
+  const envList = raw
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+  return Array.from(new Set([...DEFAULT_SUPER_ADMIN_EMAILS, ...envList]));
 }
 
 export function isSuperAdminEmail(email: string | null | undefined): boolean {

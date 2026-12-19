@@ -173,10 +173,13 @@ export function useTableWelcomeSync(params: {
   passCode?: string | null;
   enabled?: boolean;
 }) {
-  const venueId = (params.venueId || 'interpol-cebu').trim();
+  const venueId = (params.venueId || '').trim();
   const normTable = params.tableCode ? normalizeBoothCode(params.tableCode) : '';
   const cleanPass = params.passCode ? params.passCode.trim().toUpperCase() : '';
-  const enabled = params.enabled !== false && Boolean(normTable || cleanPass);
+  const enabled =
+    params.enabled !== false &&
+    Boolean(venueId && venueId !== 'null' && venueId !== 'undefined') &&
+    Boolean(normTable || cleanPass);
 
   const [snapshot, setSnapshot] = useState<TableWelcomeSnapshot | null>(null);
 
@@ -213,15 +216,19 @@ export function useTableWelcomeSync(params: {
 
     const supabase = createNixSupabaseClient();
     let cancelled = false;
+    let remoteDisabled = false;
+    let useMinimalColumns = false;
 
     const fetchRemote = async () => {
-      if (!supabase || cancelled) return;
+      if (!supabase || cancelled || remoteDisabled || !venueId) return;
       try {
+        const selectCols = useMinimalColumns
+          ? 'pass_code, table_code, server_name, checked_in_at'
+          : 'pass_code, table_code, server_name, checked_in_at, server_scanned_at, first_order_at, welcome_acknowledged';
+
         let query = supabase
           .from('bookings')
-          .select(
-            'pass_code, table_code, server_name, checked_in_at, server_scanned_at, first_order_at, welcome_acknowledged'
-          )
+          .select(selectCols)
           .eq('venue_id', venueId);
 
         if (cleanPass) {
@@ -231,28 +238,39 @@ export function useTableWelcomeSync(params: {
         }
 
         const { data, error } = await query.limit(1).maybeSingle();
-        if (!error && data && !cancelled) {
+        if (error) {
+          const errCode = String(error.code || '');
+          if (!useMinimalColumns && (errCode === '42703' || errCode === 'PGRST204')) {
+            useMinimalColumns = true;
+            return;
+          }
+          // Stop polling on 400 / invalid UUID (22P02) / missing table (42P01, PGRST205) so we never loop 400s
+          remoteDisabled = true;
+          return;
+        }
+        if (data && !cancelled) {
+          const row = data as unknown as Record<string, unknown>;
           const ack =
-            Boolean(data.welcome_acknowledged) ||
-            Boolean(data.server_scanned_at) ||
-            Boolean(data.first_order_at);
+            Boolean(row.welcome_acknowledged) ||
+            Boolean(row.server_scanned_at) ||
+            Boolean(row.first_order_at);
           setSnapshot((prev) => ({
-            tableCode: normTable || String(data.table_code || ''),
-            passCode: String(data.pass_code || cleanPass || ''),
-            serverName: data.server_name ? String(data.server_name) : prev?.serverName ?? null,
-            checkedInAt: data.checked_in_at ? String(data.checked_in_at) : prev?.checkedInAt ?? null,
-            serverScannedAt: data.server_scanned_at
-              ? String(data.server_scanned_at)
+            tableCode: normTable || String(row.table_code || ''),
+            passCode: String(row.pass_code || cleanPass || ''),
+            serverName: row.server_name ? String(row.server_name) : prev?.serverName ?? null,
+            checkedInAt: row.checked_in_at ? String(row.checked_in_at) : prev?.checkedInAt ?? null,
+            serverScannedAt: row.server_scanned_at
+              ? String(row.server_scanned_at)
               : prev?.serverScannedAt ?? null,
-            firstOrderAt: data.first_order_at
-              ? String(data.first_order_at)
+            firstOrderAt: row.first_order_at
+              ? String(row.first_order_at)
               : prev?.firstOrderAt ?? null,
             welcomeAcknowledged: Boolean(ack || prev?.welcomeAcknowledged),
             updatedAt: new Date().toISOString(),
           }));
         }
       } catch {
-        // Optional columns not yet present — ignore
+        remoteDisabled = true;
       }
     };
 
