@@ -1670,7 +1670,7 @@ export function VipPassOverlay({
             }`}
           >
             <QRCodeSVG
-              value={booking.passCode}
+              value={booking.qrToken || booking.passCode || booking.id}
               size={Math.min(qrSize, 132)}
               bgColor="#FFFFFF"
               fgColor="#07040F"

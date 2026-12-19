@@ -785,60 +785,105 @@ export function useNixStore(selectedDate: string, venueIdOverride?: string | nul
         );
       }
 
-      // Persist confirmed reservation to Supabase `public.bookings` when client is configured
-      if (!demoMode) {
-        const supabase = getSupabaseBrowserClient();
-        if (supabase) {
-          void (async () => {
-            const rowPayload: Record<string, unknown> = {
-              pass_code: booking.passCode,
-              qr_token: booking.qrToken ?? booking.passCode,
-              venue_id: booking.venueId,
-              event_night_slug: booking.eventNightSlug,
-              table_code: booking.tableId,
-              table_name: booking.tableName,
-              min_spend_php: booking.minSpend,
-              deposit_php: booking.deposit,
-              convenience_fee_php: booking.convenienceFee,
-              total_paid_php: booking.totalPaid,
-              guest_name: booking.guestName,
-              guest_phone: booking.guestPhone,
-              guest_count: booking.guestCount,
-              arrival_window: booking.arrivalWindow ?? null,
-              promoter_ref: booking.promoterRef,
-              preordered_bottles: booking.preorderedBottles,
-              payment_method: booking.paymentMethod ?? 'instapay_qr',
-              payment_reference: booking.paymentReference ?? null,
-              status: booking.status ?? 'confirmed',
-              checked_in_at: booking.checkedInAt ?? null,
-              assigned_server_id: booking.assignedServerId ?? null,
-              server_name: booking.serverName ?? null,
-              seated_at: booking.seatedAt ?? null,
-              welcome_acknowledged: Boolean(booking.welcomeAcknowledged),
-              scan_count: booking.scanCount ?? 0,
-            };
+      // Always persist confirmed reservation to Supabase `public.bookings` scoped to booking.venueId
+      const supabase = getSupabaseBrowserClient();
+      const rowPayload: Record<string, unknown> = {
+        pass_code: booking.passCode,
+        qr_token: booking.qrToken ?? booking.passCode,
+        venue_id: booking.venueId,
+        event_id: booking.eventNightSlug,
+        event_title: booking.dateLabel,
+        event_night_slug: booking.eventNightSlug,
+        table_code: booking.tableId,
+        table_name: booking.tableName,
+        min_spend_php: booking.minSpend,
+        deposit_php: booking.deposit,
+        convenience_fee_php: booking.convenienceFee,
+        total_paid_php: booking.totalPaid,
+        guest_name: booking.guestName,
+        guest_phone: booking.guestPhone,
+        guest_count: booking.guestCount,
+        arrival_window: booking.arrivalWindow ?? null,
+        promoter_ref: booking.promoterRef,
+        preordered_bottles: booking.preorderedBottles,
+        payment_method: booking.paymentMethod ?? 'instapay_qr',
+        payment_reference: booking.paymentReference ?? null,
+        status: booking.status ?? 'confirmed',
+        checked_in_at: booking.checkedInAt ?? null,
+        assigned_server_id: booking.assignedServerId ?? null,
+        server_name: booking.serverName ?? null,
+        seated_at: booking.seatedAt ?? null,
+        welcome_acknowledged: Boolean(booking.welcomeAcknowledged),
+        scan_count: booking.scanCount ?? 0,
+      };
 
-            let attempt = 0;
-            while (attempt < 5) {
-              attempt += 1;
-              const { error } = await supabase
-                .from('bookings')
-                .upsert(rowPayload, { onConflict: 'pass_code' });
-              if (!error) break;
-              const missingMatch = String(error.message || '').match(
-                /Could not find the '([^']+)' column/i
-              );
-              if (error.code === 'PGRST204' && missingMatch?.[1]) {
-                delete rowPayload[missingMatch[1]];
-                continue;
-              }
+      void (async () => {
+        let savedRow: { id?: string; pass_code?: string; qr_token?: string } | null = null;
+        if (supabase) {
+          let attempt = 0;
+          let lastErr: { code?: string; message?: string } | null = null;
+          while (attempt < 6) {
+            attempt += 1;
+            const { data, error } = await supabase
+              .from('bookings')
+              .upsert(rowPayload, { onConflict: 'pass_code' })
+              .select('id, pass_code, qr_token')
+              .maybeSingle();
+            if (!error) {
+              savedRow = data as { id?: string; pass_code?: string; qr_token?: string } | null;
+              lastErr = null;
               break;
             }
-          })().catch(() => {
-            // Local booking state is already saved
-          });
+            lastErr = error;
+            const missingMatch = String(error.message || '').match(
+              /Could not find the '([^']+)' column/i
+            );
+            if (error.code === 'PGRST204' && missingMatch?.[1]) {
+              delete rowPayload[missingMatch[1]];
+              continue;
+            }
+            break;
+          }
+          if (lastErr) {
+            console.error('[guest-web/store] Supabase bookings insert failed:', {
+              venueId: booking.venueId,
+              passCode: booking.passCode,
+              code: lastErr.code,
+              message: lastErr.message,
+            });
+          }
         }
-      }
+
+        // Server-side API fallback if browser anon insert was blocked or Supabase client unavailable
+        if (!savedRow) {
+          try {
+            const apiRes = await fetch('/api/bookings', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rowPayload }),
+            });
+            const apiJson = (await apiRes.json()) as {
+              ok?: boolean;
+              booking?: { id?: string; pass_code?: string; qr_token?: string } | null;
+              error?: string;
+            };
+            if (!apiRes.ok || !apiJson.ok) {
+              console.error('[guest-web/store] /api/bookings fallback failed:', apiJson.error);
+            } else if (apiJson.booking) {
+              savedRow = apiJson.booking;
+            }
+          } catch (apiErr) {
+            console.error('[guest-web/store] /api/bookings network error:', apiErr);
+          }
+        }
+
+        if (savedRow?.id) {
+          const persistedId = String(savedRow.id);
+          setBookings((prev) =>
+            prev.map((b) => (b.passCode === booking.passCode ? { ...b, id: persistedId } : b))
+          );
+        }
+      })();
     },
     [demoMode, liveTablesAvailable, updateLocalTable]
   );
