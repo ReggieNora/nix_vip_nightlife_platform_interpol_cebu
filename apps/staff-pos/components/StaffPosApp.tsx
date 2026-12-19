@@ -382,17 +382,102 @@ function buildShiftClockOutSummary(
   };
 }
 
+interface LocalDeviceStaffSession {
+  id: string;
+  name: string;
+  role: 'owner' | 'gm' | 'staff' | 'qr_scanner';
+  isOwner: boolean;
+  isQrScanner: boolean;
+  loggedInAt: string;
+}
+
+function getInitialVenueSessionKey(fallbackKey: string): string {
+  if (typeof window !== 'undefined') {
+    const q = new URLSearchParams(window.location.search).get('venue');
+    if (q && q.trim()) return q.trim().toLowerCase();
+  }
+  return (fallbackKey || 'interpol-cebu').trim().toLowerCase() || 'interpol-cebu';
+}
+
+function readLocalDeviceStaffSession(venueKey: string): LocalDeviceStaffSession | null {
+  if (typeof window === 'undefined') return null;
+  const cleanKey = (venueKey || 'interpol-cebu').trim().toLowerCase() || 'interpol-cebu';
+  try {
+    const raw = window.localStorage.getItem(`nix_staff_session:${cleanKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalDeviceStaffSession>;
+    if (!parsed || !parsed.name) return null;
+    return {
+      id: String(parsed.id || parsed.name),
+      name: String(parsed.name),
+      role: (parsed.role as LocalDeviceStaffSession['role']) || 'staff',
+      isOwner: Boolean(parsed.isOwner),
+      isQrScanner: Boolean(parsed.isQrScanner),
+      loggedInAt: String(parsed.loggedInAt || new Date().toISOString()),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDeviceStaffSession(
+  venueKeys: string[],
+  session: LocalDeviceStaffSession
+): void {
+  if (typeof window === 'undefined') return;
+  const uniqueKeys = Array.from(
+    new Set(
+      venueKeys
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+  for (const key of uniqueKeys) {
+    try {
+      window.localStorage.setItem(`nix_staff_session:${key}`, JSON.stringify(session));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
+function clearLocalDeviceStaffSession(venueKeys: string[]): void {
+  if (typeof window === 'undefined') return;
+  const uniqueKeys = Array.from(
+    new Set(
+      venueKeys
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+  for (const key of uniqueKeys) {
+    try {
+      window.localStorage.removeItem(`nix_staff_session:${key}`);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
 export function StaffPosApp() {
   const isSplashActive = useNixSplashActive();
   const initialSessionMemory = useMemo(() => readLocalSessionMemory(null), []);
   const hasSavedOAuthSession = Boolean(initialSessionMemory?.user_email);
+  const initialDeviceSession = useMemo(() => {
+    const key = getInitialVenueSessionKey(initialSessionMemory?.active_venue_id || 'interpol-cebu');
+    return readLocalDeviceStaffSession(key) || readLocalDeviceStaffSession('interpol-cebu');
+  }, [initialSessionMemory?.active_venue_id]);
   const [staffName, setStaffName] = useState<string | null>(() => {
+    if (initialDeviceSession?.name) return initialDeviceSession.name;
     if (!initialSessionMemory?.user_email) return null;
     return isSuperAdminEmail(initialSessionMemory.user_email) ? 'Nix Master' : 'Owner';
   });
-  const [activeTab, setActiveTab] = useState<StaffNavTab>(
-    () => (initialSessionMemory?.active_tab as StaffNavTab) || (hasSavedOAuthSession ? 'owner' : 'order')
-  );
+  const [activeTab, setActiveTab] = useState<StaffNavTab>(() => {
+    if (initialDeviceSession) {
+      return initialDeviceSession.isOwner ? 'owner' : 'order';
+    }
+    return (initialSessionMemory?.active_tab as StaffNavTab) || (hasSavedOAuthSession ? 'owner' : 'order');
+  });
   const [selectedTableId, setSelectedTableId] = useState<string>('VVIP 1');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [orderNotes, setOrderNotes] = useState('');
@@ -410,11 +495,18 @@ export function StaffPosApp() {
   const [customerTabInitialStep, setCustomerTabInitialStep] =
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
-  const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(() => hasSavedOAuthSession);
-  const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>(() =>
-    hasSavedOAuthSession ? 'owner' : 'staff'
+  const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(
+    () => Boolean(initialDeviceSession?.isOwner) || hasSavedOAuthSession
   );
-  const [isQrScannerMode, setIsQrScannerMode] = useState(false);
+  const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>(() => {
+    if (initialDeviceSession) {
+      return initialDeviceSession.role === 'qr_scanner' ? 'staff' : initialDeviceSession.role;
+    }
+    return hasSavedOAuthSession ? 'owner' : 'staff';
+  });
+  const [isQrScannerMode, setIsQrScannerMode] = useState<boolean>(() =>
+    Boolean(initialDeviceSession?.isQrScanner)
+  );
   const [promoteTargetId, setPromoteTargetId] = useState<string | null>(null);
   const [promotePin, setPromotePin] = useState('');
   const [oauthUserEmail, setOauthUserEmail] = useState<string | null>(
@@ -531,7 +623,7 @@ export function StaffPosApp() {
           setIsSuperAdmin(false);
           setOnboardingCompleted(true);
           setShowOnboardingWizard(false);
-          if (hasSavedOAuthSession) {
+          if (hasSavedOAuthSession && !initialDeviceSession) {
             setStaffName(null);
             setOwnerUnlocked(false);
           }
@@ -1678,9 +1770,10 @@ export function StaffPosApp() {
       setCustomerTabTableCode(null);
       setActiveTab('order');
       setStaffName(null);
+      clearLocalDeviceStaffSession([activeTenantVenue?.slug || '', scopedVenueId]);
       setPinGateResetNonce((n) => n + 1);
     },
-    [attendanceRecords, tickets, updateAttendanceRecord]
+    [activeTenantVenue?.slug, attendanceRecords, scopedVenueId, tickets, updateAttendanceRecord]
   );
 
   // Tactile Press-and-Hold Orb Clock-In (persists clocked_in_at cleanly)
@@ -1730,9 +1823,10 @@ export function StaffPosApp() {
       setCustomerTabTableCode(null);
       setActiveTab('order');
       setStaffName(null);
+      clearLocalDeviceStaffSession([activeTenantVenue?.slug || '', scopedVenueId]);
       setPinGateResetNonce((n) => n + 1);
     },
-    [attendanceRecords, updateAttendanceRecord]
+    [activeTenantVenue?.slug, attendanceRecords, scopedVenueId, updateAttendanceRecord]
   );
 
   const handleToggleShiftOverride = useCallback(
@@ -2305,6 +2399,7 @@ export function StaffPosApp() {
         venueId={scopedVenueId}
         venueName={activeTenantVenue?.name || 'Interpol'}
         onExit={() => {
+          clearLocalDeviceStaffSession([activeTenantVenue?.slug || '', scopedVenueId]);
           setIsQrScannerMode(false);
           setStaffName(null);
           setOwnerUnlocked(false);
@@ -2363,7 +2458,16 @@ export function StaffPosApp() {
               setPickupAlertQueue([]);
               setClockOutSummary(null);
               setStaffName(name);
+              const sessionKeys = [activeTenantVenue?.slug || '', scopedVenueId];
               if (options?.isQrScanner) {
+                writeLocalDeviceStaffSession(sessionKeys, {
+                  id: 'qr-scanner',
+                  name,
+                  role: 'qr_scanner',
+                  isOwner: false,
+                  isQrScanner: true,
+                  loggedInAt: new Date().toISOString(),
+                });
                 setIsQrScannerMode(true);
                 setOwnerUnlocked(false);
                 setClockModalOpen(false);
@@ -2372,6 +2476,14 @@ export function StaffPosApp() {
               }
               setIsQrScannerMode(false);
               const resolvedRole = options?.role ?? (options?.isOwner ? 'owner' : 'staff');
+              writeLocalDeviceStaffSession(sessionKeys, {
+                id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                name,
+                role: resolvedRole,
+                isOwner: Boolean(options?.isOwner),
+                isQrScanner: false,
+                loggedInAt: new Date().toISOString(),
+              });
               setStaffRole(resolvedRole);
               if (options?.isOwner) {
                 setOwnerUnlocked(true);
@@ -2929,6 +3041,11 @@ export function StaffPosApp() {
                             role="menuitem"
                             onClick={() => {
                               setHeaderMenuOpen(false);
+                              clearLocalDeviceStaffSession([
+                                activeTenantVenue?.slug || '',
+                                scopedVenueId,
+                              ]);
+                              setIsQrScannerMode(false);
                               setStaffName(null);
                               setPinGateResetNonce((n) => n + 1);
                               setOwnerUnlocked(false);
@@ -2988,6 +3105,11 @@ export function StaffPosApp() {
                               message: err instanceof Error ? err.message : 'Sign out error',
                             });
                           }
+                          clearLocalDeviceStaffSession([
+                            activeTenantVenue?.slug || '',
+                            scopedVenueId,
+                          ]);
+                          setIsQrScannerMode(false);
                           setOauthUserEmail(null);
                           setIsSuperAdmin(false);
                           setSuperAdminMode('master');
