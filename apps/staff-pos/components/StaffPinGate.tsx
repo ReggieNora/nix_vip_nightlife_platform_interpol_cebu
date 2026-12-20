@@ -40,6 +40,7 @@ interface OrbStaffProfile {
   accentGradient: string;
   isOwner: boolean;
   isQrScanner?: boolean;
+  isSecurity?: boolean;
   floatDurationSec: number;
   floatDelaySec: number;
 }
@@ -56,6 +57,20 @@ const QR_SCANNER_PROFILE: OrbStaffProfile = {
   isQrScanner: true,
   floatDurationSec: 4.1,
   floatDelaySec: -0.9,
+};
+
+const SECURITY_PROFILE: OrbStaffProfile = {
+  id: 'security',
+  shortName: 'Security',
+  fullName: 'Security',
+  role: 'SECURITY',
+  avatarUrl: null,
+  initials: 'SEC',
+  accentGradient: 'from-rose-600 via-red-600 to-rose-700',
+  isOwner: false,
+  isSecurity: true,
+  floatDurationSec: 3.9,
+  floatDelaySec: -1.4,
 };
 
 const DEMO_ORB_STAFF_PROFILES: readonly OrbStaffProfile[] = [
@@ -165,7 +180,12 @@ interface StaffPinGateProps {
   onOrbClockIn: (id: StaffProfileId, timestampIso: string) => void;
   onUnlock: (
     staffName: string,
-    options?: { isOwner?: boolean; role?: 'owner' | 'gm' | 'staff'; isQrScanner?: boolean }
+    options?: {
+      isOwner?: boolean;
+      role?: 'owner' | 'gm' | 'staff';
+      isQrScanner?: boolean;
+      isSecurity?: boolean;
+    }
   ) => void;
 }
 
@@ -255,10 +275,10 @@ export function StaffPinGate({
 
   const orbProfiles: readonly OrbStaffProfile[] = useMemo(() => {
     if (isDemoVenue) {
-      return [...DEMO_ORB_STAFF_PROFILES, QR_SCANNER_PROFILE];
+      return [...DEMO_ORB_STAFF_PROFILES, QR_SCANNER_PROFILE, SECURITY_PROFILE];
     }
     if (liveNonOwnerStaff.length === 0) {
-      return [QR_SCANNER_PROFILE, OWNER_FALLBACK_PROFILE];
+      return [QR_SCANNER_PROFILE, SECURITY_PROFILE, OWNER_FALLBACK_PROFILE];
     }
     const mapped: OrbStaffProfile[] = liveNonOwnerStaff.map((m, idx) => {
       const firstName = m.full_name.trim().split(/\s+/)[0] || m.full_name;
@@ -288,6 +308,7 @@ export function StaffPinGate({
       };
     });
     mapped.push(QR_SCANNER_PROFILE);
+    mapped.push(SECURITY_PROFILE);
     mapped.push(OWNER_FALLBACK_PROFILE);
     return mapped;
   }, [isDemoVenue, liveNonOwnerStaff]);
@@ -665,6 +686,10 @@ export function StaffPinGate({
         onUnlock('QR Scanner', { isOwner: false, isQrScanner: true });
         return;
       }
+      if (activeProfile?.isSecurity) {
+        onUnlock('Security', { isOwner: false, isSecurity: true });
+        return;
+      }
       setPin('');
       setPinError('');
       setAuthStage('pin');
@@ -889,6 +914,26 @@ export function StaffPinGate({
   };
 
   const renderProfileAvatar = (profile: OrbStaffProfile, sizeClass: string, textClass: string) => {
+    if (profile.isSecurity) {
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center text-white shadow-inner`}
+        >
+          <svg
+            className="w-6 h-6 text-white"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          </svg>
+        </span>
+      );
+    }
     if (profile.isQrScanner) {
       return (
         <span
@@ -1123,6 +1168,10 @@ export function StaffPinGate({
                           if (isActive) {
                             if (profile.isQrScanner) {
                               onUnlock('QR Scanner', { isOwner: false, isQrScanner: true });
+                              return;
+                            }
+                            if (profile.isSecurity) {
+                              onUnlock('Security', { isOwner: false, isSecurity: true });
                               return;
                             }
                             setPin('');
@@ -1469,7 +1518,11 @@ export function StaffPinGate({
                     {activeProfile.role} • {activeStatusLabel}
                   </span>
                   <span className="mt-1 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                    {activeProfile.isQrScanner ? 'TAP TO OPEN SCANNER' : 'TAP TO ENTER PIN'}
+                    {activeProfile.isQrScanner
+                      ? 'TAP TO OPEN SCANNER'
+                      : activeProfile.isSecurity
+                        ? 'TAP TO OPEN SECURITY'
+                        : 'TAP TO ENTER PIN'}
                   </span>
                 </div>
               ) : (

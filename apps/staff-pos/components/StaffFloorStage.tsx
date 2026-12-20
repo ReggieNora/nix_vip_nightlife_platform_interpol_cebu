@@ -36,6 +36,7 @@ export interface StaffBoothViewModel extends StaffTableSnapshot {
   pendingCompCount: number;
   currentSpendPhp: number;
   pct: number;
+  eventNightSlug?: string;
 }
 
 export type FloorDrawerSubView = 'menu' | 'tab';
@@ -389,9 +390,149 @@ export function StaffFloorStage({
     setFlipBarBeat('tab');
   }, [focusedBoothCode]);
 
-  // Live sum of `public.drink_tickets.total_amount` keyed by `booking_id` for `status` in ['delivered', 'settled']
+  // Silent Security Alert state (active rows in public.security_alerts for this venue)
+  const [securityAlertActiveByBooth, setSecurityAlertActiveByBooth] = useState<
+    Record<string, boolean>
+  >({});
+  const silentTapTimestampsRef = useRef<number[]>([]);
+  const resolvedVenueUuidRef = useRef<string | null>(
+    venueId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(venueId)
+      ? venueId
+      : null
+  );
+
+  useEffect(() => {
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    const resolveUuid = async (): Promise<string | null> => {
+      if (
+        venueId &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(venueId)
+      ) {
+        resolvedVenueUuidRef.current = venueId;
+        return venueId;
+      }
+      const targetSlug = (venueId || venueSlug || 'interpol-cebu').trim();
+      const { data } = await supabase
+        .from('venues')
+        .select('id')
+        .eq('slug', targetSlug)
+        .maybeSingle();
+      if (data?.id) {
+        resolvedVenueUuidRef.current = String(data.id);
+        return String(data.id);
+      }
+      return null;
+    };
+
+    const syncActiveAlerts = async (vUuid: string) => {
+      try {
+        const { data, error } = await supabase
+          .from('security_alerts')
+          .select('id, table_code, status')
+          .eq('venue_id', vUuid)
+          .eq('status', 'active');
+        if (!cancelled && !error && Array.isArray(data)) {
+          const nextMap: Record<string, boolean> = {};
+          for (const row of data) {
+            const code = normalizeBoothCode(String(row.table_code || ''));
+            if (code) nextMap[code] = true;
+          }
+          setSecurityAlertActiveByBooth(nextMap);
+        }
+      } catch {
+        // Ignore if security_alerts is not migrated yet
+      }
+    };
+
+    void (async () => {
+      const vUuid = await resolveUuid();
+      if (cancelled || !vUuid) return;
+      await syncActiveAlerts(vUuid);
+      if (cancelled) return;
+      channel = supabase
+        .channel(`nix-floor-security-alerts-${vUuid}-${Date.now()}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'security_alerts',
+            filter: `venue_id=eq.${vUuid}`,
+          },
+          () => {
+            void syncActiveAlerts(vUuid);
+          }
+        )
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [venueId, venueSlug]);
+
+  const triggerSilentSecurityAlert = useCallback(
+    async (targetBooth: StaffBoothViewModel) => {
+      const normCode = normalizeBoothCode(targetBooth.code);
+      setSecurityAlertActiveByBooth((prev) => ({ ...prev, [normCode]: true }));
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(100);
+        } catch {
+          // Ignore
+        }
+      }
+
+      const supabase = createNixSupabaseClient();
+      if (!supabase) return;
+      try {
+        let vUuid = resolvedVenueUuidRef.current;
+        if (!vUuid) {
+          const targetSlug = (venueId || venueSlug || 'interpol-cebu').trim();
+          const { data } = await supabase
+            .from('venues')
+            .select('id')
+            .eq('slug', targetSlug)
+            .maybeSingle();
+          if (data?.id) {
+            vUuid = String(data.id);
+            resolvedVenueUuidRef.current = vUuid;
+          }
+        }
+        if (!vUuid) return;
+
+        const isBookingUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          String(targetBooth.id || '')
+        );
+        const { error } = await supabase.from('security_alerts').insert({
+          venue_id: vUuid,
+          booking_id: isBookingUuid ? targetBooth.id : null,
+          event_night_slug: targetBooth.eventNightSlug || 'live',
+          table_code: targetBooth.code,
+          server_name: (staffName || 'VIP Server').trim(),
+          status: 'active',
+        });
+        if (error) {
+          console.error('[StaffFloorStage] Failed to insert security_alert:', error);
+        }
+      } catch (err) {
+        console.error('[StaffFloorStage] Unexpected error inserting security_alert:', err);
+      }
+    },
+    [staffName, venueId, venueSlug]
+  );
+
+  // Live sum & rows of `public.drink_tickets` keyed by `booking_id` for `status` in ['delivered', 'settled']
   const [liveDrinkTotalsByBookingId, setLiveDrinkTotalsByBookingId] = useState<
     Record<string, number>
+  >({});
+  const [liveDrinkTicketsByBookingId, setLiveDrinkTicketsByBookingId] = useState<
+    Record<string, Array<{ id: string; status: string; total_amount: number; items: DrinkTicketItem[]; notes?: string }>>
   >({});
   const activeBookingIdsKey = useMemo(
     () =>
@@ -414,6 +555,7 @@ export function StaffFloorStage({
     const bookingIds = activeBookingIdsKey ? activeBookingIdsKey.split(',').filter(Boolean) : [];
     if (!supabase || bookingIds.length === 0) {
       setLiveDrinkTotalsByBookingId({});
+      setLiveDrinkTicketsByBookingId({});
       return;
     }
 
@@ -423,7 +565,7 @@ export function StaffFloorStage({
       try {
         const { data, error } = await supabase
           .from('drink_tickets')
-          .select('id, booking_id, status, total_amount')
+          .select('id, booking_id, status, total_amount, items, notes')
           .in('booking_id', bookingIds)
           .in('status', ['delivered', 'settled']);
 
@@ -434,12 +576,26 @@ export function StaffFloorStage({
 
         if (!cancelled && Array.isArray(data)) {
           const next: Record<string, number> = {};
+          const nextTickets: Record<
+            string,
+            Array<{ id: string; status: string; total_amount: number; items: DrinkTicketItem[]; notes?: string }>
+          > = {};
           for (const row of data) {
             const bId = row.booking_id ? String(row.booking_id).trim() : '';
             if (!bId) continue;
-            next[bId] = (next[bId] ?? 0) + Number(row.total_amount || 0);
+            const totalAmt = Number(row.total_amount || 0);
+            next[bId] = (next[bId] ?? 0) + totalAmt;
+            if (!nextTickets[bId]) nextTickets[bId] = [];
+            nextTickets[bId].push({
+              id: String(row.id),
+              status: String(row.status || ''),
+              total_amount: totalAmt,
+              items: Array.isArray(row.items) ? (row.items as DrinkTicketItem[]) : [],
+              notes: row.notes ? String(row.notes) : undefined,
+            });
           }
           setLiveDrinkTotalsByBookingId(next);
+          setLiveDrinkTicketsByBookingId(nextTickets);
         }
       } catch (err) {
         console.error('[StaffFloorStage] Unexpected error fetching drink_tickets:', err);
@@ -817,29 +973,67 @@ export function StaffFloorStage({
       { sku_id: string; name: string; qty: number; unitPricePhp: number; lineTotalPhp: number }
     >();
 
-    for (const ticket of focusedState.unsettledTickets) {
-      for (const item of ticket.items) {
-        const key = item.sku_id || item.name.toLowerCase();
-        const existing = byKey.get(key);
-        if (existing) {
-          existing.qty += item.qty;
-          existing.lineTotalPhp += item.qty * item.unit_price_php;
-        } else {
-          byKey.set(key, {
-            sku_id: item.sku_id,
-            name: item.name,
-            qty: item.qty,
-            unitPricePhp: item.unit_price_php,
-            lineTotalPhp: item.qty * item.unit_price_php,
-          });
+    const fallbackBookingTickets = tickets
+      .filter((t) => {
+        const st = String(t.status || '').toLowerCase();
+        return (
+          Boolean(t.booking_id && String(t.booking_id) === focusedBooth.id) &&
+          (st === 'delivered' || st === 'settled')
+        );
+      })
+      .map((t) => ({
+        id: t.id,
+        status: String(t.status || ''),
+        total_amount: Number(t.total_amount || 0),
+        items: t.items,
+        notes: t.notes,
+      }));
+
+    const liveBookingTickets =
+      liveDrinkTicketsByBookingId[focusedBooth.id] ?? fallbackBookingTickets;
+
+    for (const ticket of liveBookingTickets) {
+      if (ticket.items.length > 0) {
+        for (const item of ticket.items) {
+          const key = item.sku_id || item.name.toLowerCase();
+          const lineTotal =
+            Number(item.qty || 0) * Number(item.unit_price_php || 0) ||
+            Number(ticket.total_amount || 0);
+          const existing = byKey.get(key);
+          if (existing) {
+            existing.qty += item.qty;
+            existing.lineTotalPhp += lineTotal;
+          } else {
+            byKey.set(key, {
+              sku_id: item.sku_id,
+              name: item.name,
+              qty: item.qty,
+              unitPricePhp: item.unit_price_php || lineTotal,
+              lineTotalPhp: lineTotal,
+            });
+          }
         }
+      } else if (ticket.total_amount > 0) {
+        const key = `ticket-${ticket.id}`;
+        byKey.set(key, {
+          sku_id: key,
+          name: ticket.notes || 'Delivered Order',
+          qty: 1,
+          unitPricePhp: ticket.total_amount,
+          lineTotalPhp: ticket.total_amount,
+        });
       }
     }
 
     const unsettledItems = Array.from(byKey.values());
-    const hasPriorSettlement = focusedState.settledTickets.length > 0;
+    const hasLocalSettled = Boolean(settledTabs[focusedBooth.code]);
+    const hasPriorSettlement = hasLocalSettled;
     const baseSpend = hasPriorSettlement ? 0 : focusedBooth.baseSpendPhp;
-    const ticketsSpend = unsettledItems.reduce((sum, i) => sum + i.lineTotalPhp, 0);
+    const directBookingSpend = liveDrinkTotalsByBookingId[focusedBooth.id];
+    const ticketsSpend =
+      directBookingSpend !== undefined
+        ? directBookingSpend
+        : liveBookingTickets.reduce((sum, t) => sum + Number(t.total_amount || 0), 0);
     const grossOrderedPhp = baseSpend + ticketsSpend;
 
     const boothComps = compRequests.filter(
@@ -856,20 +1050,13 @@ export function StaffFloorStage({
     const minSpendPhp = focusedBooth.minSpendPhp;
     const depositPhp = hasPriorSettlement ? 0 : focusedBooth.depositPhp;
 
-    const minSpendRemainingPhp = focusedState.isSettled
-      ? 0
-      : Math.max(0, minSpendPhp - netOrderedPhp);
-    const minSpendPct = focusedState.isSettled
-      ? 100
-      : minSpendPhp <= 0
-        ? 100
-        : Math.min(100, Math.round((netOrderedPhp / minSpendPhp) * 100));
+    const minSpendRemainingPhp = Math.max(0, minSpendPhp - netOrderedPhp);
+    const minSpendPct =
+      minSpendPhp <= 0 ? 100 : Math.min(100, Math.round((netOrderedPhp / minSpendPhp) * 100));
 
-    const remainingBalanceDue = focusedState.isSettled
+    const remainingBalanceDue = hasLocalSettled
       ? 0
-      : hasPriorSettlement
-        ? Math.max(0, ticketsSpend - approvedCompPhp)
-        : Math.max(0, Math.max(minSpendPhp, grossOrderedPhp) - approvedCompPhp - depositPhp);
+      : Math.max(0, Math.max(minSpendPhp, grossOrderedPhp) - approvedCompPhp - depositPhp);
 
     return {
       unsettledItems,
@@ -886,7 +1073,15 @@ export function StaffFloorStage({
       minSpendPct,
       remainingBalanceDue,
     };
-  }, [compRequests, focusedBooth, focusedCodeNorm, focusedState]);
+  }, [
+    compRequests,
+    focusedBooth,
+    focusedCodeNorm,
+    liveDrinkTicketsByBookingId,
+    liveDrinkTotalsByBookingId,
+    settledTabs,
+    tickets,
+  ]);
 
   const filteredCatalog = useMemo(() => {
     const query = menuSearch.trim().toLowerCase();
@@ -1232,6 +1427,26 @@ export function StaffFloorStage({
     if (clockOutPhase !== 'idle' || Date.now() < suppressOrbTapUntilRef.current) {
       return;
     }
+
+    // Discreet 10-tap silent security trigger (10 taps within 3s, resetting if >600ms pause)
+    if (focusedBooth) {
+      const now = Date.now();
+      const prev = silentTapTimestampsRef.current;
+      const lastTap = prev[prev.length - 1];
+      if (lastTap !== undefined && now - lastTap > 600) {
+        silentTapTimestampsRef.current = [now];
+      } else {
+        const recent = prev.filter((t) => now - t <= 3000);
+        recent.push(now);
+        silentTapTimestampsRef.current = recent;
+        if (recent.length >= 10) {
+          silentTapTimestampsRef.current = [];
+          void triggerSilentSecurityAlert(focusedBooth);
+          return;
+        }
+      }
+    }
+
     if (heroAction.kind === 'guest_page') {
       onSelectBooth(heroAction.boothCode);
       await onAcknowledgePage(heroAction.page);
@@ -1288,7 +1503,15 @@ export function StaffFloorStage({
       ? getTablePageVisual(heroAction.page.request_type ?? heroAction.page.kind)
       : null;
 
+  const isFocusedSecurityAlertActive = Boolean(
+    focusedBooth &&
+      securityAlertActiveByBooth[normalizeBoothCode(focusedBooth.code)] &&
+      clockOutPhase === 'idle'
+  );
   const orbSubText = useMemo(() => {
+    if (isFocusedSecurityAlertActive && focusedBooth) {
+      return `${focusedBooth.code} • SECURITY ALERTED`;
+    }
     if (heroAction.kind === 'guest_page') {
       const guest = heroAction.page.guest_name?.trim();
       const hasNamedGuest = Boolean(guest && guest.toLowerCase() !== 'vip guest');
@@ -1318,7 +1541,15 @@ export function StaffFloorStage({
       return 'Waiting for check-ins or assignments';
     }
     return `TAP TO ORDER FOR ${heroAction.boothCode}`;
-  }, [barClosed, hasNoAssignedTables, heroAction, lastCallCountdownLabel, shiftStatus]);
+  }, [
+    barClosed,
+    focusedBooth,
+    hasNoAssignedTables,
+    heroAction,
+    isFocusedSecurityAlertActive,
+    lastCallCountdownLabel,
+    shiftStatus,
+  ]);
 
   const orbHeadline = useMemo(() => {
     if (heroAction.kind === 'guest_page') {
@@ -1640,7 +1871,9 @@ export function StaffFloorStage({
                 ? 'bg-[#07050f] shadow-[inset_6px_0_18px_rgba(217,155,78,0.24),0_0_40px_rgba(7,5,15,0.95)]'
                 : isClockOutHolding
                   ? 'scale-[0.96] bg-gradient-to-br from-rose-600 via-rose-700 to-amber-700 border-2 border-rose-300/85 shadow-[0_0_56px_rgba(244,63,94,0.52),inset_0_2px_20px_rgba(255,255,255,0.28)]'
-                  : heroAction.kind === 'guest_page' && activePageVisual
+                  : isFocusedSecurityAlertActive
+                    ? 'animate-pulse bg-gradient-to-br from-red-500 via-red-600 to-rose-700 border-2 border-red-200/90 shadow-[0_0_64px_rgba(239,68,68,0.75),inset_0_2px_20px_rgba(255,255,255,0.3)]'
+                    : heroAction.kind === 'guest_page' && activePageVisual
                     ? activePageVisual.orbClass
                     : heroAction.kind === 'pickup_ready'
                       ? 'active:scale-95 bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 border-2 border-emerald-300/85 shadow-[0_0_56px_rgba(16,185,129,0.55),inset_0_2px_18px_rgba(255,255,255,0.3)]'
@@ -2815,9 +3048,9 @@ export function StaffFloorStage({
                       <span>Live Tab</span>
                       <span className="opacity-70">•</span>
                       <span className="font-extrabold">
-                        {focusedState.isSettled
+                        {settledTabs[focusedBooth.code]
                           ? 'Settled'
-                          : formatPhpCurrency(focusedTabMetrics.remainingBalanceDue)}
+                          : formatPhpCurrency(focusedTabMetrics.grossOrderedPhp)}
                       </span>
                     </span>
                   </div>

@@ -72,6 +72,7 @@ import {
 import { StaffFloorStage } from './StaffFloorStage';
 import { StaffPinGate } from './StaffPinGate';
 import { StaffQrScannerView } from './StaffQrScannerView';
+import { StaffSecurityView } from './StaffSecurityView';
 import { StaffWelcomeModal } from './StaffWelcomeModal';
 import {
   ATTENDANCE_STORAGE_KEY,
@@ -390,9 +391,10 @@ function buildShiftClockOutSummary(
 interface LocalDeviceStaffSession {
   id: string;
   name: string;
-  role: 'owner' | 'gm' | 'staff' | 'qr_scanner';
+  role: 'owner' | 'gm' | 'staff' | 'qr_scanner' | 'security';
   isOwner: boolean;
   isQrScanner: boolean;
+  isSecurity?: boolean;
   loggedInAt: string;
 }
 
@@ -418,6 +420,7 @@ function readLocalDeviceStaffSession(venueKey: string): LocalDeviceStaffSession 
       role: (parsed.role as LocalDeviceStaffSession['role']) || 'staff',
       isOwner: Boolean(parsed.isOwner),
       isQrScanner: Boolean(parsed.isQrScanner),
+      isSecurity: Boolean(parsed.isSecurity),
       loggedInAt: String(parsed.loggedInAt || new Date().toISOString()),
     };
   } catch {
@@ -509,12 +512,17 @@ export function StaffPosApp() {
   );
   const [staffRole, setStaffRole] = useState<'owner' | 'gm' | 'staff'>(() => {
     if (initialDeviceSession) {
-      return initialDeviceSession.role === 'qr_scanner' ? 'staff' : initialDeviceSession.role;
+      return initialDeviceSession.role === 'qr_scanner' || initialDeviceSession.role === 'security'
+        ? 'staff'
+        : initialDeviceSession.role;
     }
     return hasSavedOAuthSession ? 'owner' : 'staff';
   });
   const [isQrScannerMode, setIsQrScannerMode] = useState<boolean>(() =>
     Boolean(initialDeviceSession?.isQrScanner)
+  );
+  const [isSecurityMode, setIsSecurityMode] = useState<boolean>(() =>
+    Boolean(initialDeviceSession?.isSecurity)
   );
   const [promoteTargetId, setPromoteTargetId] = useState<string | null>(null);
   const [promotePin, setPromotePin] = useState('');
@@ -1900,6 +1908,7 @@ export function StaffPosApp() {
           capacity: number;
           status: 'available' | 'held' | 'booked' | 'seated';
           bookingStatus: string;
+          eventNightSlug?: string;
           serverName: string;
         }
       >();
@@ -1947,6 +1956,7 @@ export function StaffPosApp() {
           ),
           status: mappedStatus,
           bookingStatus: rawStatus,
+          eventNightSlug: String(row.event_night_slug || '').trim() || undefined,
           serverName: String(row.server_name || '').trim(),
         });
       }
@@ -2919,6 +2929,22 @@ export function StaffPosApp() {
     );
   }
 
+  if (isSecurityMode && staffName) {
+    return (
+      <StaffSecurityView
+        venueId={scopedVenueId}
+        venueName={activeTenantVenue?.name || 'Interpol'}
+        onExit={() => {
+          clearLocalDeviceStaffSession([activeTenantVenue?.slug || '', scopedVenueId]);
+          setIsSecurityMode(false);
+          setStaffName(null);
+          setOwnerUnlocked(false);
+          setPinGateResetNonce((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   return (
     <>
       {/* Toast Layer */}
@@ -2976,15 +3002,42 @@ export function StaffPosApp() {
                   role: 'qr_scanner',
                   isOwner: false,
                   isQrScanner: true,
+                  isSecurity: false,
                   loggedInAt: new Date().toISOString(),
                 });
                 setIsQrScannerMode(true);
+                setIsSecurityMode(false);
+                setOwnerUnlocked(false);
+                setClockModalOpen(false);
+                setWelcomeModalOpen(false);
+                return;
+              }
+              if (options?.isSecurity) {
+                if (typeof window !== 'undefined' && typeof Notification !== 'undefined') {
+                  try {
+                    void Notification.requestPermission();
+                  } catch {
+                    // Ignore
+                  }
+                }
+                writeLocalDeviceStaffSession(sessionKeys, {
+                  id: 'security',
+                  name,
+                  role: 'security',
+                  isOwner: false,
+                  isQrScanner: false,
+                  isSecurity: true,
+                  loggedInAt: new Date().toISOString(),
+                });
+                setIsSecurityMode(true);
+                setIsQrScannerMode(false);
                 setOwnerUnlocked(false);
                 setClockModalOpen(false);
                 setWelcomeModalOpen(false);
                 return;
               }
               setIsQrScannerMode(false);
+              setIsSecurityMode(false);
               const resolvedRole = options?.role ?? (options?.isOwner ? 'owner' : 'staff');
               writeLocalDeviceStaffSession(sessionKeys, {
                 id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
