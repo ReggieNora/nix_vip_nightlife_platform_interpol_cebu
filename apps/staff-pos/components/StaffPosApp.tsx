@@ -2541,6 +2541,78 @@ export function StaffPosApp() {
     : activeBooths.find((t) => t.code === selectedTableId) || activeBooths[0] || null;
   const activeTableCode = activeTable?.code || selectedTableId || '';
 
+  const [optimisticSecurityAlertBooth, setOptimisticSecurityAlertBooth] = useState<{
+    code: string;
+    nonce: number;
+  } | null>(null);
+  const logoSilentTapTimestampsRef = useRef<number[]>([]);
+
+  const handleHeaderLogoSilentTap = useCallback(() => {
+    if (!staffName || !activeTable || ownerUnlocked) return;
+    const now = Date.now();
+    const prev = logoSilentTapTimestampsRef.current;
+    const lastTap = prev[prev.length - 1];
+    if (lastTap !== undefined && now - lastTap > 600) {
+      logoSilentTapTimestampsRef.current = [now];
+      return;
+    }
+    const recent = prev.filter((t) => now - t <= 3000);
+    recent.push(now);
+    logoSilentTapTimestampsRef.current = recent;
+    if (recent.length < 10) return;
+
+    logoSilentTapTimestampsRef.current = [];
+    setOptimisticSecurityAlertBooth({ code: activeTable.code, nonce: now });
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(100);
+      } catch {
+        // Ignore
+      }
+    }
+
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    void (async () => {
+      try {
+        let vUuid = scopedVenueId;
+        const isUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vUuid);
+        if (!isUuid) {
+          const { data } = await supabase
+            .from('venues')
+            .select('id')
+            .eq('slug', vUuid)
+            .maybeSingle();
+          if (data?.id) vUuid = String(data.id);
+        }
+        const isFinalUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vUuid);
+        if (!isFinalUuid) return;
+
+        const isBookingUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            String(activeTable.id || '')
+          );
+        const { error } = await supabase.from('security_alerts').insert({
+          venue_id: vUuid,
+          booking_id: isBookingUuid ? activeTable.id : null,
+          event_night_slug:
+            (activeTable as typeof activeTable & { eventNightSlug?: string }).eventNightSlug ||
+            'live',
+          table_code: activeTable.code,
+          server_name: staffName.trim(),
+          status: 'active',
+        });
+        if (error) {
+          console.error('[StaffPosApp] Failed to insert security_alert:', error);
+        }
+      } catch (err) {
+        console.error('[StaffPosApp] Unexpected error inserting security_alert:', err);
+      }
+    })();
+  }, [activeTable, ownerUnlocked, scopedVenueId, staffName]);
+
   const {
     items: liveMenuCatalog,
     outOfStockSlugs: liveMenuOutOfStockSlugs,
@@ -3090,8 +3162,14 @@ export function StaffPosApp() {
 
                 {/* Symmetrical Centered Lockup (NIX MASTER vs INTERPOL) */}
                 <div
+                  onClick={handleHeaderLogoSilentTap}
                   className="relative z-10 flex flex-col items-center justify-center text-center select-none px-12"
-                  style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                  style={{
+                    transform: 'translateZ(0)',
+                    willChange: 'opacity',
+                    touchAction: 'manipulation',
+                    WebkitTouchCallout: 'none',
+                  }}
                 >
                   {isSuperAdmin && superAdminMode === 'master' ? (
                     <div className="flex flex-col items-center justify-center py-2">
@@ -3813,6 +3891,7 @@ export function StaffPosApp() {
                 ownerUnlocked={ownerUnlocked}
                 staffName={staffName}
                 barClosed={isBarClosedForNight}
+                optimisticSecurityAlertBooth={optimisticSecurityAlertBooth}
                 shiftStatus={venueShift.shift_status}
                 lastCallCountdownLabel={lastCallCountdownLabel}
                 lastCallRemainingMs={lastCallRemainingMs}

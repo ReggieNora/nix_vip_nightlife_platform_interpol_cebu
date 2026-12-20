@@ -61,6 +61,7 @@ interface StaffFloorStageProps {
   ownerUnlocked: boolean;
   staffName: string;
   barClosed?: boolean;
+  optimisticSecurityAlertBooth?: { code: string; nonce: number } | null;
   shiftStatus?: VenueShiftStatus;
   lastCallCountdownLabel?: string;
   lastCallRemainingMs?: number;
@@ -344,6 +345,7 @@ export function StaffFloorStage({
   ownerUnlocked,
   staffName,
   barClosed = false,
+  optimisticSecurityAlertBooth = null,
   shiftStatus = 'OPEN',
   lastCallCountdownLabel,
   lastCallRemainingMs = 0,
@@ -394,12 +396,18 @@ export function StaffFloorStage({
   const [securityAlertActiveByBooth, setSecurityAlertActiveByBooth] = useState<
     Record<string, boolean>
   >({});
-  const silentTapTimestampsRef = useRef<number[]>([]);
   const resolvedVenueUuidRef = useRef<string | null>(
     venueId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(venueId)
       ? venueId
       : null
   );
+
+  useEffect(() => {
+    if (!optimisticSecurityAlertBooth?.code) return;
+    const normCode = normalizeBoothCode(optimisticSecurityAlertBooth.code);
+    if (!normCode) return;
+    setSecurityAlertActiveByBooth((prev) => ({ ...prev, [normCode]: true }));
+  }, [optimisticSecurityAlertBooth]);
 
   useEffect(() => {
     const supabase = createNixSupabaseClient();
@@ -475,57 +483,6 @@ export function StaffFloorStage({
       if (channel) void supabase.removeChannel(channel);
     };
   }, [venueId, venueSlug]);
-
-  const triggerSilentSecurityAlert = useCallback(
-    async (targetBooth: StaffBoothViewModel) => {
-      const normCode = normalizeBoothCode(targetBooth.code);
-      setSecurityAlertActiveByBooth((prev) => ({ ...prev, [normCode]: true }));
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try {
-          navigator.vibrate(100);
-        } catch {
-          // Ignore
-        }
-      }
-
-      const supabase = createNixSupabaseClient();
-      if (!supabase) return;
-      try {
-        let vUuid = resolvedVenueUuidRef.current;
-        if (!vUuid) {
-          const targetSlug = (venueId || venueSlug || 'interpol-cebu').trim();
-          const { data } = await supabase
-            .from('venues')
-            .select('id')
-            .eq('slug', targetSlug)
-            .maybeSingle();
-          if (data?.id) {
-            vUuid = String(data.id);
-            resolvedVenueUuidRef.current = vUuid;
-          }
-        }
-        if (!vUuid) return;
-
-        const isBookingUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          String(targetBooth.id || '')
-        );
-        const { error } = await supabase.from('security_alerts').insert({
-          venue_id: vUuid,
-          booking_id: isBookingUuid ? targetBooth.id : null,
-          event_night_slug: targetBooth.eventNightSlug || 'live',
-          table_code: targetBooth.code,
-          server_name: (staffName || 'VIP Server').trim(),
-          status: 'active',
-        });
-        if (error) {
-          console.error('[StaffFloorStage] Failed to insert security_alert:', error);
-        }
-      } catch (err) {
-        console.error('[StaffFloorStage] Unexpected error inserting security_alert:', err);
-      }
-    },
-    [staffName, venueId, venueSlug]
-  );
 
   // Live sum & rows of `public.drink_tickets` keyed by `booking_id` for `status` in ['delivered', 'settled']
   const [liveDrinkTotalsByBookingId, setLiveDrinkTotalsByBookingId] = useState<
@@ -1426,25 +1383,6 @@ export function StaffFloorStage({
   const handleOrbPress = async () => {
     if (clockOutPhase !== 'idle' || Date.now() < suppressOrbTapUntilRef.current) {
       return;
-    }
-
-    // Discreet 10-tap silent security trigger (10 taps within 3s, resetting if >600ms pause)
-    if (focusedBooth) {
-      const now = Date.now();
-      const prev = silentTapTimestampsRef.current;
-      const lastTap = prev[prev.length - 1];
-      if (lastTap !== undefined && now - lastTap > 600) {
-        silentTapTimestampsRef.current = [now];
-      } else {
-        const recent = prev.filter((t) => now - t <= 3000);
-        recent.push(now);
-        silentTapTimestampsRef.current = recent;
-        if (recent.length >= 10) {
-          silentTapTimestampsRef.current = [];
-          void triggerSilentSecurityAlert(focusedBooth);
-          return;
-        }
-      }
     }
 
     if (heroAction.kind === 'guest_page') {
