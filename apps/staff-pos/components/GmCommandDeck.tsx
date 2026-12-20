@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createNixSupabaseClient,
   formatPhpCurrency,
   getAssignedServerForBooth,
   INTERPOL_FLOOR_SECTIONS,
@@ -21,11 +22,14 @@ import {
   type VenueShiftStatus,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
+import type { StaffShiftRow } from './staffAttendance';
+import { resolveShiftVenueUuid } from './staffAttendance';
 import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
 import type { StaffBoothViewModel } from './StaffFloorStage';
 import { SuperAdminTenantsPanel } from './SuperAdminTenantsPanel';
 
 interface GmCommandDeckProps {
+  venueId?: string;
   tablesWithLiveSpend: StaffBoothViewModel[];
   availableEventNights?: Array<{ slug: string; label: string }>;
   selectedEventNight?: string;
@@ -62,7 +66,7 @@ interface GmCommandDeckProps {
 }
 
 type GmStageMode = 'volume' | 'map';
-type GmDrawerTab = 'assignments' | 'ratings' | 'tenants';
+type GmDrawerTab = 'assignments' | 'ratings' | 'velocity' | 'tenants';
 type AssignmentTarget =
   | { kind: 'booth'; code: string; label: string }
   | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
@@ -133,6 +137,7 @@ function ServerAvatar({
 }
 
 export function GmCommandDeck({
+  venueId = 'interpol-cebu',
   tablesWithLiveSpend,
   availableEventNights = [],
   selectedEventNight = 'all',
@@ -182,6 +187,67 @@ export function GmCommandDeck({
   const [kpiIndex, setKpiIndex] = useState<number>(0);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
+  const [velocitySortBy, setVelocitySortBy] = useState<'revenue' | 'units'>('revenue');
+  const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
+  const [staffShifts, setStaffShifts] = useState<StaffShiftRow[]>([]);
+
+  useEffect(() => {
+    const id = setInterval(() => setClockNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    const loadShifts = async (vUuid: string) => {
+      try {
+        let query = supabase
+          .from('staff_shifts')
+          .select('*')
+          .eq('venue_id', vUuid)
+          .order('clock_in_at', { ascending: false });
+        if (selectedEventNight && selectedEventNight !== 'all') {
+          query = query.eq('event_night_slug', selectedEventNight);
+        }
+        const { data, error } = await query;
+        if (!cancelled && !error && Array.isArray(data)) {
+          setStaffShifts(data as StaffShiftRow[]);
+        }
+      } catch {
+        // Ignore if staff_shifts is not migrated yet
+      }
+    };
+
+    void (async () => {
+      const vUuid = await resolveShiftVenueUuid(venueId);
+      if (cancelled || !vUuid) return;
+      await loadShifts(vUuid);
+      if (cancelled) return;
+      channel = supabase
+        .channel(`nix-gm-staff-shifts-${vUuid}-${Date.now()}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'staff_shifts',
+            filter: `venue_id=eq.${vUuid}`,
+          },
+          () => {
+            void loadShifts(vUuid);
+          }
+        )
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [selectedEventNight, venueId]);
   const [drawerDragY, setDrawerDragY] = useState<number | null>(null);
   const [highlightedServerKey, setHighlightedServerKey] = useState<FloorServerKey | null>(null);
   const [assignBrushServerKey, setAssignBrushServerKey] = useState<FloorServerKey | null>(null);
@@ -461,6 +527,154 @@ export function GmCommandDeck({
 
   const avgBoothSpendPhp =
     activeBoothCount > 0 ? Math.round(nightTotalVolumePhp / activeBoothCount) : 0;
+
+  // Owner Time Tracking & Velocity Metrics (strictly scoped to selected event night)
+  const { activeTableDurations, avgDeliveryOverallLabel, avgDeliveryByServer, topSellers, peakHourLabel } =
+    useMemo(() => {
+      const IDLE_MS = 45 * 60 * 1000;
+      const formatElapsed = (ms: number) => {
+        const totalMins = Math.max(0, Math.floor(ms / 60_000));
+        const hrs = Math.floor(totalMins / 60);
+        const mins = totalMins % 60;
+        return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+      };
+      const formatSpeed = (ms: number) => {
+        const totalSec = Math.max(0, Math.round(ms / 1000));
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+      };
+
+      // 1. Active Table Duration (checked_in tables only) + 45m Idle detection
+      const durations = tablesWithLiveSpend
+        .filter(
+          (t) =>
+            String((t as typeof t & { bookingStatus?: string }).bookingStatus || '').toLowerCase() ===
+            'checked_in'
+        )
+        .map((t) => {
+          const checkedInIso = (t as typeof t & { checkedInAt?: string | null }).checkedInAt;
+          const checkedInMs = checkedInIso ? new Date(checkedInIso).getTime() : NaN;
+          const elapsedMs = Number.isFinite(checkedInMs) ? Math.max(0, clockNowMs - checkedInMs) : 0;
+
+          const tableCodeNorm = normalizeBoothCode(t.code);
+          const tableTicketTimes = tickets
+            .filter(
+              (tk) =>
+                (tk.booking_id && String(tk.booking_id) === t.id) ||
+                (!tk.booking_id && normalizeBoothCode(tk.table_id) === tableCodeNorm)
+            )
+            .map((tk) => new Date(tk.created_at).getTime())
+            .filter((ms) => Number.isFinite(ms));
+          const lastActivityMs =
+            tableTicketTimes.length > 0
+              ? Math.max(...tableTicketTimes)
+              : Number.isFinite(checkedInMs)
+                ? checkedInMs
+                : clockNowMs;
+          const idleMs = Math.max(0, clockNowMs - lastActivityMs);
+          return {
+            id: t.id,
+            code: t.code,
+            guestName: t.guestName,
+            elapsedLabel: Number.isFinite(checkedInMs) ? formatElapsed(elapsedMs) : '—',
+            isIdle: idleMs >= IDLE_MS,
+            idleLabel: formatElapsed(idleMs),
+          };
+        });
+
+      // 2. Avg Order-to-Delivery Speed across delivered tickets
+      const deliveryDiffs: number[] = [];
+      const byServer = new Map<string, number[]>();
+      for (const tk of tickets) {
+        if (String(tk.status || '').toLowerCase() !== 'delivered') continue;
+        const createdMs = new Date(tk.created_at).getTime();
+        const completedIso = tk.delivered_at || tk.updated_at;
+        const completedMs = completedIso ? new Date(completedIso).getTime() : NaN;
+        if (!Number.isFinite(createdMs) || !Number.isFinite(completedMs) || completedMs < createdMs) {
+          continue;
+        }
+        const diff = completedMs - createdMs;
+        deliveryDiffs.push(diff);
+        const srv = (tk.staff_name || 'VIP Server').trim();
+        const arr = byServer.get(srv) ?? [];
+        arr.push(diff);
+        byServer.set(srv, arr);
+      }
+      const avgOverallMs =
+        deliveryDiffs.length > 0
+          ? deliveryDiffs.reduce((s, d) => s + d, 0) / deliveryDiffs.length
+          : null;
+      const byServerList = Array.from(byServer.entries())
+        .map(([serverName, diffs]) => ({
+          serverName,
+          count: diffs.length,
+          avgLabel: formatSpeed(diffs.reduce((s, d) => s + d, 0) / diffs.length),
+        }))
+        .sort((a, b) => b.count - a.count);
+
+      // 3. Velocity Report ("Top Sellers") & Peak Hour (Asia/Manila) from delivered/settled tickets
+      const itemAgg = new Map<string, { name: string; units: number; revenue: number }>();
+      const hourCounts = new Map<string, number>();
+      const manilaHourFmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Manila',
+        hour: 'numeric',
+        hour12: true,
+      });
+
+      for (const tk of tickets) {
+        const st = String(tk.status || '').toLowerCase();
+        if (st !== 'delivered' && st !== 'settled') continue;
+
+        const createdMs = new Date(tk.created_at).getTime();
+        if (Number.isFinite(createdMs)) {
+          const hrLabel = manilaHourFmt.format(new Date(createdMs));
+          hourCounts.set(hrLabel, (hourCounts.get(hrLabel) ?? 0) + 1);
+        }
+
+        for (const item of tk.items) {
+          const qty = Math.max(0, Number(item.qty || 0));
+          if (qty <= 0) continue;
+          const unitPrice = Math.max(0, Number(item.unit_price_php || 0));
+          const key = (item.sku_id || item.name || '').trim().toLowerCase();
+          if (!key) continue;
+          const existing = itemAgg.get(key);
+          if (existing) {
+            existing.units += qty;
+            existing.revenue += qty * unitPrice;
+          } else {
+            itemAgg.set(key, {
+              name: item.name,
+              units: qty,
+              revenue: qty * unitPrice,
+            });
+          }
+        }
+      }
+
+      const sellers = Array.from(itemAgg.values()).sort((a, b) =>
+        velocitySortBy === 'units'
+          ? b.units - a.units || b.revenue - a.revenue
+          : b.revenue - a.revenue || b.units - a.units
+      );
+
+      let bestHour: string | null = null;
+      let bestHourCount = 0;
+      for (const [hr, cnt] of hourCounts.entries()) {
+        if (cnt > bestHourCount) {
+          bestHour = hr;
+          bestHourCount = cnt;
+        }
+      }
+
+      return {
+        activeTableDurations: durations,
+        avgDeliveryOverallLabel: avgOverallMs !== null ? formatSpeed(avgOverallMs) : '—',
+        avgDeliveryByServer: byServerList,
+        topSellers: sellers,
+        peakHourLabel: bestHour ? `${bestHour} (${bestHourCount} orders)` : 'No orders yet',
+      };
+    }, [clockNowMs, tablesWithLiveSpend, tickets, velocitySortBy]);
 
   const { approvedCompsTotalPhp, approvedCompsCount, pendingCompRequests, topPendingComp } = useMemo(() => {
     const approved = compRequests.filter((r) => r.status === 'approved');
@@ -2388,12 +2602,12 @@ export function GmCommandDeck({
             )}
 
             <div
-              className={`flex-1 grid ${isSuperAdmin ? 'grid-cols-3' : 'grid-cols-2'} p-1 rounded-2xl bg-midnight/90 border border-purple-500/20`}
+              className={`flex-1 grid ${isSuperAdmin ? 'grid-cols-4' : 'grid-cols-3'} p-1 rounded-2xl bg-midnight/90 border border-purple-500/20`}
             >
               <button
                 type="button"
                 onClick={() => setDrawerTab('assignments')}
-                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
+                className={`py-1.5 px-2 rounded-xl text-[11px] font-display font-bold transition-all ${
                   drawerTab === 'assignments'
                     ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
                     : 'text-purple-200/75 hover:text-white'
@@ -2407,13 +2621,27 @@ export function GmCommandDeck({
                   setAssignBrushServerKey(null);
                   setDrawerTab('ratings');
                 }}
-                className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
+                className={`py-1.5 px-2 rounded-xl text-[11px] font-display font-bold transition-all ${
                   drawerTab === 'ratings'
                     ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
                     : 'text-purple-200/75 hover:text-white'
                 }`}
               >
                 Staff &amp; Ratings
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAssignBrushServerKey(null);
+                  setDrawerTab('velocity');
+                }}
+                className={`py-1.5 px-2 rounded-xl text-[11px] font-display font-bold transition-all ${
+                  drawerTab === 'velocity'
+                    ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
+                    : 'text-purple-200/75 hover:text-white'
+                }`}
+              >
+                Time &amp; Velocity
               </button>
               {isSuperAdmin && (
                 <button
@@ -2422,7 +2650,7 @@ export function GmCommandDeck({
                     setAssignBrushServerKey(null);
                     setDrawerTab('tenants');
                   }}
-                  className={`py-1.5 px-3 rounded-xl text-xs font-display font-bold transition-all ${
+                  className={`py-1.5 px-2 rounded-xl text-[11px] font-display font-bold transition-all ${
                     drawerTab === 'tenants'
                       ? 'bg-gradient-to-r from-amber-500/90 to-amber-400 text-midnight shadow-[0_2px_12px_rgba(245,158,11,0.35)]'
                       : 'text-purple-200/75 hover:text-white'
@@ -2433,6 +2661,214 @@ export function GmCommandDeck({
               )}
             </div>
           </div>
+
+          {drawerTab === 'velocity' && (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-3">
+              {/* Staff Attendance & Hours (Supabase staff_shifts) */}
+              <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
+                    Staff Attendance &amp; Hours
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-300 tabular-nums">
+                    {staffShifts.filter((s) => !s.clock_out_at).length} On Shift
+                  </span>
+                </div>
+
+                {staffShifts.length === 0 ? (
+                  <p className="text-xs text-purple-200/65">
+                    No shift logs recorded for this night yet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {staffShifts.map((shift) => {
+                      const isOnShift = !shift.clock_out_at;
+                      const inMs = new Date(shift.clock_in_at).getTime();
+                      const outMs = shift.clock_out_at
+                        ? new Date(shift.clock_out_at).getTime()
+                        : clockNowMs;
+                      const diffMins =
+                        Number.isFinite(inMs) && Number.isFinite(outMs)
+                          ? Math.max(0, Math.floor((outMs - inMs) / 60_000))
+                          : 0;
+                      const hrs = Math.floor(diffMins / 60);
+                      const mins = diffMins % 60;
+                      const durationLabel = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+                      const manilaFmt = new Intl.DateTimeFormat('en-PH', {
+                        timeZone: 'Asia/Manila',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      });
+                      const clockInLabel = Number.isFinite(inMs)
+                        ? manilaFmt.format(new Date(inMs))
+                        : '—';
+                      const clockOutLabel =
+                        shift.clock_out_at && Number.isFinite(outMs)
+                          ? manilaFmt.format(new Date(outMs))
+                          : null;
+
+                      return (
+                        <div
+                          key={shift.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-display font-extrabold text-white truncate">
+                                {shift.staff_name}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider border ${
+                                  isOnShift
+                                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                                    : 'bg-white/5 border-white/15 text-purple-200/70'
+                                }`}
+                              >
+                                {isOnShift ? 'On Shift' : 'Clocked Out'}
+                              </span>
+                            </div>
+                            <span className="text-[10.5px] text-purple-300/75 tabular-nums block mt-0.5">
+                              In {clockInLabel}
+                              {clockOutLabel ? ` • Out ${clockOutLabel}` : ''}
+                            </span>
+                          </div>
+                          <span className="font-bold text-amber-200 tabular-nums shrink-0">
+                            {durationLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Time Tracking Card */}
+              <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
+                    Time Tracking
+                  </span>
+                  <span className="text-[11px] font-bold text-amber-300 tabular-nums">
+                    Avg Delivery: {avgDeliveryOverallLabel}
+                  </span>
+                </div>
+
+                {activeTableDurations.length === 0 ? (
+                  <p className="text-xs text-purple-200/65">
+                    No checked-in tables for this night yet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {activeTableDurations.map((row) => (
+                      <div
+                        key={row.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-display font-extrabold text-white">
+                            {row.code}
+                          </span>
+                          <span className="ml-2 text-[11px] text-purple-300/75 truncate">
+                            {row.guestName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                          {row.isIdle && (
+                            <span className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-500/20 text-[9.5px] font-extrabold uppercase tracking-wider text-amber-200">
+                              Idle ({row.idleLabel})
+                            </span>
+                          )}
+                          <span className="font-bold text-emerald-300">{row.elapsedLabel}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {avgDeliveryByServer.length > 0 && (
+                  <div className="pt-2 border-t border-purple-500/15 flex flex-wrap gap-1.5">
+                    {avgDeliveryByServer.map((s) => (
+                      <span
+                        key={s.serverName}
+                        className="px-2 py-1 rounded-lg bg-white/[0.04] border border-purple-500/20 text-[10px] text-purple-100 tabular-nums"
+                      >
+                        {s.serverName}: <strong className="text-amber-200">{s.avgLabel}</strong> ({s.count})
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Velocity Report ("Top Sellers") */}
+              <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80 block">
+                      Top Sellers • Velocity
+                    </span>
+                    <span className="text-[10.5px] text-purple-300/75">
+                      Peak Hour (Manila):{' '}
+                      <strong className="text-amber-200">{peakHourLabel}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center rounded-lg bg-midnight/90 border border-purple-500/25 p-0.5 text-[10px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setVelocitySortBy('revenue')}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        velocitySortBy === 'revenue'
+                          ? 'bg-amber-400 text-midnight'
+                          : 'text-purple-200/75 hover:text-white'
+                      }`}
+                    >
+                      Revenue
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVelocitySortBy('units')}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        velocitySortBy === 'units'
+                          ? 'bg-amber-400 text-midnight'
+                          : 'text-purple-200/75 hover:text-white'
+                      }`}
+                    >
+                      Units
+                    </button>
+                  </div>
+                </div>
+
+                {topSellers.length === 0 ? (
+                  <p className="text-xs text-purple-200/65">
+                    No delivered or settled drink items for this night yet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {topSellers.slice(0, 10).map((item, idx) => (
+                      <div
+                        key={`${item.name}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs tabular-nums"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[10px] font-extrabold text-amber-300/90 w-5 shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <span className="font-semibold text-white truncate">{item.name}</span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-[11px] font-bold text-purple-200/85">
+                            {item.units}×
+                          </span>
+                          <span className="font-display font-extrabold text-emerald-300">
+                            {formatPhpCurrency(item.revenue)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {drawerTab === 'tenants' && isSuperAdmin && (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5">

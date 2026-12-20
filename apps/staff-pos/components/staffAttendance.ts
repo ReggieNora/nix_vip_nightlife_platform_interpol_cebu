@@ -1,3 +1,5 @@
+import { createNixSupabaseClient } from '@nix/database';
+
 export type StaffProfileId = 'marco' | 'ken' | 'elena' | 'bea';
 
 export const INTERPOL_CEBU_COORDS = {
@@ -116,11 +118,73 @@ export function formatShiftHHMM(startIso: string | null, nowMs: number): string 
   return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
 }
 
+export interface StaffShiftRow {
+  id: string;
+  venue_id: string;
+  event_night_slug: string;
+  staff_name: string;
+  role: string;
+  clock_in_at: string;
+  clock_out_at: string | null;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const venueUuidCache = new Map<string, string>();
+
+export async function resolveShiftVenueUuid(venueIdOrSlug?: string): Promise<string | null> {
+  const raw = (venueIdOrSlug || 'interpol-cebu').trim();
+  if (UUID_PATTERN.test(raw)) return raw;
+  const cached = venueUuidCache.get(raw);
+  if (cached) return cached;
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('venues')
+      .select('id')
+      .eq('slug', raw)
+      .maybeSingle();
+    if (!error && data?.id) {
+      const resolved = String(data.id);
+      venueUuidCache.set(raw, resolved);
+      return resolved;
+    }
+  } catch {
+    // Ignore lookup errors
+  }
+  return null;
+}
+
+export async function fetchOpenStaffShifts(venueIdOrSlug?: string): Promise<StaffShiftRow[]> {
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return [];
+  const venueUuid = await resolveShiftVenueUuid(venueIdOrSlug);
+  if (!venueUuid) return [];
+  try {
+    const { data, error } = await supabase
+      .from('staff_shifts')
+      .select('*')
+      .eq('venue_id', venueUuid)
+      .is('clock_out_at', null)
+      .order('clock_in_at', { ascending: false });
+    if (error) {
+      console.error('[staffAttendance] Failed to fetch open staff_shifts:', error);
+      return [];
+    }
+    return (data || []) as StaffShiftRow[];
+  } catch {
+    return [];
+  }
+}
+
 export async function syncStaffShiftSafely(payload: {
   staffId: StaffProfileId;
   staffName: string;
   event: 'clock_in' | 'clock_out';
   timestampIso: string;
+  venueId?: string;
+  eventNightSlug?: string;
+  role?: string;
 }): Promise<void> {
   if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
     try {
@@ -131,9 +195,37 @@ export async function syncStaffShiftSafely(payload: {
       // Ignore BroadcastChannel errors
     }
   }
-  // Optional remote Postgres sync only when explicitly provisioned via env flag (prevents console 404s)
-  if (process.env.NEXT_PUBLIC_ENABLE_SHIFT_SUPABASE_SYNC !== 'true') {
-    return;
+
+  const supabase = createNixSupabaseClient();
+  if (!supabase) return;
+  const venueUuid = await resolveShiftVenueUuid(payload.venueId);
+  if (!venueUuid) return;
+
+  try {
+    if (payload.event === 'clock_in') {
+      const { error } = await supabase.from('staff_shifts').insert({
+        venue_id: venueUuid,
+        event_night_slug: payload.eventNightSlug || 'live',
+        staff_name: payload.staffName.trim(),
+        role: payload.role || 'server',
+        clock_in_at: payload.timestampIso || new Date().toISOString(),
+      });
+      if (error) {
+        console.error('[staffAttendance] Failed to insert staff_shifts clock_in:', error);
+      }
+    } else {
+      const { error } = await supabase
+        .from('staff_shifts')
+        .update({ clock_out_at: payload.timestampIso || new Date().toISOString() })
+        .eq('venue_id', venueUuid)
+        .ilike('staff_name', payload.staffName.trim())
+        .is('clock_out_at', null);
+      if (error) {
+        console.error('[staffAttendance] Failed to update staff_shifts clock_out:', error);
+      }
+    }
+  } catch (err) {
+    console.error('[staffAttendance] Unexpected error syncing staff_shifts:', err);
   }
 }
 
