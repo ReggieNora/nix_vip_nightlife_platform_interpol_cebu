@@ -532,12 +532,20 @@ export function StaffFloorStage({
         visiblePendingTablePages.find((p) => normalizeBoothCode(p.table_code) === code) || null;
 
       const boothTickets = tickets
-        .filter((t) => normalizeBoothCode(t.table_id) === code && !isCanceledStatus(t.status))
+        .filter((t) => {
+          if (isCanceledStatus(t.status)) return false;
+          if (t.booking_id) {
+            return String(t.booking_id) === booth.id;
+          }
+          return normalizeBoothCode(t.table_id) === code;
+        })
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
       const settledTickets = boothTickets.filter((t) => isSettledStatus(t.status));
       const unsettledTickets = boothTickets.filter(
-        (t) => !isSettledStatus(t.status) && t.items.length > 0
+        (t) =>
+          !isSettledStatus(t.status) &&
+          (t.items.length > 0 || Number(t.total_amount ?? 0) > 0)
       );
 
       const readyTicket = unsettledTickets.find((t) => isPickupReadyStatus(t.status)) || null;
@@ -552,10 +560,17 @@ export function StaffFloorStage({
         (hasLocalSettled || (settledTickets.length > 0 && boothTickets.length > 0));
 
       const hasPriorSettlement = settledTickets.length > 0;
-      const ticketsSpend = unsettledTickets.reduce(
-        (sum, t) => sum + t.items.reduce((s, i) => s + i.qty * i.unit_price_php, 0),
-        0
-      );
+      const deliveredOrSettledSpend = boothTickets
+        .filter((t) => {
+          const st = String(t.status || '').toLowerCase();
+          return st === 'delivered' || st === 'settled';
+        })
+        .reduce((sum, t) => {
+          const explicit = Number(t.total_amount ?? 0);
+          if (Number.isFinite(explicit) && explicit > 0) return sum + explicit;
+          return sum + t.items.reduce((s, i) => s + i.qty * i.unit_price_php, 0);
+        }, 0);
+      const ticketsSpend = Math.max(deliveredOrSettledSpend, booth.currentSpendPhp);
       const baseSpend = hasPriorSettlement ? 0 : booth.baseSpendPhp;
       const grossOrderedPhp = baseSpend + ticketsSpend;
 
@@ -2135,8 +2150,10 @@ export function StaffFloorStage({
                               >
                                 {isSettled
                                   ? 'Tab Settled • ₱0 Due'
-                                  : minRemaining === 0
-                                    ? 'Minimum Spend Met'
+                                  : netOrdered >= booth.minSpendPhp
+                                    ? netOrdered > booth.minSpendPhp
+                                      ? `+${formatPhpCurrency(netOrdered - booth.minSpendPhp)} Over Minimum`
+                                      : 'Minimum Met'
                                     : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
                               </span>
                               <span
