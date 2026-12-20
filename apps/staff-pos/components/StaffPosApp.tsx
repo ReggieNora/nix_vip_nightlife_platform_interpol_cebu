@@ -13,6 +13,7 @@ import {
   isSuperAdminEmail,
   loadRemoteSessionMemory,
   logPlatformError,
+  normalizeBoothCode,
   parseCartSkuKey,
   readLocalSessionMemory,
   resolveCartLineItem,
@@ -1732,6 +1733,7 @@ export function StaffPosApp() {
   );
 
   // Scope drink_tickets to bookings in the selected event_night_slug via booking_id
+  // (with safe fallback to normalized table_code only when booking_id is null on legacy rows)
   const scopedManagementTickets = useMemo(() => {
     const nonCanceled = tickets.filter(
       (t) => !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())
@@ -1740,9 +1742,17 @@ export function StaffPosApp() {
     const bookingIds = new Set(
       scopedLiveBookings.map((row) => String(row.id || '')).filter(Boolean)
     );
-    return nonCanceled.filter(
-      (t) => Boolean(t.booking_id && bookingIds.has(String(t.booking_id)))
+    const scopedTableCodes = new Set(
+      scopedLiveBookings
+        .map((row) => normalizeBoothCode(String(row.table_code || row.table_name || '')))
+        .filter(Boolean)
     );
+    return nonCanceled.filter((t) => {
+      if (t.booking_id) {
+        return bookingIds.has(String(t.booking_id));
+      }
+      return scopedTableCodes.has(normalizeBoothCode(t.table_id));
+    });
   }, [scopedLiveBookings, selectedEventNight, tickets]);
 
   // Live billed-out / completed bookings total from Supabase `public.bookings` + `public.drink_tickets`
@@ -1770,10 +1780,7 @@ export function StaffPosApp() {
             if (t.booking_id) {
               return rowId ? String(t.booking_id) === rowId : false;
             }
-            return (
-              selectedEventNight === 'all' &&
-              Boolean(tableCode && t.table_id.trim().toUpperCase() === tableCode)
-            );
+            return Boolean(tableCode && normalizeBoothCode(t.table_id) === normalizeBoothCode(tableCode));
           })
           .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
         const depositPhp = Number(row.deposit_php ?? 0);
@@ -1828,6 +1835,13 @@ export function StaffPosApp() {
           (dt) => dt.code.trim().toUpperCase() === normCode
         );
 
+        const preordered = Array.isArray(row.preordered_bottles)
+          ? (row.preordered_bottles as Array<{ qty?: number; price?: number }>).reduce(
+              (sum, b) => sum + Math.max(0, Number(b.qty || 0)) * Math.max(0, Number(b.price || 0)),
+              0
+            )
+          : 0;
+
         byTableCode.set(normCode, {
           id: String(row.id || normCode),
           code,
@@ -1837,7 +1851,7 @@ export function StaffPosApp() {
           minSpendPhp: Number(
             row.min_spend_php ?? venueTableMeta?.min_spend_php ?? demoMeta?.minSpendPhp ?? 15000
           ),
-          baseSpendPhp: 0,
+          baseSpendPhp: preordered,
           depositPhp: Number(row.deposit_php ?? 0),
           capacity: Number(
             row.guest_count ?? venueTableMeta?.capacity ?? demoMeta?.capacity ?? 6
@@ -1851,6 +1865,7 @@ export function StaffPosApp() {
       const sourceTables = Array.from(byTableCode.values());
 
       return sourceTables.map((table) => {
+        const normTableCode = normalizeBoothCode(table.code);
         const ticketSpend = sourceTickets
           .filter((t) => {
             if (['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())) {
@@ -1859,10 +1874,10 @@ export function StaffPosApp() {
             if (t.booking_id) {
               return String(t.booking_id) === table.id;
             }
-            return !strictBookingIdMatch && t.table_id === table.code;
+            return normalizeBoothCode(t.table_id) === normTableCode;
           })
           .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
-        const baseSpend = 0;
+        const baseSpend = table.baseSpendPhp;
         const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
         const grossSpendPhp = baseSpend + ticketSpend;
         const scopedComps = isDemoVenue ? compRequests : [];

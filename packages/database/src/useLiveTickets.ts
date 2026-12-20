@@ -301,6 +301,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
               return merged;
             });
           } else if (error && isSupabaseMissingTableError(error)) {
+            console.error('[useLiveTickets] Supabase drink_tickets table missing or unreachable:', error);
             setSupabaseSyncStatus('table_missing');
             const bridge = await fetchLocalBridgeTickets(venueId);
             if (!cancelled && bridge && bridge.tickets.length > 0) {
@@ -311,6 +312,7 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
               });
             }
           } else if (error) {
+            console.error('[useLiveTickets] Supabase drink_tickets select failed:', error);
             setSupabaseSyncStatus(navigator.onLine ? 'table_missing' : 'offline');
           }
         }
@@ -512,10 +514,12 @@ export function useLiveTickets(options: UseLiveTicketsOptions = {}) {
           return merged;
         });
       } else if (error && isSupabaseMissingTableError(error)) {
+        console.error('[useLiveTickets] Poll drink_tickets table missing:', error);
         supabasePollBackoffUntil = Date.now() + 30_000;
         setSupabaseSyncStatus('table_missing');
         await syncFromLocalBridge();
       } else if (error) {
+        console.error('[useLiveTickets] Poll drink_tickets select failed:', error);
         supabasePollBackoffUntil = Date.now() + 30_000;
       }
     }, pollIntervalMs);
