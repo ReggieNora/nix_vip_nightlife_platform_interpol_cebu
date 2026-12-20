@@ -27,6 +27,9 @@ import { SuperAdminTenantsPanel } from './SuperAdminTenantsPanel';
 
 interface GmCommandDeckProps {
   tablesWithLiveSpend: StaffBoothViewModel[];
+  availableEventNights?: Array<{ slug: string; label: string }>;
+  selectedEventNight?: string;
+  onSelectEventNight?: (slug: string) => void;
   tickets: DrinkTicket[];
   visiblePendingTablePages: TablePageRequest[];
   settledTabs: Record<string, SettledTabRecord>;
@@ -131,6 +134,9 @@ function ServerAvatar({
 
 export function GmCommandDeck({
   tablesWithLiveSpend,
+  availableEventNights = [],
+  selectedEventNight = 'all',
+  onSelectEventNight,
   tickets,
   visiblePendingTablePages,
   settledTabs,
@@ -274,7 +280,11 @@ export function GmCommandDeck({
         return getAssignedServerForBooth(boothCode, floorAssignments);
       }
       const code = normalizeBoothCode(boothCode);
-      const assignedKey = floorAssignments?.[code] || serverNameByCode.get(code);
+      const hasLiveBookingRow = serverNameByCode.has(code);
+      const bookingServerName = serverNameByCode.get(code) || '';
+      const assignedKey = hasLiveBookingRow
+        ? bookingServerName
+        : floorAssignments?.[code];
       if (!assignedKey) {
         return UNASSIGNED_SERVER_PROFILE;
       }
@@ -962,21 +972,36 @@ export function GmCommandDeck({
   };
 
   const handleQuickAssignFromMap = async (boothCode: string, serverKey: FloorServerKey) => {
+    const isUnassign = String(serverKey) === 'unassigned';
     const server = resolveFloorServer(serverKey);
     await onAssignBooth(boothCode, serverKey);
     setQuickMapBoothCode(null);
-    onToast(`Assigned ${boothCode} to ${server.name}`, 'success');
+    onToast(
+      isUnassign ? `Unassigned ${boothCode}` : `Assigned ${boothCode} to ${server.name}`,
+      'success'
+    );
   };
 
   const handleAssignFromDrawer = async (serverKey: FloorServerKey) => {
     if (!drawerAssignTarget) return;
+    const isUnassign = String(serverKey) === 'unassigned';
     const server = resolveFloorServer(serverKey);
     if (drawerAssignTarget.kind === 'booth') {
       await onAssignBooth(drawerAssignTarget.code, serverKey);
-      onToast(`Assigned ${drawerAssignTarget.code} to ${server.name}`, 'success');
+      onToast(
+        isUnassign
+          ? `Unassigned ${drawerAssignTarget.code}`
+          : `Assigned ${drawerAssignTarget.code} to ${server.name}`,
+        'success'
+      );
     } else {
       await onAssignSection(drawerAssignTarget.boothCodes, serverKey);
-      onToast(`Assigned ${drawerAssignTarget.label} to ${server.name}`, 'success');
+      onToast(
+        isUnassign
+          ? `Unassigned ${drawerAssignTarget.label}`
+          : `Assigned ${drawerAssignTarget.label} to ${server.name}`,
+        'success'
+      );
     }
     setDrawerAssignTarget(null);
   };
@@ -2052,20 +2077,40 @@ export function GmCommandDeck({
                   </span>
                 )}
 
-                {drawerSnap === 'expanded' && activeBrushServer && (
-                  <button
-                    type="button"
-                    data-no-drawer-drag="true"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setAssignBrushServerKey(null);
-                    }}
-                    className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[9.5px] font-extrabold text-amber-200"
-                  >
-                    Done
-                  </button>
-                )}
+                <div className="flex items-center gap-2 min-w-0">
+                  {onSelectEventNight && (
+                    <select
+                      aria-label="Filter by event night"
+                      data-no-drawer-drag="true"
+                      value={selectedEventNight}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => onSelectEventNight(e.target.value)}
+                      className="max-w-[160px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
+                    >
+                      <option value="all">All Nights</option>
+                      {availableEventNights.map((night) => (
+                        <option key={night.slug} value={night.slug}>
+                          {night.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {drawerSnap === 'expanded' && activeBrushServer && (
+                    <button
+                      type="button"
+                      data-no-drawer-drag="true"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAssignBrushServerKey(null);
+                      }}
+                      className="shrink-0 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[9.5px] font-extrabold text-amber-200"
+                    >
+                      Done
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Horizontal Scrollable On-Shift Staff Strip */}
@@ -2732,6 +2777,15 @@ export function GmCommandDeck({
                         </button>
                       );
                     })
+                  )}
+                  {activeServerProfiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAssignFromDrawer('unassigned' as FloorServerKey)}
+                      className="w-full rounded-2xl px-3 py-2 border border-rose-400/25 bg-rose-950/20 hover:bg-rose-950/35 text-xs font-bold text-rose-200/90 transition-all active:scale-[0.98]"
+                    >
+                      Unassign / Clear Server
+                    </button>
                   )}
                 </div>
               </div>

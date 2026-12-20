@@ -496,6 +496,7 @@ export function StaffPosApp() {
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [liveBookings, setLiveBookings] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedEventNight, setSelectedEventNight] = useState<string>('all');
   const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(
     () => Boolean(initialDeviceSession?.isOwner) || hasSavedOAuthSession
   );
@@ -1522,6 +1523,52 @@ export function StaffPosApp() {
     };
   }, [scopedVenueId]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem(`nix_owner_selected_night:${scopedVenueId}`);
+      setSelectedEventNight(saved && saved.trim() ? saved.trim() : 'all');
+    } catch {
+      setSelectedEventNight('all');
+    }
+  }, [scopedVenueId]);
+
+  const handleSelectEventNight = useCallback(
+    (nightSlug: string) => {
+      const clean = nightSlug.trim() || 'all';
+      setSelectedEventNight(clean);
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(`nix_owner_selected_night:${scopedVenueId}`, clean);
+        } catch {
+          // Ignore storage error
+        }
+      }
+    },
+    [scopedVenueId]
+  );
+
+  const availableEventNights = useMemo(() => {
+    const bySlug = new Map<string, string>();
+    for (const row of liveBookings) {
+      const slug = String(row.event_night_slug || '').trim();
+      if (!slug || bySlug.has(slug)) continue;
+      const title = String(row.event_title || '').trim();
+      const readableSlug = slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      bySlug.set(slug, title ? `${readableSlug} • ${title}` : readableSlug);
+    }
+    return Array.from(bySlug.entries())
+      .map(([slug, label]) => ({ slug, label }))
+      .sort((a, b) => a.slug.localeCompare(b.slug));
+  }, [liveBookings]);
+
+  const scopedLiveBookings = useMemo(() => {
+    if (selectedEventNight === 'all') return liveBookings;
+    return liveBookings.filter(
+      (row) => String(row.event_night_slug || '').trim() === selectedEventNight
+    );
+  }, [liveBookings, selectedEventNight]);
+
   const resolveAssignedStaffDisplayName = useCallback(
     (serverKey: string): string => {
       if (!isDemoVenue) {
@@ -1542,21 +1589,40 @@ export function StaffPosApp() {
 
   const syncBookingServerAssignment = useCallback(
     async (boothCodes: string[], serverKey: string) => {
-      const selectedStaffName = resolveAssignedStaffDisplayName(serverKey);
-      if (!selectedStaffName || boothCodes.length === 0) return;
+      const isUnassign = serverKey === 'unassigned' || !String(serverKey || '').trim();
+      const selectedStaffName = isUnassign ? null : resolveAssignedStaffDisplayName(serverKey);
+      if ((!isUnassign && !selectedStaffName) || boothCodes.length === 0) return;
 
       const normCodes = new Set(
         boothCodes.map((c) => c.trim().toUpperCase()).filter(Boolean)
       );
       if (normCodes.size === 0) return;
 
-      // Optimistically update local liveBookings so GM & staff state reflect immediately
+      const targetBookingRows = scopedLiveBookings.filter((row) =>
+        normCodes.has(
+          String(row.table_code || row.table_name || '')
+            .trim()
+            .toUpperCase()
+        )
+      );
+      const targetIdSet = new Set(
+        targetBookingRows.map((row) => String(row.id || '')).filter(Boolean)
+      );
+
+      // Optimistically update local liveBookings for the selected event night only
       setLiveBookings((prev) =>
         prev.map((row) => {
+          const rowId = String(row.id || '');
           const rowCode = String(row.table_code || row.table_name || '')
             .trim()
             .toUpperCase();
-          return normCodes.has(rowCode) ? { ...row, server_name: selectedStaffName } : row;
+          const rowNight = String(row.event_night_slug || '').trim();
+          const nightMatches =
+            selectedEventNight === 'all' || rowNight === selectedEventNight;
+          if (targetIdSet.size > 0 ? targetIdSet.has(rowId) : normCodes.has(rowCode) && nightMatches) {
+            return { ...row, server_name: selectedStaffName };
+          }
+          return row;
         })
       );
 
@@ -1584,23 +1650,17 @@ export function StaffPosApp() {
           venueUuid = String(venueRow.id);
         }
 
-        const matchingIds = liveBookings
-          .filter((row) =>
-            normCodes.has(
-              String(row.table_code || row.table_name || '')
-                .trim()
-                .toUpperCase()
-            )
-          )
-          .map((row) => String(row.id || ''))
-          .filter(Boolean);
-
+        const matchingIds = Array.from(targetIdSet);
         const activeStatuses = ['confirmed', 'checked_in', 'seated', 'pending_checkin', 'paid'];
         let query = supabase
           .from('bookings')
           .update({ server_name: selectedStaffName })
           .eq('venue_id', venueUuid)
           .in('status', activeStatuses);
+
+        if (selectedEventNight !== 'all') {
+          query = query.eq('event_night_slug', selectedEventNight);
+        }
 
         if (matchingIds.length > 0) {
           query = query.in('id', matchingIds);
@@ -1611,7 +1671,7 @@ export function StaffPosApp() {
         }
 
         const { data: updatedRows, error: updateErr } = await query.select(
-          'id, table_code, server_name, status'
+          'id, table_code, event_night_slug, server_name, status'
         );
 
         if (updateErr) {
@@ -1637,7 +1697,7 @@ export function StaffPosApp() {
         );
       }
     },
-    [liveBookings, resolveAssignedStaffDisplayName, scopedVenueId, showToast]
+    [resolveAssignedStaffDisplayName, scopedLiveBookings, scopedVenueId, selectedEventNight, showToast]
   );
 
   const handleAssignBoothWithBookingSync = useCallback(
@@ -1657,12 +1717,13 @@ export function StaffPosApp() {
   );
 
   // Live billed-out / completed bookings total from Supabase `public.bookings` + `public.drink_tickets`
+  // Scoped to the Owner/GM's selected event night
   const nightlyBilledOutMetrics = useMemo(() => {
     let billedOutRevenuePhp = 0;
     let billedOutBoothCount = 0;
     const seenIds = new Set<string>();
 
-    for (const row of liveBookings) {
+    for (const row of scopedLiveBookings) {
       const rowStatus = String(row.status || '').toLowerCase();
       if (rowStatus !== 'billed_out' && rowStatus !== 'completed') continue;
       const rowId = String(row.id || '');
@@ -1688,107 +1749,110 @@ export function StaffPosApp() {
     }
 
     return { billedOutRevenuePhp, billedOutBoothCount };
-  }, [liveBookings, tickets]);
+  }, [scopedLiveBookings, tickets]);
+
+  const buildTablesWithLiveSpend = useCallback(
+    (sourceBookings: Array<Record<string, unknown>>) => {
+      const byTableCode = new Map<
+        string,
+        {
+          id: string;
+          code: string;
+          name: string;
+          zone: 'dj' | 'vip' | 'hightop';
+          guestName: string;
+          minSpendPhp: number;
+          baseSpendPhp: number;
+          depositPhp: number;
+          capacity: number;
+          status: 'available' | 'held' | 'booked' | 'seated';
+          bookingStatus: string;
+          serverName: string;
+        }
+      >();
+
+      for (const row of sourceBookings) {
+        const code = String(row.table_code || row.table_name || '').trim();
+        if (!code) continue;
+        const rawStatus = String(row.status || '').toLowerCase();
+        if (rawStatus === 'billed_out' || rawStatus === 'completed') continue;
+        const normCode = code.toUpperCase();
+        if (byTableCode.has(normCode)) continue;
+
+        const mappedStatus: 'available' | 'held' | 'booked' | 'seated' =
+          rawStatus === 'checked_in' || rawStatus === 'seated' ? 'seated' : 'booked';
+
+        const venueTableMeta = (venueTablesByVenueId[scopedVenueId] || []).find(
+          (vt) => vt.code.trim().toUpperCase() === normCode
+        );
+        const demoMeta = INTERPOL_VIP_TABLES.find(
+          (dt) => dt.code.trim().toUpperCase() === normCode
+        );
+
+        byTableCode.set(normCode, {
+          id: String(row.id || normCode),
+          code,
+          name: String(row.table_name || venueTableMeta?.name || demoMeta?.name || code),
+          zone: normCode.includes('OWNER') || normCode.includes('DJ') ? 'dj' : 'vip',
+          guestName: String(row.guest_name || 'VIP Guest'),
+          minSpendPhp: Number(
+            row.min_spend_php ?? venueTableMeta?.min_spend_php ?? demoMeta?.minSpendPhp ?? 15000
+          ),
+          baseSpendPhp: 0,
+          depositPhp: Number(row.deposit_php ?? 0),
+          capacity: Number(
+            row.guest_count ?? venueTableMeta?.capacity ?? demoMeta?.capacity ?? 6
+          ),
+          status: mappedStatus,
+          bookingStatus: rawStatus,
+          serverName: String(row.server_name || '').trim(),
+        });
+      }
+
+      const sourceTables = Array.from(byTableCode.values());
+
+      return sourceTables.map((table) => {
+        const ticketSpend = tickets
+          .filter((t) => t.table_id === table.code)
+          .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
+        const baseSpend = 0;
+        const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
+        const grossSpendPhp = baseSpend + ticketSpend;
+        const scopedComps = isDemoVenue ? compRequests : [];
+        const compSummary = computeBoothCompSummary(table.code, scopedComps);
+        const approvedCompPhp = compSummary.approvedDiscountPhp;
+        const pendingCompCount = compSummary.pendingRequests.length;
+        const currentSpendPhp = Math.max(0, grossSpendPhp - approvedCompPhp);
+        const pct =
+          effectiveMinSpend <= 0
+            ? 100
+            : Math.min(100, Math.round((currentSpendPhp / effectiveMinSpend) * 100));
+        return {
+          ...table,
+          minSpendPhp: effectiveMinSpend,
+          baseSpendPhp: baseSpend,
+          grossSpendPhp,
+          approvedCompPhp,
+          pendingCompCount,
+          currentSpendPhp,
+          pct,
+        };
+      });
+    },
+    [compRequests, customMinSpends, isDemoVenue, scopedVenueId, tickets, venueTablesByVenueId]
+  );
 
   // Compute live table spend strictly from Supabase `public.bookings` scoped to active venue
-  const tablesWithLiveSpend = useMemo(() => {
-    const byTableCode = new Map<
-      string,
-      {
-        id: string;
-        code: string;
-        name: string;
-        zone: 'dj' | 'vip' | 'hightop';
-        guestName: string;
-        minSpendPhp: number;
-        baseSpendPhp: number;
-        depositPhp: number;
-        capacity: number;
-        status: 'available' | 'held' | 'booked' | 'seated';
-        bookingStatus: string;
-        serverName: string;
-      }
-    >();
+  const tablesWithLiveSpend = useMemo(
+    () => buildTablesWithLiveSpend(liveBookings),
+    [buildTablesWithLiveSpend, liveBookings]
+  );
 
-    for (const row of liveBookings) {
-      const code = String(row.table_code || row.table_name || '').trim();
-      if (!code) continue;
-      const rawStatus = String(row.status || '').toLowerCase();
-      if (rawStatus === 'billed_out' || rawStatus === 'completed') continue;
-      const normCode = code.toUpperCase();
-      if (byTableCode.has(normCode)) continue;
-
-      const mappedStatus: 'available' | 'held' | 'booked' | 'seated' =
-        rawStatus === 'checked_in' || rawStatus === 'seated'
-          ? 'seated'
-          : 'booked';
-
-      const venueTableMeta = (venueTablesByVenueId[scopedVenueId] || []).find(
-        (vt) => vt.code.trim().toUpperCase() === normCode
-      );
-      const demoMeta = INTERPOL_VIP_TABLES.find(
-        (dt) => dt.code.trim().toUpperCase() === normCode
-      );
-
-      byTableCode.set(normCode, {
-        id: String(row.id || normCode),
-        code,
-        name: String(row.table_name || venueTableMeta?.name || demoMeta?.name || code),
-        zone: normCode.includes('OWNER') || normCode.includes('DJ') ? 'dj' : 'vip',
-        guestName: String(row.guest_name || 'VIP Guest'),
-        minSpendPhp: Number(row.min_spend_php ?? venueTableMeta?.min_spend_php ?? demoMeta?.minSpendPhp ?? 15000),
-        baseSpendPhp: 0,
-        depositPhp: Number(row.deposit_php ?? 0),
-        capacity: Number(row.guest_count ?? venueTableMeta?.capacity ?? demoMeta?.capacity ?? 6),
-        status: mappedStatus,
-        bookingStatus: rawStatus,
-        serverName: (() => {
-          const bookingServer = String(row.server_name || '').trim();
-          if (bookingServer) return bookingServer;
-          const preAssignedKey = floorAssignments?.[normCode];
-          return preAssignedKey ? resolveAssignedStaffDisplayName(preAssignedKey) : '';
-        })(),
-      });
-    }
-
-    const sourceTables = Array.from(byTableCode.values());
-
-    return sourceTables.map((table) => {
-      const ticketSpend = tickets
-        .filter((t) => t.table_id === table.code)
-        .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
-      const baseSpend = 0;
-      const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
-      const grossSpendPhp = baseSpend + ticketSpend;
-      const scopedComps = isDemoVenue ? compRequests : [];
-      const compSummary = computeBoothCompSummary(table.code, scopedComps);
-      const approvedCompPhp = compSummary.approvedDiscountPhp;
-      const pendingCompCount = compSummary.pendingRequests.length;
-      const currentSpendPhp = Math.max(0, grossSpendPhp - approvedCompPhp);
-      const pct =
-        effectiveMinSpend <= 0
-          ? 100
-          : Math.min(100, Math.round((currentSpendPhp / effectiveMinSpend) * 100));
-      return {
-        ...table,
-        minSpendPhp: effectiveMinSpend,
-        baseSpendPhp: baseSpend,
-        grossSpendPhp,
-        approvedCompPhp,
-        pendingCompCount,
-        currentSpendPhp,
-        pct,
-      };
-    });
-  }, [
-    compRequests,
-    customMinSpends,
-    isDemoVenue,
-    liveBookings,
-    scopedVenueId,
-    tickets,
-    venueTablesByVenueId,
-  ]);
+  // Owner / GM management table list scoped to the selected event night
+  const managementTablesWithLiveSpend = useMemo(
+    () => buildTablesWithLiveSpend(scopedLiveBookings),
+    [buildTablesWithLiveSpend, scopedLiveBookings]
+  );
 
   const pendingCompRequestsCount = useMemo(
     () => compRequests.filter((r) => r.status === 'pending').length,
@@ -3977,7 +4041,10 @@ export function StaffPosApp() {
             {/* =============================================================== */}
             {activeTab === 'owner' && ownerUnlocked && (
               <GmCommandDeck
-                tablesWithLiveSpend={tablesWithLiveSpend}
+                tablesWithLiveSpend={managementTablesWithLiveSpend}
+                availableEventNights={availableEventNights}
+                selectedEventNight={selectedEventNight}
+                onSelectEventNight={handleSelectEventNight}
                 tickets={tickets}
                 visiblePendingTablePages={visiblePendingTablePages}
                 settledTabs={settledTabs}
