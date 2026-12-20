@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildCartSkuKey,
+  createNixSupabaseClient,
   formatPhpCurrency,
   getAssignedServerForBooth,
   INTERPOL_MEZZANINE_VIP_BOOTHS,
@@ -387,6 +388,86 @@ export function StaffFloorStage({
     setDrawerSubView('tab');
     setFlipBarBeat('tab');
   }, [focusedBoothCode]);
+
+  // Live sum of `public.drink_tickets.total_amount` keyed by `booking_id` for `status` in ['delivered', 'settled']
+  const [liveDrinkTotalsByBookingId, setLiveDrinkTotalsByBookingId] = useState<
+    Record<string, number>
+  >({});
+  const activeBookingIdsKey = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [...booths, ...(allBooths ?? [])]
+            .map((b) => String(b.id || '').trim())
+            .filter((id) =>
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+            )
+        )
+      )
+        .sort()
+        .join(','),
+    [allBooths, booths]
+  );
+
+  useEffect(() => {
+    const supabase = createNixSupabaseClient();
+    const bookingIds = activeBookingIdsKey ? activeBookingIdsKey.split(',').filter(Boolean) : [];
+    if (!supabase || bookingIds.length === 0) {
+      setLiveDrinkTotalsByBookingId({});
+      return;
+    }
+
+    let cancelled = false;
+
+    const fetchTotals = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('drink_tickets')
+          .select('id, booking_id, status, total_amount')
+          .in('booking_id', bookingIds)
+          .in('status', ['delivered', 'settled']);
+
+        if (error) {
+          console.error('[StaffFloorStage] Failed to fetch drink_tickets by booking_id:', error);
+          return;
+        }
+
+        if (!cancelled && Array.isArray(data)) {
+          const next: Record<string, number> = {};
+          for (const row of data) {
+            const bId = row.booking_id ? String(row.booking_id).trim() : '';
+            if (!bId) continue;
+            next[bId] = (next[bId] ?? 0) + Number(row.total_amount || 0);
+          }
+          setLiveDrinkTotalsByBookingId(next);
+        }
+      } catch (err) {
+        console.error('[StaffFloorStage] Unexpected error fetching drink_tickets:', err);
+      }
+    };
+
+    void fetchTotals();
+
+    const channel = supabase
+      .channel(`nix-floor-stage-drink-totals-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'drink_tickets',
+        },
+        () => {
+          void fetchTotals();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [activeBookingIdsKey]);
 
   // Universal Tap (<350ms) vs Long-Press (>=350ms -> 3.0s Countdown) Clock-Out state
   const [clockOutPhase, setClockOutPhase] = useState<'idle' | 'holding' | 'done_flash'>('idle');
@@ -2070,9 +2151,21 @@ export function StaffFloorStage({
                         isSettled: false,
                       });
                     const isSettled = bState?.isSettled ?? false;
-                    const minRemaining = bState?.minSpendRemainingPhp ?? booth.minSpendPhp;
-                    const netOrdered = bState?.netOrderedPhp ?? 0;
-                    const minPct = bState?.minSpendPct ?? booth.pct;
+                    const propTicketsSpent = tickets
+                      .filter((t) => {
+                        const st = String(t.status || '').toLowerCase();
+                        return (
+                          Boolean(t.booking_id && String(t.booking_id) === booth.id) &&
+                          (st === 'delivered' || st === 'settled')
+                        );
+                      })
+                      .reduce((sum, t) => sum + Number(t.total_amount || 0), 0);
+                    const directSpent = liveDrinkTotalsByBookingId[booth.id];
+                    const spent = directSpent !== undefined ? directSpent : propTicketsSpent;
+                    const minSpend = booth.minSpendPhp;
+                    const minRemaining = Math.max(0, minSpend - spent);
+                    const minPct =
+                      minSpend <= 0 ? 100 : Math.min(100, Math.round((spent / minSpend) * 100));
                     const pendingCompsCount = bState?.pendingCompsCount ?? 0;
                     const isBoothOwners = bCode === "OWNER'S TABLE";
 
@@ -2148,21 +2241,19 @@ export function StaffFloorStage({
                                   isBoothOwners ? 'text-[#F7DC9E]/90' : 'text-purple-200/90'
                                 }`}
                               >
-                                {isSettled
-                                  ? 'Tab Settled • ₱0 Due'
-                                  : netOrdered >= booth.minSpendPhp
-                                    ? netOrdered > booth.minSpendPhp
-                                      ? `+${formatPhpCurrency(netOrdered - booth.minSpendPhp)} Over Minimum`
-                                      : 'Minimum Met'
-                                    : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
+                                {spent >= minSpend
+                                  ? spent > minSpend
+                                    ? `+${formatPhpCurrency(spent - minSpend)} Over Minimum`
+                                    : 'Minimum Met'
+                                  : `${formatPhpCurrency(minRemaining)} Minimum Remaining`}
                               </span>
                               <span
                                 className={`font-semibold ${
                                   isBoothOwners ? 'text-[#E5B869]' : 'text-purple-300/75'
                                 }`}
                               >
-                                {formatPhpCurrency(netOrdered)} /{' '}
-                                {formatPhpCurrency(booth.minSpendPhp)}
+                                {formatPhpCurrency(spent)} /{' '}
+                                {formatPhpCurrency(minSpend)}
                               </span>
                             </div>
                             <div
