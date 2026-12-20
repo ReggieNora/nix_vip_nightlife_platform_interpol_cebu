@@ -339,11 +339,10 @@ export function GmCommandDeck({
         Boolean(settledTabs[code]) ||
         (settledTickets.length > 0 && unsettledTickets.length === 0);
 
-      const isActive =
-        Boolean(table && table.status !== 'available') ||
-        boothTickets.length > 0 ||
-        hasPendingPage ||
-        isSettled;
+      const bookingStatus = String(
+        (table as (typeof table & { bookingStatus?: string }) | undefined)?.bookingStatus || ''
+      ).toLowerCase();
+      const isActive = bookingStatus === 'checked_in';
 
       const assignedServer = resolveBoothServer(code);
       const spendPhp = table?.currentSpendPhp ?? 0;
@@ -387,25 +386,27 @@ export function GmCommandDeck({
   }, [activeServerProfiles, floorAssignments, isDemoVenue, settledTabs, tablesWithLiveSpend, tickets, visiblePendingTablePages]);
 
   const activeBoothCount = useMemo(
-    () => gmBooths.filter((b) => b.isActive).length,
-    [gmBooths]
+    () =>
+      tablesWithLiveSpend.filter(
+        (t) =>
+          String((t as typeof t & { bookingStatus?: string }).bookingStatus || '').toLowerCase() ===
+          'checked_in'
+      ).length,
+    [tablesWithLiveSpend]
   );
 
-  // Tonight's live VIP volume: active drink tickets & booth spend + escrowed deposits + billed-out bookings
+  // Tonight's live VIP volume: checked-in drink_tickets/deposits + billed-out bookings for the selected night
   const nightTotalVolumePhp = useMemo(() => {
-    let total = 0;
+    let checkedInVolumePhp = 0;
     for (const table of tablesWithLiveSpend) {
-      const code = normalizeBoothCode(table.code);
-      const settled = settledTabs[code];
-      const boothRevenue = Math.max(
-        table.currentSpendPhp,
-        settled ? settled.amountPaidPhp + table.depositPhp : 0,
-        table.status !== 'available' ? table.depositPhp : 0
-      );
-      total += boothRevenue;
+      const bookingStatus = String(
+        (table as typeof table & { bookingStatus?: string }).bookingStatus || ''
+      ).toLowerCase();
+      if (bookingStatus !== 'checked_in') continue;
+      checkedInVolumePhp += Math.max(table.currentSpendPhp, table.depositPhp);
     }
-    return total + billedOutRevenuePhp;
-  }, [billedOutRevenuePhp, settledTabs, tablesWithLiveSpend]);
+    return checkedInVolumePhp + billedOutRevenuePhp;
+  }, [billedOutRevenuePhp, tablesWithLiveSpend]);
 
   const nixFeeSplitPhp = Math.round(nightTotalVolumePhp * NIX_PLATFORM_FEE_RATE);
 
@@ -432,8 +433,10 @@ export function GmCommandDeck({
       const isSettled =
         Boolean(settledTabs[code]) ||
         (settledTickets.length > 0 && unsettledTickets.length === 0);
-      const isActive =
-        table.status !== 'available' || boothTickets.length > 0 || isSettled;
+      const bookingStatus = String(
+        (table as typeof table & { bookingStatus?: string }).bookingStatus || ''
+      ).toLowerCase();
+      const isActive = bookingStatus === 'checked_in';
 
       if (!isActive || isSettled) continue;
 

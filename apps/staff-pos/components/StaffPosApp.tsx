@@ -1716,6 +1716,17 @@ export function StaffPosApp() {
     [handleAssignFloorSection, syncBookingServerAssignment]
   );
 
+  // Scope drink_tickets to bookings in the selected event_night_slug via booking_id
+  const scopedManagementTickets = useMemo(() => {
+    if (selectedEventNight === 'all') return tickets;
+    const bookingIds = new Set(
+      scopedLiveBookings.map((row) => String(row.id || '')).filter(Boolean)
+    );
+    return tickets.filter(
+      (t) => Boolean(t.booking_id && bookingIds.has(String(t.booking_id)))
+    );
+  }, [scopedLiveBookings, selectedEventNight, tickets]);
+
   // Live billed-out / completed bookings total from Supabase `public.bookings` + `public.drink_tickets`
   // Scoped to the Owner/GM's selected event night
   const nightlyBilledOutMetrics = useMemo(() => {
@@ -1736,12 +1747,16 @@ export function StaffPosApp() {
         billedOutRevenuePhp += paidPhp;
       } else {
         const tableCode = String(row.table_code || row.table_name || '').trim().toUpperCase();
-        const ticketSum = tickets
-          .filter(
-            (t) =>
-              (rowId && t.booking_id === rowId) ||
-              (tableCode && t.table_id.trim().toUpperCase() === tableCode)
-          )
+        const ticketSum = scopedManagementTickets
+          .filter((t) => {
+            if (t.booking_id) {
+              return rowId ? String(t.booking_id) === rowId : false;
+            }
+            return (
+              selectedEventNight === 'all' &&
+              Boolean(tableCode && t.table_id.trim().toUpperCase() === tableCode)
+            );
+          })
           .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
         const depositPhp = Number(row.deposit_php ?? 0);
         billedOutRevenuePhp += Math.max(ticketSum, Number.isFinite(depositPhp) ? depositPhp : 0);
@@ -1749,10 +1764,14 @@ export function StaffPosApp() {
     }
 
     return { billedOutRevenuePhp, billedOutBoothCount };
-  }, [scopedLiveBookings, tickets]);
+  }, [scopedLiveBookings, scopedManagementTickets, selectedEventNight]);
 
   const buildTablesWithLiveSpend = useCallback(
-    (sourceBookings: Array<Record<string, unknown>>) => {
+    (
+      sourceBookings: Array<Record<string, unknown>>,
+      sourceTickets: typeof tickets = tickets,
+      strictBookingIdMatch = false
+    ) => {
       const byTableCode = new Map<
         string,
         {
@@ -1812,8 +1831,13 @@ export function StaffPosApp() {
       const sourceTables = Array.from(byTableCode.values());
 
       return sourceTables.map((table) => {
-        const ticketSpend = tickets
-          .filter((t) => t.table_id === table.code)
+        const ticketSpend = sourceTickets
+          .filter((t) => {
+            if (t.booking_id) {
+              return String(t.booking_id) === table.id;
+            }
+            return !strictBookingIdMatch && t.table_id === table.code;
+          })
           .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
         const baseSpend = 0;
         const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
@@ -1850,8 +1874,13 @@ export function StaffPosApp() {
 
   // Owner / GM management table list scoped to the selected event night
   const managementTablesWithLiveSpend = useMemo(
-    () => buildTablesWithLiveSpend(scopedLiveBookings),
-    [buildTablesWithLiveSpend, scopedLiveBookings]
+    () =>
+      buildTablesWithLiveSpend(
+        scopedLiveBookings,
+        scopedManagementTickets,
+        selectedEventNight !== 'all'
+      ),
+    [buildTablesWithLiveSpend, scopedLiveBookings, scopedManagementTickets, selectedEventNight]
   );
 
   const pendingCompRequestsCount = useMemo(
@@ -4045,7 +4074,7 @@ export function StaffPosApp() {
                 availableEventNights={availableEventNights}
                 selectedEventNight={selectedEventNight}
                 onSelectEventNight={handleSelectEventNight}
-                tickets={tickets}
+                tickets={scopedManagementTickets}
                 visiblePendingTablePages={visiblePendingTablePages}
                 settledTabs={settledTabs}
                 billedOutRevenuePhp={nightlyBilledOutMetrics.billedOutRevenuePhp}
