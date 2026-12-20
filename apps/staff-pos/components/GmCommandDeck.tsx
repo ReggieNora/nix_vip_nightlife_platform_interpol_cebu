@@ -533,10 +533,7 @@ export function GmCommandDeck({
         id: 'volume',
         eyebrow: isSuperAdmin ? 'SANDBOX VOLUME' : "TONIGHT'S VOLUME",
         value: formatPhpCurrency(nightTotalVolumePhp),
-        sublabel:
-          billedOutBoothCount > 0
-            ? `${activeBoothCount} ACTIVE • BILLED OUT ${formatPhpCurrency(billedOutRevenuePhp)} (${billedOutBoothCount})`
-            : `${activeBoothCount} / ${gmBooths.length} BOOTHS ACTIVE`,
+        sublabel: `${activeBoothCount} ACTIVE • BILLED OUT ${formatPhpCurrency(billedOutRevenuePhp)} (${billedOutBoothCount})`,
       },
       {
         id: 'open_tabs',

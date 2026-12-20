@@ -497,6 +497,7 @@ export function StaffPosApp() {
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [liveBookings, setLiveBookings] = useState<Array<Record<string, unknown>>>([]);
   const [selectedEventNight, setSelectedEventNight] = useState<string>('all');
+  const hasExplicitNightSelectionRef = useRef(false);
   const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(
     () => Boolean(initialDeviceSession?.isOwner) || hasSavedOAuthSession
   );
@@ -1527,8 +1528,15 @@ export function StaffPosApp() {
     if (typeof window === 'undefined') return;
     try {
       const saved = window.localStorage.getItem(`nix_owner_selected_night:${scopedVenueId}`);
-      setSelectedEventNight(saved && saved.trim() ? saved.trim() : 'all');
+      if (saved && saved.trim()) {
+        hasExplicitNightSelectionRef.current = true;
+        setSelectedEventNight(saved.trim());
+      } else {
+        hasExplicitNightSelectionRef.current = false;
+        setSelectedEventNight('all');
+      }
     } catch {
+      hasExplicitNightSelectionRef.current = false;
       setSelectedEventNight('all');
     }
   }, [scopedVenueId]);
@@ -1536,6 +1544,7 @@ export function StaffPosApp() {
   const handleSelectEventNight = useCallback(
     (nightSlug: string) => {
       const clean = nightSlug.trim() || 'all';
+      hasExplicitNightSelectionRef.current = true;
       setSelectedEventNight(clean);
       if (typeof window !== 'undefined') {
         try {
@@ -1561,6 +1570,12 @@ export function StaffPosApp() {
       .map(([slug, label]) => ({ slug, label }))
       .sort((a, b) => a.slug.localeCompare(b.slug));
   }, [liveBookings]);
+
+  useEffect(() => {
+    if (!hasExplicitNightSelectionRef.current && availableEventNights.length > 0) {
+      setSelectedEventNight(availableEventNights[0].slug);
+    }
+  }, [availableEventNights]);
 
   const scopedLiveBookings = useMemo(() => {
     if (selectedEventNight === 'all') return liveBookings;
@@ -1718,11 +1733,14 @@ export function StaffPosApp() {
 
   // Scope drink_tickets to bookings in the selected event_night_slug via booking_id
   const scopedManagementTickets = useMemo(() => {
-    if (selectedEventNight === 'all') return tickets;
+    const nonCanceled = tickets.filter(
+      (t) => !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())
+    );
+    if (selectedEventNight === 'all') return nonCanceled;
     const bookingIds = new Set(
       scopedLiveBookings.map((row) => String(row.id || '')).filter(Boolean)
     );
-    return tickets.filter(
+    return nonCanceled.filter(
       (t) => Boolean(t.booking_id && bookingIds.has(String(t.booking_id)))
     );
   }, [scopedLiveBookings, selectedEventNight, tickets]);
@@ -1796,7 +1814,9 @@ export function StaffPosApp() {
         const rawStatus = String(row.status || '').toLowerCase();
         if (rawStatus === 'billed_out' || rawStatus === 'completed') continue;
         const normCode = code.toUpperCase();
-        if (byTableCode.has(normCode)) continue;
+        const existingEntry = byTableCode.get(normCode);
+        if (existingEntry && existingEntry.bookingStatus === 'checked_in') continue;
+        if (existingEntry && rawStatus !== 'checked_in') continue;
 
         const mappedStatus: 'available' | 'held' | 'booked' | 'seated' =
           rawStatus === 'checked_in' || rawStatus === 'seated' ? 'seated' : 'booked';
@@ -1833,6 +1853,9 @@ export function StaffPosApp() {
       return sourceTables.map((table) => {
         const ticketSpend = sourceTickets
           .filter((t) => {
+            if (['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())) {
+              return false;
+            }
             if (t.booking_id) {
               return String(t.booking_id) === table.id;
             }
