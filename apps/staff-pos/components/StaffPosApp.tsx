@@ -261,6 +261,10 @@ function legacyCopy(text: string): boolean {
 }
 
 function getTicketTotalPhp(ticket: DrinkTicket): number {
+  const explicitTotal = Number(ticket.total_amount ?? 0);
+  if (Number.isFinite(explicitTotal) && explicitTotal > 0) {
+    return explicitTotal;
+  }
   return ticket.items.reduce((sum, item) => sum + item.qty * item.unit_price_php, 0);
 }
 
@@ -497,6 +501,7 @@ export function StaffPosApp() {
     useState<CustomerTabInitialStep>('summary');
   const [settledTabs, setSettledTabs] = useState<Record<string, SettledTabRecord>>({});
   const [liveBookings, setLiveBookings] = useState<Array<Record<string, unknown>>>([]);
+  const [liveBookingDrinkTotals, setLiveBookingDrinkTotals] = useState<Record<string, number>>({});
   const [selectedEventNight, setSelectedEventNight] = useState<string>('all');
   const hasExplicitNightSelectionRef = useRef(false);
   const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(
@@ -1525,6 +1530,81 @@ export function StaffPosApp() {
     };
   }, [scopedVenueId]);
 
+  // Direct Supabase fetch + Realtime on `public.drink_tickets` keyed by `booking_id`
+  // for `status` in ['delivered', 'settled'] (never filtered by server_name).
+  useEffect(() => {
+    const supabase = createNixSupabaseClient();
+    const bookingIds = liveBookings
+      .map((row) => String(row.id || '').trim())
+      .filter((id) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      );
+
+    if (!supabase || bookingIds.length === 0) {
+      setLiveBookingDrinkTotals({});
+      return;
+    }
+
+    let cancelled = false;
+
+    const fetchBookingDrinkTotals = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('drink_tickets')
+          .select('id, booking_id, status, total_amount, items')
+          .in('booking_id', bookingIds)
+          .in('status', ['delivered', 'settled']);
+
+        if (error) {
+          console.error('[StaffPosApp] Failed to fetch drink_tickets by booking_id:', error);
+          return;
+        }
+
+        if (!cancelled && Array.isArray(data)) {
+          const totals: Record<string, number> = {};
+          for (const row of data) {
+            const bId = row.booking_id ? String(row.booking_id).trim() : '';
+            if (!bId) continue;
+            const amt = Number(row.total_amount ?? 0);
+            const itemSum = Array.isArray(row.items)
+              ? (row.items as Array<{ qty?: number; unit_price_php?: number }>).reduce(
+                  (s, it) => s + Number(it.qty || 0) * Number(it.unit_price_php || 0),
+                  0
+                )
+              : 0;
+            const ticketAmount = Number.isFinite(amt) && amt > 0 ? amt : itemSum;
+            totals[bId] = (totals[bId] ?? 0) + ticketAmount;
+          }
+          setLiveBookingDrinkTotals(totals);
+        }
+      } catch (err) {
+        console.error('[StaffPosApp] Unexpected error fetching drink_tickets:', err);
+      }
+    };
+
+    void fetchBookingDrinkTotals();
+
+    const channel = supabase
+      .channel(`nix-staff-booking-drink-totals-${scopedVenueId}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'drink_tickets',
+        },
+        () => {
+          void fetchBookingDrinkTotals();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [liveBookings, scopedVenueId]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
@@ -1770,26 +1850,35 @@ export function StaffPosApp() {
       if (rowId) seenIds.add(rowId);
 
       billedOutBoothCount += 1;
-      const paidPhp = Number(row.total_paid_php ?? 0);
-      if (Number.isFinite(paidPhp) && paidPhp > 0) {
-        billedOutRevenuePhp += paidPhp;
+      const directTicketTotal = rowId ? (liveBookingDrinkTotals[rowId] ?? 0) : 0;
+      const tableCode = String(row.table_code || row.table_name || '').trim().toUpperCase();
+      const fallbackTicketSum = scopedManagementTickets
+        .filter((t) => {
+          const st = String(t.status || '').toLowerCase();
+          if (st !== 'delivered' && st !== 'settled') return false;
+          if (t.booking_id) {
+            return rowId ? String(t.booking_id) === rowId : false;
+          }
+          return Boolean(tableCode && normalizeBoothCode(t.table_id) === normalizeBoothCode(tableCode));
+        })
+        .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
+      const ticketSum = directTicketTotal > 0 ? directTicketTotal : fallbackTicketSum;
+      if (ticketSum > 0) {
+        billedOutRevenuePhp += ticketSum;
       } else {
-        const tableCode = String(row.table_code || row.table_name || '').trim().toUpperCase();
-        const ticketSum = scopedManagementTickets
-          .filter((t) => {
-            if (t.booking_id) {
-              return rowId ? String(t.booking_id) === rowId : false;
-            }
-            return Boolean(tableCode && normalizeBoothCode(t.table_id) === normalizeBoothCode(tableCode));
-          })
-          .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
+        const paidPhp = Number(row.total_paid_php ?? 0);
         const depositPhp = Number(row.deposit_php ?? 0);
-        billedOutRevenuePhp += Math.max(ticketSum, Number.isFinite(depositPhp) ? depositPhp : 0);
+        billedOutRevenuePhp +=
+          Number.isFinite(paidPhp) && paidPhp > 0
+            ? paidPhp
+            : Number.isFinite(depositPhp)
+              ? depositPhp
+              : 0;
       }
     }
 
     return { billedOutRevenuePhp, billedOutBoothCount };
-  }, [scopedLiveBookings, scopedManagementTickets, selectedEventNight]);
+  }, [liveBookingDrinkTotals, scopedLiveBookings, scopedManagementTickets]);
 
   const buildTablesWithLiveSpend = useCallback(
     (
@@ -1866,9 +1955,11 @@ export function StaffPosApp() {
 
       return sourceTables.map((table) => {
         const normTableCode = normalizeBoothCode(table.code);
-        const ticketSpend = sourceTickets
+        const directBookingSpend = liveBookingDrinkTotals[table.id];
+        const fallbackTicketSpend = sourceTickets
           .filter((t) => {
-            if (['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())) {
+            const st = String(t.status || '').toLowerCase();
+            if (st !== 'delivered' && st !== 'settled') {
               return false;
             }
             if (t.booking_id) {
@@ -1877,6 +1968,8 @@ export function StaffPosApp() {
             return normalizeBoothCode(t.table_id) === normTableCode;
           })
           .reduce((sum, t) => sum + getTicketTotalPhp(t), 0);
+        const ticketSpend =
+          directBookingSpend !== undefined ? directBookingSpend : fallbackTicketSpend;
         const baseSpend = table.baseSpendPhp;
         const effectiveMinSpend = customMinSpends[table.code] ?? table.minSpendPhp;
         const grossSpendPhp = baseSpend + ticketSpend;
@@ -1901,7 +1994,15 @@ export function StaffPosApp() {
         };
       });
     },
-    [compRequests, customMinSpends, isDemoVenue, scopedVenueId, tickets, venueTablesByVenueId]
+    [
+      compRequests,
+      customMinSpends,
+      isDemoVenue,
+      liveBookingDrinkTotals,
+      scopedVenueId,
+      tickets,
+      venueTablesByVenueId,
+    ]
   );
 
   // Compute live table spend strictly from Supabase `public.bookings` scoped to active venue

@@ -119,6 +119,7 @@ function mapSupabaseTicketRow(row: Record<string, unknown>): DrinkTicket {
     table_id: tableId,
     booking_id: row.booking_id ? String(row.booking_id) : null,
     items: Array.isArray(row.items) ? (row.items as DrinkTicket['items']) : [],
+    total_amount: row.total_amount != null ? Number(row.total_amount) : null,
     status: row.status as DrinkTicket['status'],
     created_at: String(row.created_at),
     updated_at: row.updated_at ? String(row.updated_at) : undefined,

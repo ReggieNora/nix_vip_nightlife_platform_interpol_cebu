@@ -395,7 +395,7 @@ export function GmCommandDeck({
     [tablesWithLiveSpend]
   );
 
-  // Tonight's live VIP volume: checked-in drink_tickets/deposits + billed-out bookings for the selected night
+  // Tonight's live VIP volume: delivered/settled drink_tickets for checked-in bookings + billed-out bookings for the selected night
   const nightTotalVolumePhp = useMemo(() => {
     let checkedInVolumePhp = 0;
     for (const table of tablesWithLiveSpend) {
@@ -403,7 +403,7 @@ export function GmCommandDeck({
         (table as typeof table & { bookingStatus?: string }).bookingStatus || ''
       ).toLowerCase();
       if (bookingStatus !== 'checked_in') continue;
-      checkedInVolumePhp += Math.max(table.currentSpendPhp, table.depositPhp);
+      checkedInVolumePhp += table.currentSpendPhp;
     }
     return checkedInVolumePhp + billedOutRevenuePhp;
   }, [billedOutRevenuePhp, tablesWithLiveSpend]);

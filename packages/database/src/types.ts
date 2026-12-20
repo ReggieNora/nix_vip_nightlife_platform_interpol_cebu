@@ -57,6 +57,7 @@ export interface DrinkTicket {
   table_id: string;
   booking_id?: string | null;
   items: DrinkTicketItem[];
+  total_amount?: number | null;
   status: DrinkTicketStatus;
   created_at: string;
   updated_at?: string;
