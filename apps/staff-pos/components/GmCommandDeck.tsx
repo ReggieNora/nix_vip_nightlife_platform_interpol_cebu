@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createNixSupabaseClient,
   formatPhpCurrency,
@@ -188,6 +188,25 @@ export function GmCommandDeck({
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
   const [selectedStaffDetailKey, setSelectedStaffDetailKey] = useState<FloorServerKey | null>(null);
+  const [dragAssignState, setDragAssignState] = useState<{
+    server: FloorServerProfile;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
+  const [dragHoverTarget, setDragHoverTarget] = useState<
+    { kind: 'booth'; code: string } | { kind: 'all' } | null
+  >(null);
+  const [confirmAssignAllServer, setConfirmAssignAllServer] =
+    useState<FloorServerProfile | null>(null);
+  const dragCandidateRef = useRef<{
+    server: FloorServerProfile;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startMs: number;
+    active: boolean;
+  } | null>(null);
+  const suppressNextRosterClickRef = useRef<number>(0);
   const [velocitySortBy, setVelocitySortBy] = useState<'revenue' | 'units'>('revenue');
   const [velocityBarsReady, setVelocityBarsReady] = useState(false);
 
@@ -1240,6 +1259,107 @@ export function GmCommandDeck({
     setDrawerAssignTarget(null);
   };
 
+  const detectFloorDropTarget = useCallback(
+    (clientX: number, clientY: number): { kind: 'booth'; code: string } | { kind: 'all' } | null => {
+      if (typeof document === 'undefined' || stageMode !== 'map') return null;
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (const el of els) {
+        const boothNode = (el as HTMLElement | SVGElement).closest?.('[data-drop-booth]');
+        if (boothNode) {
+          const code = boothNode.getAttribute('data-drop-booth');
+          if (code) return { kind: 'booth', code };
+        }
+        const allNode = (el as HTMLElement | SVGElement).closest?.('[data-drop-all]');
+        if (allNode) {
+          return { kind: 'all' };
+        }
+      }
+      return null;
+    },
+    [stageMode]
+  );
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const cand = dragCandidateRef.current;
+      if (!cand || e.pointerId !== cand.pointerId) return;
+
+      const dx = e.clientX - cand.startX;
+      const dy = e.clientY - cand.startY;
+      const dist = Math.hypot(dx, dy);
+
+      if (!cand.active) {
+        // Horizontal swipe -> let roster strip scroll naturally
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+          dragCandidateRef.current = null;
+          return;
+        }
+        const heldLongEnough = Date.now() - cand.startMs >= 150 && dist < 12;
+        const draggedUpward = dy <= -10;
+        if (!heldLongEnough && !draggedUpward) return;
+        cand.active = true;
+        if (stageMode !== 'map') {
+          setStageMode('map');
+        }
+      }
+
+      if (cand.active) {
+        if (e.cancelable) e.preventDefault();
+        setDragAssignState({
+          server: cand.server,
+          currentX: e.clientX,
+          currentY: e.clientY,
+        });
+        setDragHoverTarget(detectFloorDropTarget(e.clientX, e.clientY));
+      }
+    };
+
+    const handlePointerEnd = (e: PointerEvent) => {
+      const cand = dragCandidateRef.current;
+      if (!cand || e.pointerId !== cand.pointerId) return;
+      dragCandidateRef.current = null;
+
+      if (cand.active) {
+        suppressNextRosterClickRef.current = Date.now() + 280;
+        const target = detectFloorDropTarget(e.clientX, e.clientY);
+        setDragAssignState(null);
+        setDragHoverTarget(null);
+
+        if (target?.kind === 'booth') {
+          void onAssignBooth(target.code, cand.server.key);
+          onToast(`Assigned ${target.code} to ${cand.server.name}`, 'success');
+        } else if (target?.kind === 'all') {
+          setConfirmAssignAllServer(cand.server);
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: false });
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+    };
+  }, [detectFloorDropTarget, onAssignBooth, onToast, stageMode]);
+
+  const handleRosterCardPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    server: FloorServerProfile
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    dragCandidateRef.current = {
+      server,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startMs: Date.now(),
+      active: false,
+    };
+  };
+
   const handleStaffStripTap = (serverKey: FloorServerKey) => {
     if (drawerSnap === 'expanded') {
       // One-tap paint-brush assignment mode inside expanded drawer
@@ -1682,22 +1802,24 @@ export function GmCommandDeck({
 
           {/* MODE B: INTERACTIVE DARK-OBSIDIAN MEZZANINE VIP ARCHITECTURAL FLOOR MAP */}
           <div
-            className={`absolute inset-0 flex flex-col items-center justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute inset-0 flex flex-col items-center justify-center px-1 pt-0.5 pb-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               stageMode === 'map'
                 ? 'opacity-100 scale-100 pointer-events-auto'
                 : 'opacity-0 scale-95 pointer-events-none'
             }`}
           >
             {/* Clean Floor Map Header */}
-            <div className="w-full flex items-center justify-between gap-2 mb-1.5 px-1">
+            <div className="w-full flex items-center justify-between gap-2 mb-1 px-1 shrink-0">
               <div className="min-w-0">
                 <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
                   Mezzanine VIP Floor Map
                 </span>
                 <span className="text-[10.5px] text-purple-200/75 truncate block">
-                  {highlightedServerKey
-                    ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s booths`
-                    : 'Tap any of the 7 VIP booths to reassign server'}
+                  {dragAssignState
+                    ? `Drop ${dragAssignState.server.name} onto a booth or center INTERPOL`
+                    : highlightedServerKey
+                      ? `Showing ${resolveFloorServer(highlightedServerKey).name}'s booths`
+                      : 'Drag a server onto a booth or tap any booth to reassign'}
                 </span>
               </div>
 
@@ -1719,7 +1841,7 @@ export function GmCommandDeck({
                 preserveAspectRatio="xMidYMid meet"
                 role="img"
                 aria-label="Interpol Cebu Mezzanine VIP GM floor map"
-                className="h-full w-auto max-w-full select-none"
+                className="w-full h-full max-w-full max-h-full select-none"
               >
                 <defs>
                   <radialGradient id="gmMezzDjGlow" cx="39%" cy="8%" r="48%">
@@ -1791,17 +1913,57 @@ export function GmCommandDeck({
                   FEMALE CR
                 </text>
 
-                <image
-                  href="/interpol-logo.png"
-                  x="52"
-                  y="198"
-                  width="148"
-                  height="60"
-                  preserveAspectRatio="xMidYMid meet"
-                  opacity="0.35"
-                  aria-label="Interpol"
-                  style={{ pointerEvents: 'none', userSelect: 'none' }}
-                />
+                {/* Center INTERPOL Open Area Drop Zone (Assign All Booths) */}
+                <g data-drop-all="true">
+                  <rect
+                    x="24"
+                    y="168"
+                    width="204"
+                    height="122"
+                    rx="14"
+                    fill={
+                      dragHoverTarget?.kind === 'all'
+                        ? 'rgba(251, 191, 36, 0.22)'
+                        : dragAssignState
+                          ? 'rgba(168, 85, 247, 0.10)'
+                          : 'transparent'
+                    }
+                    stroke={
+                      dragHoverTarget?.kind === 'all'
+                        ? '#FBBF24'
+                        : dragAssignState
+                          ? 'rgba(245, 158, 11, 0.55)'
+                          : 'transparent'
+                    }
+                    strokeWidth={dragHoverTarget?.kind === 'all' ? '2.4' : '1.5'}
+                    strokeDasharray="6 4"
+                  />
+                  {dragAssignState && (
+                    <text
+                      x="126"
+                      y="274"
+                      textAnchor="middle"
+                      fill={dragHoverTarget?.kind === 'all' ? '#FDE68A' : 'rgba(247,220,158,0.85)'}
+                      fontSize="9.5"
+                      fontWeight="800"
+                      letterSpacing="1.2"
+                      style={{ pointerEvents: 'none' }}
+                    >
+                      DROP TO ASSIGN ALL
+                    </text>
+                  )}
+                  <image
+                    href="/interpol-logo.png"
+                    x="52"
+                    y="198"
+                    width="148"
+                    height="60"
+                    preserveAspectRatio="xMidYMid meet"
+                    opacity={dragAssignState ? '0.6' : '0.35'}
+                    aria-label="Interpol"
+                    style={{ pointerEvents: 'none', userSelect: 'none' }}
+                  />
+                </g>
 
                 <line x1="236" y1="84" x2="236" y2="396" stroke="rgba(251,191,36,0.5)" strokeWidth="1.5" />
                 <line x1="265" y1="84" x2="265" y2="366" stroke="rgba(217,70,239,0.58)" strokeWidth="1.8" />
@@ -1887,35 +2049,41 @@ export function GmCommandDeck({
                     highlightedServerKey !== null &&
                     booth.assignedServer.key !== highlightedServerKey;
                   const isSelectedForAssign = quickMapBoothCode === booth.code;
+                  const isDropHovered =
+                    dragHoverTarget?.kind === 'booth' && dragHoverTarget.code === spec.code;
                   const isOwners = spec.code === "OWNER'S TABLE";
 
-                  const fill = isSelectedForAssign
-                    ? 'rgba(229, 184, 105, 0.34)'
-                    : isHighlighted
-                      ? isOwners
-                        ? 'rgba(229, 184, 105, 0.28)'
-                        : 'rgba(168, 85, 247, 0.34)'
-                      : booth.hasPendingPage
-                        ? 'rgba(217, 70, 239, 0.28)'
-                        : isOwners
-                          ? '#161108'
-                          : booth.isSettled
-                            ? 'rgba(16, 185, 129, 0.22)'
-                            : booth.isActive
-                              ? 'rgba(139, 92, 246, 0.22)'
-                              : 'rgba(255, 255, 255, 0.04)';
+                  const fill = isDropHovered
+                    ? 'rgba(251, 191, 36, 0.36)'
+                    : isSelectedForAssign
+                      ? 'rgba(229, 184, 105, 0.34)'
+                      : isHighlighted
+                        ? isOwners
+                          ? 'rgba(229, 184, 105, 0.28)'
+                          : 'rgba(168, 85, 247, 0.34)'
+                        : booth.hasPendingPage
+                          ? 'rgba(217, 70, 239, 0.28)'
+                          : isOwners
+                            ? '#161108'
+                            : booth.isSettled
+                              ? 'rgba(16, 185, 129, 0.22)'
+                              : booth.isActive
+                                ? 'rgba(139, 92, 246, 0.22)'
+                                : 'rgba(255, 255, 255, 0.04)';
 
-                  const stroke = isSelectedForAssign || isHighlighted
-                    ? '#F7DC9E'
-                    : booth.hasPendingPage
-                      ? '#E879F9'
-                      : isOwners
-                        ? '#E5B869'
-                        : booth.isSettled
-                          ? '#34D399'
-                          : booth.isActive
-                            ? '#A855F7'
-                            : 'rgba(168, 85, 247, 0.34)';
+                  const stroke = isDropHovered
+                    ? '#FBBF24'
+                    : isSelectedForAssign || isHighlighted
+                      ? '#F7DC9E'
+                      : booth.hasPendingPage
+                        ? '#E879F9'
+                        : isOwners
+                          ? '#E5B869'
+                          : booth.isSettled
+                            ? '#34D399'
+                            : booth.isActive
+                              ? '#A855F7'
+                              : 'rgba(168, 85, 247, 0.34)';
 
                   const dotFill = booth.hasPendingPage
                     ? '#E879F9'
@@ -1930,9 +2098,10 @@ export function GmCommandDeck({
                   return (
                     <g
                       key={spec.code}
+                      data-drop-booth={spec.code}
                       role="button"
                       tabIndex={0}
-                      aria-label={`${spec.name} assigned to ${booth.assignedServer.name}. Tap to reassign.`}
+                      aria-label={`${spec.name} assigned to ${booth.assignedServer.name}. Tap or drop server to reassign.`}
                       onClick={() =>
                         setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code))
                       }
@@ -1946,6 +2115,7 @@ export function GmCommandDeck({
                       className="cursor-pointer transition-opacity duration-200"
                     >
                       <rect
+                        data-drop-booth={spec.code}
                         x={spec.svgX}
                         y={spec.svgY}
                         width={spec.svgW}
@@ -1954,7 +2124,13 @@ export function GmCommandDeck({
                         fill={fill}
                         stroke={stroke}
                         strokeWidth={
-                          isSelectedForAssign || isHighlighted ? '2.2' : isOwners ? '1.8' : '1.4'
+                          isDropHovered
+                            ? '3.2'
+                            : isSelectedForAssign || isHighlighted
+                              ? '2.2'
+                              : isOwners
+                                ? '1.8'
+                                : '1.4'
                         }
                       />
                       {isOwners && (
@@ -2347,11 +2523,12 @@ export function GmCommandDeck({
                 </div>
               </div>
 
-              {/* Horizontal Scrollable On-Shift Staff Strip */}
+              {/* Horizontal Scrollable On-Shift Staff Strip (Supports Touch Drag-and-Drop onto Floor Map) */}
               <div
                 data-no-drawer-drag="true"
                 onPointerDown={(e) => e.stopPropagation()}
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5"
+                style={{ touchAction: dragAssignState ? 'none' : 'pan-x' }}
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
               >
                 {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
                   const isPaintActive =
@@ -2359,6 +2536,7 @@ export function GmCommandDeck({
                   const isPeekHighlighted =
                     drawerSnap === 'peek' && highlightedServerKey === server.key;
                   const isSelected = isPaintActive || isPeekHighlighted;
+                  const isBeingDragged = dragAssignState?.server.key === server.key;
                   const visibleCodes = assignedCodes.slice(0, 2);
                   const extraCodes = Math.max(0, assignedCodes.length - visibleCodes.length);
 
@@ -2368,16 +2546,21 @@ export function GmCommandDeck({
                       type="button"
                       data-no-drawer-drag="true"
                       aria-pressed={isSelected}
+                      onPointerDown={(e) => handleRosterCardPointerDown(e, server)}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (Date.now() < suppressNextRosterClickRef.current) return;
                         handleStaffStripTap(server.key);
                       }}
-                      className={`shrink-0 flex items-center gap-2.5 pl-2 pr-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
-                        isPaintActive
-                          ? 'ring-2 ring-amber-400 bg-amber-500/10 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
-                          : isPeekHighlighted
-                            ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
-                            : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
+                      style={{ touchAction: dragAssignState ? 'none' : 'pan-x' }}
+                      className={`shrink-0 flex items-center gap-2.5 pl-2 pr-3 py-2 rounded-2xl border text-left transition-all active:scale-95 select-none cursor-grab active:cursor-grabbing ${
+                        isBeingDragged
+                          ? 'opacity-45 scale-95 border-amber-400/70'
+                          : isPaintActive
+                            ? 'ring-2 ring-amber-400 bg-amber-500/10 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
+                            : isPeekHighlighted
+                              ? 'bg-amber-500/18 border-amber-300/70 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
+                              : 'bg-white/[0.045] hover:bg-white/[0.08] border-purple-400/20'
                       }`}
                     >
                       <ServerAvatar
@@ -3555,6 +3738,87 @@ export function GmCommandDeck({
           </div>
         );
       })()}
+      {/* Floating Touch Drag Ghost Avatar */}
+      {dragAssignState && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: `${dragAssignState.currentX}px`,
+            top: `${dragAssignState.currentY}px`,
+          }}
+          className="fixed z-[90] pointer-events-none -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1"
+        >
+          <div className="p-1.5 rounded-full bg-[#120B22]/90 border-2 border-amber-300/85 shadow-[0_0_32px_rgba(251,191,36,0.65)] scale-110">
+            <ServerAvatar
+              server={dragAssignState.server}
+              size="lg"
+              failedAvatars={failedAvatars}
+              onAvatarError={handleAvatarError}
+            />
+          </div>
+          <span className="px-2 py-0.5 rounded bg-black/80 border border-amber-400/45 text-[10px] font-extrabold text-amber-200 whitespace-nowrap shadow-lg">
+            {dragAssignState.server.name}
+          </span>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Drop on Center INTERPOL Open Area (Assign All 7 Booths) */}
+      {confirmAssignAllServer && (() => {
+        const nightLabel =
+          selectedEventNight === 'all'
+            ? 'All Nights'
+            : availableEventNights.find((n) => n.slug === selectedEventNight)?.label ||
+              selectedEventNight;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm Assign All Booths"
+            onClick={() => setConfirmAssignAllServer(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),16px)] bg-black/75 backdrop-blur-md"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[360px] rounded-2xl bg-[#120B22]/95 border border-amber-400/40 p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-4 text-white"
+            >
+              <div className="space-y-1">
+                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
+                  Are You Sure?
+                </span>
+                <h3 className="font-display font-extrabold text-base text-white leading-snug">
+                  Assign all 7 VIP booths to {confirmAssignAllServer.name} for {nightLabel}?
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmAssignAllServer(null)}
+                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-display font-extrabold uppercase tracking-wider text-purple-100 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetServer = confirmAssignAllServer;
+                    setConfirmAssignAllServer(null);
+                    void onAssignSection([...INTERPOL_GM_BOOTH_CODES], targetServer.key);
+                    onToast(
+                      `Assigned all 7 VIP booths to ${targetServer.name}`,
+                      'success'
+                    );
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-midnight text-xs font-display font-extrabold uppercase tracking-wider shadow-[0_6px_20px_rgba(245,158,11,0.35)] transition-colors cursor-pointer"
+                >
+                  Assign All
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Staff Detail Modal (Time Worked, Sales by booking_id, Service Speed, Ratings) */}
       {selectedStaffDetailKey && (() => {
         const stat = serverRosterStats.find((s) => s.server.key === selectedStaffDetailKey);
