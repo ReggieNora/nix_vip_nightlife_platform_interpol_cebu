@@ -3177,10 +3177,10 @@ export function VipPassOverlay({
               {/* EXPANDED BODY: 3D REVERSIBLE FLIP BAR + LIVE TAB / MENU + ENTRY QR CODE */}
               <div
                 aria-hidden={drawerSnap === 'peek' && !isDraggingDrawer}
-                className={`relative flex-1 min-h-0 flex flex-col border-t overflow-hidden transition-opacity duration-200 ${
+                className={`relative flex-1 min-h-0 flex-col border-t overflow-hidden transition-opacity duration-200 ${
                   drawerSnap === 'peek' && !isDraggingDrawer
-                    ? 'opacity-0 pointer-events-none'
-                    : 'opacity-100'
+                    ? 'hidden opacity-0 pointer-events-none'
+                    : 'flex opacity-100'
                 } ${
                   isOwnersTable
                     ? 'border-[#E5B869]/25 bg-[#0E0A05]/85'
