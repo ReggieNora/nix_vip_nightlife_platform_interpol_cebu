@@ -916,47 +916,70 @@ export function StaffPinGate({
     setFailedAvatars((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
   };
 
-  const renderProfileAvatar = (profile: OrbStaffProfile, sizeClass: string, textClass: string) => {
+  const renderRoleIcon = (profile: OrbStaffProfile, iconClassName: string) => {
     if (profile.isSecurity) {
       return (
-        <span
-          className={`${sizeClass} rounded-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center text-white shadow-inner`}
+        <svg
+          className={iconClassName}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
         >
-          <svg
-            className="w-6 h-6 text-white"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          </svg>
-        </span>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
       );
     }
     if (profile.isQrScanner) {
       return (
+        <svg
+          className={iconClassName}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <path d="M14 14h3v3h-3zM20 14v3h-1M14 20h3M20 20h1" />
+        </svg>
+      );
+    }
+    if (profile.isOwner) {
+      return (
+        <svg
+          className={iconClassName}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
+          />
+        </svg>
+      );
+    }
+    return null;
+  };
+
+  const renderProfileAvatar = (profile: OrbStaffProfile, sizeClass: string, textClass: string) => {
+    if (profile.isSecurity || profile.isQrScanner) {
+      return (
         <span
           className={`${sizeClass} rounded-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center text-white shadow-inner`}
         >
-          <svg
-            className="w-6 h-6 text-white"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
-            <path d="M14 14h3v3h-3zM20 14v3h-1M14 20h3M20 20h1" />
-          </svg>
+          {renderRoleIcon(profile, 'w-6 h-6 text-white')}
         </span>
       );
     }
@@ -978,20 +1001,7 @@ export function StaffPinGate({
         <span
           className={`${sizeClass} rounded-full bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-600 flex items-center justify-center shrink-0 text-midnight shadow-inner`}
         >
-          <svg
-            className="w-1/2 h-1/2"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"
-            />
-          </svg>
+          {renderRoleIcon(profile, 'w-1/2 h-1/2')}
         </span>
       );
     }
@@ -1450,6 +1460,12 @@ export function StaffPinGate({
                             }
                             className="w-full h-full object-cover object-center"
                           />
+                        ) : profile.isQrScanner || profile.isSecurity || profile.isOwner ? (
+                          <div
+                            className={`w-full h-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center pb-7`}
+                          >
+                            {renderRoleIcon(profile, 'w-20 h-20 text-white opacity-30 select-none')}
+                          </div>
                         ) : (
                           <div
                             className={`w-full h-full bg-gradient-to-br ${profile.accentGradient} flex items-center justify-center`}
