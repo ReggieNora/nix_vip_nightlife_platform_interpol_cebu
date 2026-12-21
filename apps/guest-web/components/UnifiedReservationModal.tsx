@@ -589,7 +589,11 @@ export function UnifiedReservationModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Interpol VIP Reservation — ${eventNight.promoTitle}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 pt-[calc(env(safe-area-inset-top,0px)+12px)] pb-[calc(env(safe-area-inset-bottom,0px)+12px)] bg-[#05030B]/75 backdrop-blur-2xl"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)',
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center px-2.5 sm:px-4 bg-[#05030B]/75 backdrop-blur-2xl"
     >
       <div className="relative w-full max-w-[420px] h-[min(92dvh,760px)] rounded-xl bg-gradient-to-b from-[#140B28]/95 via-[#0B0617]/98 to-[#07040F]/98 border border-purple-400/30 shadow-[0_24px_80px_rgba(0,0,0,0.92),0_0_40px_rgba(139,92,246,0.18)] flex flex-col overflow-hidden">
         {/* MODAL TOP BAR: ARCHITECTURAL NAVIGATION & STEP TRACKER (ZERO PILLS) */}

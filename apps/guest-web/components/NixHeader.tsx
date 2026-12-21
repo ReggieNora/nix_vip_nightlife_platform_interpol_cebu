@@ -132,10 +132,8 @@ export function NixHeader({
 
   return (
     <header
-      className={`relative z-50 shrink-0 bg-transparent overflow-visible ${
-        isConciergeHeader
-          ? 'px-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] pb-2 min-h-[132px]'
-          : 'px-3 pt-[calc(env(safe-area-inset-top,0px)+14px)] pb-1.5'
+      className={`relative z-50 shrink-0 bg-transparent overflow-visible nix-safe-top ${
+        isConciergeHeader ? 'px-4 pb-2 min-h-[132px]' : 'px-3 pb-1.5'
       }`}
     >
       <div

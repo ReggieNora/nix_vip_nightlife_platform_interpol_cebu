@@ -22,6 +22,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.nix-safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+@media (display-mode: standalone) {
+  .nix-safe-top {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  }
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
