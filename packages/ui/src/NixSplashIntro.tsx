@@ -34,8 +34,24 @@ function shouldShowSplashNow(): boolean {
   }
 }
 
+function readSavedSplashBrandMode(): 'interpol' | 'nix' {
+  if (typeof window === 'undefined') return 'interpol';
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith('nix_demo_brand_mode:')) {
+        if (window.localStorage.getItem(key) === 'nix') return 'nix';
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'interpol';
+}
+
 export function NixSplashIntro({ children }: { children?: ReactNode }) {
   const [phase, setPhase] = useState<SplashPhase>('pulse');
+  const [brandMode, setBrandMode] = useState<'interpol' | 'nix'>('interpol');
   const [flightTarget, setFlightTarget] = useState<{
     dy: number;
     scale: number;
@@ -45,6 +61,7 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
 
   // Immediately skip splash (0ms) on client if already seen in this tab session and ?splash is absent
   useLayoutEffect(() => {
+    setBrandMode(readSavedSplashBrandMode());
     if (!shouldShowSplashNow()) {
       setPhase('done');
     }
@@ -127,8 +144,8 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
             <style>{`
               @keyframes nixSplashPulseScale {
                 0% {
-                  opacity: 0;
-                  transform: translate3d(0, 0, 0) scale(0.86);
+                  opacity: 1;
+                  transform: translate3d(0, 0, 0) scale(0.9);
                 }
                 38% {
                   opacity: 1;
@@ -228,17 +245,19 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                   <span className="nix-subwoofer-ring-2 pointer-events-none absolute left-1/2 top-[22%] w-40 h-40 rounded-full border-2 border-purple-500/40 shadow-[0_0_32px_rgba(168,85,247,0.5)]" />
                 </div>
 
-                {/* Exact White Interpol Emblem */}
+                {/* Active Brand Logo Emblem (Interpol or NIX) */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   ref={splashLogoRef}
-                  src="/interpol-logo.png"
-                  alt="Interpol"
-                  width={288}
-                  height={130}
+                  src={brandMode === 'nix' ? '/assets/nix-logo.png' : '/interpol-logo.png'}
+                  alt={brandMode === 'nix' ? 'NIX Venue Intelligence' : 'Interpol'}
+                  width={brandMode === 'nix' ? 220 : 288}
+                  height={brandMode === 'nix' ? 288 : 130}
                   loading="eager"
                   decoding="sync"
-                  className="w-56 sm:w-72 h-auto object-contain relative z-10 select-none pointer-events-none"
+                  className={`${
+                    brandMode === 'nix' ? 'h-28 sm:h-32 w-auto' : 'w-56 sm:w-72 h-auto'
+                  } object-contain relative z-10 select-none pointer-events-none`}
                 />
 
                 {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out in 150ms on 'flying') */}
