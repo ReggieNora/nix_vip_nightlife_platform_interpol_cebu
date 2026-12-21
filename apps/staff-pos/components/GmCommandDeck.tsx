@@ -73,7 +73,7 @@ type AssignmentTarget =
   | { kind: 'booth'; code: string; label: string }
   | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
 
-const DRAWER_PEEK_HEIGHT = 122;
+const DRAWER_PEEK_HEIGHT = 114;
 const NIX_PLATFORM_FEE_RATE = 0.025;
 
 const UNASSIGNED_SERVER_PROFILE: FloorServerProfile = {
@@ -1447,14 +1447,14 @@ export function GmCommandDeck({
       {/* =================================================================== */}
       <div
         aria-hidden={drawerSnap === 'expanded' && !isDragging}
-        className={`absolute inset-x-0 top-0 bottom-[126px] z-10 flex flex-col items-center justify-center bg-transparent ${
+        className={`absolute inset-x-0 top-0 bottom-[114px] z-10 flex flex-col items-center justify-center bg-transparent ${
           stageMode === 'map' ? 'px-2 pt-0.5 pb-1' : 'px-4'
         }`}
       >
-        {/* STAGE VIEWPORT (Fixed 308px for Orb, Full Available Flex Height for Floor Map) */}
+        {/* STAGE VIEWPORT (Compact 252px for Orb, Full Available Flex Height for Floor Map) */}
         <div
           className={`relative w-full flex items-center justify-center ${
-            stageMode === 'map' ? 'flex-1 min-h-0 h-full' : 'h-[308px] min-h-[308px]'
+            stageMode === 'map' ? 'flex-1 min-h-0 h-full' : 'h-[252px] sm:h-[264px]'
           }`}
         >
           {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
@@ -2336,7 +2336,7 @@ export function GmCommandDeck({
             }
           }}
           className={`${
-            stageMode === 'map' ? 'mt-1.5 mb-0.5' : 'mt-4'
+            stageMode === 'map' ? 'mt-1.5 mb-0.5' : 'mt-2'
           } shrink-0 inline-flex items-center justify-center gap-1.5 min-w-[118px] px-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-amber-500/15 active:scale-95 border border-amber-300/30 text-[11px] font-bold tracking-wide text-amber-100/90 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-all`}
         >
           {stageMode === 'volume' ? (
@@ -2397,10 +2397,10 @@ export function GmCommandDeck({
           onPointerCancel={handleDrawerPointerEnd}
           onClick={handleDrawerHandleClick}
           style={{ touchAction: 'none', userSelect: 'none' }}
-          className="shrink-0 pt-2.5 pb-[max(env(safe-area-inset-bottom),12px)] cursor-grab active:cursor-grabbing select-none"
+          className="shrink-0 pt-2 pb-[max(env(safe-area-inset-bottom),8px)] cursor-grab active:cursor-grabbing select-none"
         >
           {/* Centered Gold-Tinted Pill Grab Handle */}
-          <div className="flex justify-center pb-2">
+          <div className="flex justify-center pb-1.5">
             <span className="w-10 h-1 rounded-full bg-amber-300/40" aria-hidden="true" />
           </div>
 
