@@ -2736,42 +2736,69 @@ export function GmCommandDeck({
                       )
                     );
                     return (
-                      <div className="space-y-1.5">
-                        {visibleSellers.map((item, idx) => {
-                          const val = velocitySortBy === 'units' ? item.units : item.revenue;
-                          const targetPct = Math.max(4, Math.round((val / maxValue) * 100));
-                          const widthPct = velocityBarsReady ? targetPct : 0;
-                          return (
-                            <div
-                              key={`${item.name}-${idx}`}
-                              className="relative overflow-hidden rounded-xl bg-midnight/85 border border-purple-500/15 px-3 py-2 text-xs tabular-nums"
-                            >
-                              <div
-                                aria-hidden="true"
-                                style={{ width: `${widthPct}%` }}
-                                className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-amber-500/28 via-amber-400/18 to-purple-500/15 border-r border-amber-400/40 transition-all duration-700 ease-out"
-                              />
-                              <div className="relative z-10 flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span className="text-[10px] font-extrabold text-amber-300 w-5 shrink-0">
-                                    #{idx + 1}
-                                  </span>
-                                  <span className="font-semibold text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      <div>
+                        {/* Dedicated Animated Horizontal Bar Graph */}
+                        <div className="space-y-2.5 pt-1">
+                          {visibleSellers.map((item, idx) => {
+                            const val = velocitySortBy === 'units' ? item.units : item.revenue;
+                            const pct = Math.max(4, Math.round((val / maxValue) * 100));
+                            const valueLabel =
+                              velocitySortBy === 'units'
+                                ? `${item.units}×`
+                                : formatPhpCurrency(item.revenue);
+                            return (
+                              <div key={`bar-${item.name}-${idx}`} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                                  <span className="font-semibold text-purple-100 truncate">
                                     {item.name}
                                   </span>
+                                  <span className="font-bold text-amber-300 shrink-0">
+                                    {valueLabel}
+                                  </span>
                                 </div>
-                                <div className="flex items-center gap-3 shrink-0">
-                                  <span className="text-[11px] font-bold text-purple-100/90">
-                                    {item.units}×
-                                  </span>
-                                  <span className="font-display font-extrabold text-emerald-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                                    {formatPhpCurrency(item.revenue)}
-                                  </span>
+                                <div className="w-full h-3 rounded-full bg-black/45 border border-white/10 overflow-hidden">
+                                  <div
+                                    style={{
+                                      width: `${velocityBarsReady ? pct : 0}%`,
+                                      background:
+                                        'linear-gradient(90deg, #f59e0b 0%, #fbbf24 60%, #fde68a 100%)',
+                                      height: '100%',
+                                      borderRadius: '9999px',
+                                      transition: 'width 700ms cubic-bezier(0.22, 1, 0.36, 1)',
+                                    }}
+                                  />
                                 </div>
                               </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Clean Written Summary List Below */}
+                        <div className="mt-5 pt-4 border-t border-white/10 space-y-1.5">
+                          {visibleSellers.map((item, idx) => (
+                            <div
+                              key={`row-${item.name}-${idx}`}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs tabular-nums"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[10px] font-extrabold text-amber-300/90 w-5 shrink-0">
+                                  #{idx + 1}
+                                </span>
+                                <span className="font-semibold text-white truncate">
+                                  {item.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0">
+                                <span className="text-[11px] font-bold text-purple-200/85">
+                                  {item.units}×
+                                </span>
+                                <span className="font-display font-extrabold text-emerald-300">
+                                  {formatPhpCurrency(item.revenue)}
+                                </span>
+                              </div>
                             </div>
-                          );
-                        })}
+                          ))}
+                        </div>
                       </div>
                     );
                   })()
