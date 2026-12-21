@@ -144,9 +144,11 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
               {
                 '--flight-dy': `${flightTarget.dy}px`,
                 '--flight-scale': `${flightTarget.scale.toFixed(4)}`,
+                paddingTop: 'env(safe-area-inset-top, 0px)',
+                paddingBottom: 'env(safe-area-inset-bottom, 0px)',
               } as CSSProperties
             }
-            className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center overflow-hidden"
+            className="fixed inset-0 h-[100dvh] w-full z-50 pointer-events-none flex flex-col items-center justify-center overflow-hidden"
           >
             <style>{`
               @keyframes nixSplashPulseScale {
@@ -247,9 +249,9 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                     isFlying ? 'opacity-0' : 'opacity-100'
                   }`}
                 >
-                  <span className="nix-volumetric-globe pointer-events-none absolute left-1/2 top-[22%] w-44 h-44 rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.72)_0%,rgba(168,85,247,0.58)_38%,rgba(124,58,237,0.28)_64%,transparent_76%)] blur-md" />
-                  <span className="nix-subwoofer-ring-1 pointer-events-none absolute left-1/2 top-[22%] w-40 h-40 rounded-full border-2 border-amber-400/50 shadow-[0_0_28px_rgba(251,191,36,0.55)]" />
-                  <span className="nix-subwoofer-ring-2 pointer-events-none absolute left-1/2 top-[22%] w-40 h-40 rounded-full border-2 border-purple-500/40 shadow-[0_0_32px_rgba(168,85,247,0.5)]" />
+                  <span className="nix-volumetric-globe pointer-events-none absolute left-1/2 top-1/2 w-44 h-44 rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.72)_0%,rgba(168,85,247,0.58)_38%,rgba(124,58,237,0.28)_64%,transparent_76%)] blur-md" />
+                  <span className="nix-subwoofer-ring-1 pointer-events-none absolute left-1/2 top-1/2 w-40 h-40 rounded-full border-2 border-amber-400/50 shadow-[0_0_28px_rgba(251,191,36,0.55)]" />
+                  <span className="nix-subwoofer-ring-2 pointer-events-none absolute left-1/2 top-1/2 w-40 h-40 rounded-full border-2 border-purple-500/40 shadow-[0_0_32px_rgba(168,85,247,0.5)]" />
                 </div>
 
                 {/* Active Brand Logo Emblem (Interpol or NIX) */}
@@ -273,7 +275,7 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
 
                 {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out in 150ms on 'flying') */}
                 <div
-                  className={`absolute top-full mt-5 flex flex-col items-center gap-2.5 transition-opacity duration-150 ease-out ${
+                  className={`absolute top-full mt-3 flex flex-col items-center gap-2 transition-opacity duration-150 ease-out ${
                     isFlying ? 'opacity-0' : 'opacity-100'
                   }`}
                 >
