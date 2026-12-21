@@ -1444,10 +1444,16 @@ export function GmCommandDeck({
       {/* =================================================================== */}
       <div
         aria-hidden={drawerSnap === 'expanded' && !isDragging}
-        className="absolute inset-x-0 top-0 bottom-[128px] z-10 flex flex-col items-center justify-center px-4 bg-transparent"
+        className={`absolute inset-x-0 top-0 bottom-[126px] z-10 flex flex-col items-center justify-center bg-transparent ${
+          stageMode === 'map' ? 'px-2 pt-0.5 pb-1' : 'px-4'
+        }`}
       >
-        {/* FIXED-HEIGHT STAGE VIEWPORT (LOCKS TOGGLE PILL TO IDENTICAL COORDINATES) */}
-        <div className="relative w-full h-[308px] min-h-[308px] flex items-center justify-center">
+        {/* STAGE VIEWPORT (Fixed 308px for Orb, Full Available Flex Height for Floor Map) */}
+        <div
+          className={`relative w-full flex items-center justify-center ${
+            stageMode === 'map' ? 'flex-1 min-h-0 h-full' : 'h-[308px] min-h-[308px]'
+          }`}
+        >
           {/* MODE A: RICH SOLID AMBER OWNER KPI HERO ORB (SWIPEABLE + TAP TO CYCLE) */}
           <div
             onWheel={handleOrbWheel}
@@ -1802,7 +1808,7 @@ export function GmCommandDeck({
 
           {/* MODE B: INTERACTIVE DARK-OBSIDIAN MEZZANINE VIP ARCHITECTURAL FLOOR MAP */}
           <div
-            className={`absolute inset-0 flex flex-col items-center justify-center px-1 pt-0.5 pb-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute inset-0 flex flex-col items-center justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               stageMode === 'map'
                 ? 'opacity-100 scale-100 pointer-events-auto'
                 : 'opacity-0 scale-95 pointer-events-none'
@@ -1810,11 +1816,11 @@ export function GmCommandDeck({
           >
             {/* Clean Floor Map Header */}
             <div className="w-full flex items-center justify-between gap-2 mb-1 px-1 shrink-0">
-              <div className="min-w-0">
-                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
+              <div className="min-w-0 leading-tight">
+                <span className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
                   Mezzanine VIP Floor Map
                 </span>
-                <span className="text-[10.5px] text-purple-200/75 truncate block">
+                <span className="text-[10px] text-purple-200/75 truncate block">
                   {dragAssignState
                     ? `Drop ${dragAssignState.server.name} onto a booth or center INTERPOL`
                     : highlightedServerKey
@@ -2322,7 +2328,9 @@ export function GmCommandDeck({
               setStageMode('volume');
             }
           }}
-          className="mt-4 inline-flex items-center justify-center gap-1.5 min-w-[118px] px-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-amber-500/15 active:scale-95 border border-amber-300/30 text-[11px] font-bold tracking-wide text-amber-100/90 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-all"
+          className={`${
+            stageMode === 'map' ? 'mt-1.5 mb-0.5' : 'mt-4'
+          } shrink-0 inline-flex items-center justify-center gap-1.5 min-w-[118px] px-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-amber-500/15 active:scale-95 border border-amber-300/30 text-[11px] font-bold tracking-wide text-amber-100/90 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-all`}
         >
           {stageMode === 'volume' ? (
             <>
