@@ -27,7 +27,7 @@ import { NixNotificationToast } from '@nix/ui/pwa';
 import { formatPHP } from '@/lib/mock-data';
 import type { BoothZone, ConfirmedBooking } from '@/lib/types';
 
-const DRAWER_PEEK_HEIGHT = 144;
+const DRAWER_PEEK_HEIGHT = 114;
 const RADIAL_HOLD_MS = 300;
 const RADIAL_CHARGE_RING_RADIUS = 102;
 const RADIAL_CHARGE_RING_CIRCUMFERENCE = 2 * Math.PI * RADIAL_CHARGE_RING_RADIUS;
@@ -1958,7 +1958,7 @@ export function VipPassOverlay({
         {/* LAYER 1: ULTRA-CLEAN AMBIENT STAGE — UNIFIED HERO ORB + BOTTOM DELIVERED STRIP */}
         <div
           aria-hidden={drawerSnap === 'expanded' && !isDraggingDrawer}
-          className="absolute inset-0 z-10 flex flex-col items-center justify-between px-5 pt-2 pb-[132px] text-center bg-transparent"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-5 pt-2 pb-[114px] text-center bg-transparent"
         >
           {/* Main Centered Hero Orb */}
           {(() => {
@@ -3003,7 +3003,7 @@ export function VipPassOverlay({
           return (
             <div
               style={{ transform: drawerTransform }}
-              className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden pb-[max(env(safe-area-inset-bottom),12px)] ${
+              className={`absolute inset-x-0 top-1.5 bottom-0 z-20 flex flex-col rounded-t-[28px] border-t border-x overflow-hidden pb-[max(env(safe-area-inset-bottom),8px)] ${
                 isOwnersTable
                   ? 'bg-gradient-to-b from-[#1F170B] via-[#120D06] to-midnight border-[#E5B869]/45 shadow-[0_-18px_52px_rgba(0,0,0,0.88),0_-2px_28px_rgba(229,184,105,0.18)]'
                   : 'bg-gradient-to-b from-[#170e2c] via-plum to-midnight border-purple-400/35 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(168,85,247,0.2)]'
@@ -3033,10 +3033,14 @@ export function VipPassOverlay({
                     setDrawerSnap((prev) => (prev === 'expanded' ? 'peek' : 'expanded'));
                   }
                 }}
-                className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-4 pt-2.5 pb-3.5 bg-gradient-to-b from-white/[0.04] to-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-400/70"
+                className={`shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-4 pt-2 ${
+                  drawerSnap === 'peek'
+                    ? 'pb-[max(env(safe-area-inset-bottom),10px)]'
+                    : 'pb-2.5'
+                } bg-gradient-to-b from-white/[0.04] to-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-400/70`}
               >
                 {/* Sleek Centered Pill Grab Handle */}
-                <div className="flex justify-center pb-2.5">
+                <div className="flex justify-center pb-1.5">
                   <span
                     className={`w-10 h-1 rounded-full ${
                       isOwnersTable ? 'bg-[#E5B869]/60' : 'bg-purple-400/40'
@@ -3124,7 +3128,7 @@ export function VipPassOverlay({
                   className={`overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     drawerSnap === 'expanded'
                       ? 'max-h-0 opacity-0 mt-0 pointer-events-none'
-                      : 'max-h-14 opacity-100 mt-2.5'
+                      : 'max-h-14 opacity-100 mt-2'
                   }`}
                 >
                   <div className="space-y-1">
@@ -3172,7 +3176,12 @@ export function VipPassOverlay({
 
               {/* EXPANDED BODY: 3D REVERSIBLE FLIP BAR + LIVE TAB / MENU + ENTRY QR CODE */}
               <div
-                className={`relative flex-1 min-h-0 flex flex-col border-t overflow-hidden ${
+                aria-hidden={drawerSnap === 'peek' && !isDraggingDrawer}
+                className={`relative flex-1 min-h-0 flex flex-col border-t overflow-hidden transition-opacity duration-200 ${
+                  drawerSnap === 'peek' && !isDraggingDrawer
+                    ? 'opacity-0 pointer-events-none'
+                    : 'opacity-100'
+                } ${
                   isOwnersTable
                     ? 'border-[#E5B869]/25 bg-[#0E0A05]/85'
                     : 'border-purple-500/15 bg-midnight/45'
