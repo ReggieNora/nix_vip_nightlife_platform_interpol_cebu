@@ -61,6 +61,7 @@ import {
 } from './CustomerTabModal';
 import { GmCommandDeck } from './GmCommandDeck';
 import { NixMasterConsole } from './NixMasterConsole';
+import { NixBrandLogo } from './NixBrandLogo';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerOnboardingWizard } from './OwnerOnboardingWizard';
 import { OwnerPinModal } from './OwnerPinModal';
@@ -507,6 +508,10 @@ export function StaffPosApp() {
   const [liveBookings, setLiveBookings] = useState<Array<Record<string, unknown>>>([]);
   const [liveBookingDrinkTotals, setLiveBookingDrinkTotals] = useState<Record<string, number>>({});
   const [selectedEventNight, setSelectedEventNight] = useState<string>('all');
+  const [brandMode, setBrandMode] = useState<'interpol' | 'nix'>('interpol');
+  const brandSyncChannelRef = useRef<ReturnType<
+    NonNullable<ReturnType<typeof createNixSupabaseClient>>['channel']
+  > | null>(null);
   const hasExplicitNightSelectionRef = useRef(false);
   const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(
     () => Boolean(initialDeviceSession?.isOwner) || hasSavedOAuthSession
@@ -1613,6 +1618,61 @@ export function StaffPosApp() {
       void supabase.removeChannel(channel);
     };
   }, [liveBookings, scopedVenueId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const savedBrand = window.localStorage.getItem(`nix_demo_brand_mode:${scopedVenueId}`);
+      setBrandMode(savedBrand === 'nix' ? 'nix' : 'interpol');
+    } catch {
+      setBrandMode('interpol');
+    }
+  }, [scopedVenueId]);
+
+  useEffect(() => {
+    const supabase = createNixSupabaseClient();
+    if (!supabase) return;
+    const channel = supabase
+      .channel(`venue-sync:${scopedVenueId}`)
+      .on('broadcast', { event: 'brand_mode' }, (msg) => {
+        const nextMode = msg.payload?.brandMode === 'nix' ? 'nix' : 'interpol';
+        setBrandMode(nextMode);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(`nix_demo_brand_mode:${scopedVenueId}`, nextMode);
+          } catch {
+            // Ignore
+          }
+        }
+      })
+      .subscribe();
+    brandSyncChannelRef.current = channel;
+    return () => {
+      brandSyncChannelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [scopedVenueId]);
+
+  const handleToggleBrandMode = useCallback(
+    (nextMode: 'interpol' | 'nix') => {
+      setBrandMode(nextMode);
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(`nix_demo_brand_mode:${scopedVenueId}`, nextMode);
+        } catch {
+          // Ignore
+        }
+      }
+      if (brandSyncChannelRef.current) {
+        void brandSyncChannelRef.current.send({
+          type: 'broadcast',
+          event: 'brand_mode',
+          payload: { brandMode: nextMode },
+        });
+      }
+    },
+    [scopedVenueId]
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -3112,6 +3172,7 @@ export function StaffPosApp() {
             resetNonce={pinGateResetNonce}
             attendanceRecords={attendanceRecords}
             isDemoVenue={isDemoVenue}
+            brandMode={brandMode}
             venueId={scopedVenueId}
             venueMembers={tenantMembers.filter((m) => m.venue_id === scopedVenueId)}
             gmMembers={tenantMembers.filter(
@@ -3240,6 +3301,16 @@ export function StaffPosApp() {
                         NIX MASTER
                       </h1>
                     </div>
+                  ) : brandMode === 'nix' ? (
+                    <h1 className="leading-none flex items-center justify-center py-0.5">
+                      <div
+                        data-header-logo
+                        style={{ transform: 'translateZ(0)', willChange: 'opacity' }}
+                        className={isSplashActive ? 'opacity-0 pointer-events-none' : 'opacity-100'}
+                      >
+                        <NixBrandLogo variant="header" />
+                      </div>
+                    </h1>
                   ) : isDemoVenue ? (
                     <h1 className="leading-none flex items-center justify-center">
                       <img
@@ -3290,8 +3361,12 @@ export function StaffPosApp() {
                     {isSuperAdmin && superAdminMode === 'master'
                       ? oauthUserEmail || 'Super-Admin'
                       : isSuperAdmin && superAdminMode === 'sandbox'
-                        ? 'Interpol Demo Sandbox • Owner Mode'
-                        : staffName}
+                        ? brandMode === 'nix'
+                          ? 'NIX Demo Venue • Owner Mode'
+                          : 'Interpol Demo Sandbox • Owner Mode'
+                        : brandMode === 'nix'
+                          ? `${staffName} • NIX Venue Intelligence`
+                          : staffName}
                   </p>
                   {isSuperAdmin && (
                     <div className="mt-2 inline-grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0D071B]/90 border border-amber-300/35">
@@ -3514,6 +3589,36 @@ export function StaffPosApp() {
                               {tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
                             </span>
                           </button>
+
+                          <div className="px-3 py-2 rounded-xl flex items-center justify-between gap-2 bg-white/[0.03] border border-purple-400/20 mt-1">
+                            <span className="text-[11px] font-bold text-purple-100">
+                              Demo Brand
+                            </span>
+                            <div className="inline-grid grid-cols-2 p-0.5 rounded-lg bg-[#0D071B] border border-purple-400/30 text-[9.5px] font-extrabold uppercase tracking-wider">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBrandMode('interpol')}
+                                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                                  brandMode === 'interpol'
+                                    ? 'bg-amber-400 text-midnight'
+                                    : 'text-purple-200/75 hover:text-white'
+                                }`}
+                              >
+                                Interpol
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBrandMode('nix')}
+                                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                                  brandMode === 'nix'
+                                    ? 'bg-violet-500 text-white'
+                                    : 'text-purple-200/75 hover:text-white'
+                                }`}
+                              >
+                                NIX
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       )}
 
@@ -4402,6 +4507,7 @@ export function StaffPosApp() {
             {activeTab === 'owner' && ownerUnlocked && (
               <GmCommandDeck
                 venueId={scopedVenueId}
+                brandMode={brandMode}
                 tablesWithLiveSpend={managementTablesWithLiveSpend}
                 availableEventNights={availableEventNights}
                 selectedEventNight={selectedEventNight}

@@ -22,6 +22,7 @@ import {
   type VenueShiftStatus,
 } from '@nix/database';
 import type { CompDiscountRequest } from './compRequests';
+import { NixMapWatermarkSvg } from './NixBrandLogo';
 import type { StaffShiftRow } from './staffAttendance';
 import { resolveShiftVenueUuid } from './staffAttendance';
 import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
@@ -30,6 +31,7 @@ import { SuperAdminTenantsPanel } from './SuperAdminTenantsPanel';
 
 interface GmCommandDeckProps {
   venueId?: string;
+  brandMode?: 'interpol' | 'nix';
   tablesWithLiveSpend: StaffBoothViewModel[];
   availableEventNights?: Array<{ slug: string; label: string }>;
   selectedEventNight?: string;
@@ -138,6 +140,7 @@ function ServerAvatar({
 
 export function GmCommandDeck({
   venueId = 'interpol-cebu',
+  brandMode = 'interpol',
   tablesWithLiveSpend,
   availableEventNights = [],
   selectedEventNight = 'all',
@@ -1958,17 +1961,21 @@ export function GmCommandDeck({
                       DROP TO ASSIGN ALL
                     </text>
                   )}
-                  <image
-                    href="/interpol-logo.png"
-                    x="52"
-                    y="198"
-                    width="148"
-                    height="60"
-                    preserveAspectRatio="xMidYMid meet"
-                    opacity={dragAssignState ? '0.6' : '0.35'}
-                    aria-label="Interpol"
-                    style={{ pointerEvents: 'none', userSelect: 'none' }}
-                  />
+                  {brandMode === 'nix' ? (
+                    <NixMapWatermarkSvg opacity={dragAssignState ? 0.65 : 0.45} />
+                  ) : (
+                    <image
+                      href="/interpol-logo.png"
+                      x="52"
+                      y="198"
+                      width="148"
+                      height="60"
+                      preserveAspectRatio="xMidYMid meet"
+                      opacity={dragAssignState ? '0.6' : '0.35'}
+                      aria-label="Interpol"
+                      style={{ pointerEvents: 'none', userSelect: 'none' }}
+                    />
+                  )}
                 </g>
 
                 <line x1="236" y1="84" x2="236" y2="396" stroke="rgba(251,191,36,0.5)" strokeWidth="1.5" />
