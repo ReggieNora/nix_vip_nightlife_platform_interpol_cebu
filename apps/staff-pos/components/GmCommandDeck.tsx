@@ -187,6 +187,7 @@ export function GmCommandDeck({
   const [kpiIndex, setKpiIndex] = useState<number>(0);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
+  const [selectedStaffDetailKey, setSelectedStaffDetailKey] = useState<FloorServerKey | null>(null);
   const [velocitySortBy, setVelocitySortBy] = useState<'revenue' | 'units'>('revenue');
   const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
   const [staffShifts, setStaffShifts] = useState<StaffShiftRow[]>([]);
@@ -2641,7 +2642,7 @@ export function GmCommandDeck({
                     : 'text-purple-200/75 hover:text-white'
                 }`}
               >
-                Time &amp; Velocity
+                Velocity
               </button>
               {isSuperAdmin && (
                 <button
@@ -2664,141 +2665,6 @@ export function GmCommandDeck({
 
           {drawerTab === 'velocity' && (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-3">
-              {/* Staff Attendance & Hours (Supabase staff_shifts) */}
-              <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
-                    Staff Attendance &amp; Hours
-                  </span>
-                  <span className="text-[11px] font-bold text-emerald-300 tabular-nums">
-                    {staffShifts.filter((s) => !s.clock_out_at).length} On Shift
-                  </span>
-                </div>
-
-                {staffShifts.length === 0 ? (
-                  <p className="text-xs text-purple-200/65">
-                    No shift logs recorded for this night yet.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {staffShifts.map((shift) => {
-                      const isOnShift = !shift.clock_out_at;
-                      const inMs = new Date(shift.clock_in_at).getTime();
-                      const outMs = shift.clock_out_at
-                        ? new Date(shift.clock_out_at).getTime()
-                        : clockNowMs;
-                      const diffMins =
-                        Number.isFinite(inMs) && Number.isFinite(outMs)
-                          ? Math.max(0, Math.floor((outMs - inMs) / 60_000))
-                          : 0;
-                      const hrs = Math.floor(diffMins / 60);
-                      const mins = diffMins % 60;
-                      const durationLabel = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-                      const manilaFmt = new Intl.DateTimeFormat('en-PH', {
-                        timeZone: 'Asia/Manila',
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      });
-                      const clockInLabel = Number.isFinite(inMs)
-                        ? manilaFmt.format(new Date(inMs))
-                        : '—';
-                      const clockOutLabel =
-                        shift.clock_out_at && Number.isFinite(outMs)
-                          ? manilaFmt.format(new Date(outMs))
-                          : null;
-
-                      return (
-                        <div
-                          key={shift.id}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-display font-extrabold text-white truncate">
-                                {shift.staff_name}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider border ${
-                                  isOnShift
-                                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
-                                    : 'bg-white/5 border-white/15 text-purple-200/70'
-                                }`}
-                              >
-                                {isOnShift ? 'On Shift' : 'Clocked Out'}
-                              </span>
-                            </div>
-                            <span className="text-[10.5px] text-purple-300/75 tabular-nums block mt-0.5">
-                              In {clockInLabel}
-                              {clockOutLabel ? ` • Out ${clockOutLabel}` : ''}
-                            </span>
-                          </div>
-                          <span className="font-bold text-amber-200 tabular-nums shrink-0">
-                            {durationLabel}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Time Tracking Card */}
-              <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
-                    Time Tracking
-                  </span>
-                  <span className="text-[11px] font-bold text-amber-300 tabular-nums">
-                    Avg Delivery: {avgDeliveryOverallLabel}
-                  </span>
-                </div>
-
-                {activeTableDurations.length === 0 ? (
-                  <p className="text-xs text-purple-200/65">
-                    No checked-in tables for this night yet.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {activeTableDurations.map((row) => (
-                      <div
-                        key={row.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-display font-extrabold text-white">
-                            {row.code}
-                          </span>
-                          <span className="ml-2 text-[11px] text-purple-300/75 truncate">
-                            {row.guestName}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          {row.isIdle && (
-                            <span className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-500/20 text-[9.5px] font-extrabold uppercase tracking-wider text-amber-200">
-                              Idle ({row.idleLabel})
-                            </span>
-                          )}
-                          <span className="font-bold text-emerald-300">{row.elapsedLabel}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {avgDeliveryByServer.length > 0 && (
-                  <div className="pt-2 border-t border-purple-500/15 flex flex-wrap gap-1.5">
-                    {avgDeliveryByServer.map((s) => (
-                      <span
-                        key={s.serverName}
-                        className="px-2 py-1 rounded-lg bg-white/[0.04] border border-purple-500/20 text-[10px] text-purple-100 tabular-nums"
-                      >
-                        {s.serverName}: <strong className="text-amber-200">{s.avgLabel}</strong> ({s.count})
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               {/* Velocity Report ("Top Sellers") */}
               <div className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -3017,63 +2883,117 @@ export function GmCommandDeck({
           {drawerTab === 'ratings' && (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-2.5">
               {serverRosterStats.map(
-                ({ server, assignedCodes, salesPhp, closedBoothsCount, ratingSummary }) => (
-                  <div
-                    key={server.key}
-                    className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <ServerAvatar
-                        server={server}
-                        size="lg"
-                        failedAvatars={failedAvatars}
-                        onAvatarError={handleAvatarError}
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-display font-extrabold text-sm text-white truncate">
-                            {server.name}
-                          </h3>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/12 border border-amber-400/30 text-[11px] font-extrabold text-amber-300 tabular-nums">
-                            ★ {ratingSummary.average.toFixed(2)}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-purple-200/75 mt-0.5 truncate">
-                          {server.role} • {ratingSummary.count} ratings
-                          {ratingSummary.liveCount > 0 && (
-                            <span className="text-emerald-300 font-semibold">
-                              {' '}
-                              (+{ratingSummary.liveCount} tonight)
-                            </span>
-                          )}
-                        </p>
-                        <div className="mt-1.5 flex items-center flex-wrap gap-1">
-                          {assignedCodes.length > 0 ? (
-                            assignedCodes.map((code) => (
-                              <span
-                                key={code}
-                                className="px-1.5 py-0.5 rounded-md bg-purple-500/20 text-[9px] font-bold text-purple-200"
-                              >
-                                {code}
+                ({ server, assignedCodes, salesPhp, closedBoothsCount, ratingSummary }) => {
+                  const sFull = server.fullName.trim().toLowerCase();
+                  const sName = server.name.trim().toLowerCase();
+                  const sFirst = sFull.split(/[\s(]+/)[0] || sName;
+                  const matchingShifts = staffShifts.filter((sh) => {
+                    const raw = sh.staff_name.trim().toLowerCase();
+                    if (!raw) return false;
+                    if (raw === sFull || raw === sName) return true;
+                    const rawFirst = raw.split(/[\s(]+/)[0] || raw;
+                    return Boolean(sFirst && rawFirst === sFirst);
+                  });
+                  const openShift = matchingShifts.find((sh) => !sh.clock_out_at);
+                  const latestShift = openShift ?? matchingShifts[0] ?? null;
+                  const totalWorkedMins = matchingShifts.reduce((acc, sh) => {
+                    const inMs = new Date(sh.clock_in_at).getTime();
+                    const outMs = sh.clock_out_at
+                      ? new Date(sh.clock_out_at).getTime()
+                      : clockNowMs;
+                    if (!Number.isFinite(inMs) || !Number.isFinite(outMs)) return acc;
+                    return acc + Math.max(0, Math.floor((outMs - inMs) / 60_000));
+                  }, 0);
+                  const workedHrs = Math.floor(totalWorkedMins / 60);
+                  const workedMins = totalWorkedMins % 60;
+                  const workedLabel =
+                    matchingShifts.length > 0
+                      ? workedHrs > 0
+                        ? `${workedHrs}h ${workedMins}m`
+                        : `${workedMins}m`
+                      : null;
+
+                  return (
+                    <div
+                      key={server.key}
+                      className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <ServerAvatar
+                          server={server}
+                          size="lg"
+                          failedAvatars={failedAvatars}
+                          onAvatarError={handleAvatarError}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedStaffDetailKey(server.key)}
+                              className="font-display font-extrabold text-sm text-white hover:text-amber-300 underline decoration-purple-400/40 underline-offset-2 truncate cursor-pointer transition-colors text-left"
+                            >
+                              {server.name}
+                            </button>
+                            {ratingSummary.count > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/12 border border-amber-400/30 text-[11px] font-extrabold text-amber-300 tabular-nums">
+                                ★ {ratingSummary.average.toFixed(2)}
                               </span>
-                            ))
-                          ) : (
-                            <span className="text-[10px] text-purple-300/55">No assigned tables</span>
-                          )}
+                            )}
+                            {latestShift && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider border ${
+                                  openShift
+                                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                                    : 'bg-white/5 border-white/15 text-purple-200/70'
+                                }`}
+                              >
+                                {openShift ? 'On Shift' : 'Clocked Out'}
+                                {workedLabel ? ` • ${workedLabel}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-purple-200/75 mt-0.5 truncate">
+                            {server.role} •{' '}
+                            {ratingSummary.count > 0
+                              ? `${ratingSummary.count} ratings`
+                              : 'No ratings yet'}
+                            {ratingSummary.liveCount > 0 && (
+                              <span className="text-emerald-300 font-semibold">
+                                {' '}
+                                (+{ratingSummary.liveCount} tonight)
+                              </span>
+                            )}
+                          </p>
+                          <div className="mt-1.5 flex items-center flex-wrap gap-1">
+                            {assignedCodes.length > 0 ? (
+                              assignedCodes.map((code) => (
+                                <span
+                                  key={code}
+                                  className="px-1.5 py-0.5 rounded-md bg-purple-500/20 text-[9px] font-bold text-purple-200"
+                                >
+                                  {code}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[10px] text-purple-300/55">
+                                No assigned tables
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="text-right shrink-0 tabular-nums">
-                      <span className="font-display font-extrabold text-sm text-white block">
-                        {formatPhpCurrency(salesPhp)}
-                      </span>
-                      <span className="text-[10px] font-semibold text-emerald-300/90 block mt-0.5">
-                        {closedBoothsCount} closed tonight
-                      </span>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <span className="font-display font-extrabold text-sm text-white block">
+                          {formatPhpCurrency(salesPhp)}
+                        </span>
+                        <span className="text-[10px] font-semibold text-emerald-300/90 block mt-0.5">
+                          {closedBoothsCount} closed tonight
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                )
+                  );
+                }
               )}
 
               {/* Closed-Out Bills & Attached Card Terminal Slips */}
@@ -3561,6 +3481,192 @@ export function GmCommandDeck({
                 >
                   Approve Comp
                 </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {/* Staff Detail Modal (Time Worked, Sales by booking_id, Service Speed, Ratings) */}
+      {selectedStaffDetailKey && (() => {
+        const stat = serverRosterStats.find((s) => s.server.key === selectedStaffDetailKey);
+        if (!stat) return null;
+        const { server, ratingSummary } = stat;
+        const sFull = server.fullName.trim().toLowerCase();
+        const sName = server.name.trim().toLowerCase();
+        const sFirst = sFull.split(/[\s(]+/)[0] || sName;
+        const matchesStaff = (rawName?: string | null) => {
+          const raw = String(rawName || '').trim().toLowerCase();
+          if (!raw) return false;
+          if (raw === sFull || raw === sName) return true;
+          const rawFirst = raw.split(/[\s(]+/)[0] || raw;
+          return Boolean(sFirst && rawFirst === sFirst);
+        };
+
+        // Time Worked
+        const matchingShifts = staffShifts.filter((sh) => matchesStaff(sh.staff_name));
+        const openShift = matchingShifts.find((sh) => !sh.clock_out_at) ?? null;
+        const latestShift = openShift ?? matchingShifts[0] ?? null;
+        const totalWorkedMins = matchingShifts.reduce((acc, sh) => {
+          const inMs = new Date(sh.clock_in_at).getTime();
+          const outMs = sh.clock_out_at ? new Date(sh.clock_out_at).getTime() : clockNowMs;
+          if (!Number.isFinite(inMs) || !Number.isFinite(outMs)) return acc;
+          return acc + Math.max(0, Math.floor((outMs - inMs) / 60_000));
+        }, 0);
+        const wHrs = Math.floor(totalWorkedMins / 60);
+        const wMins = totalWorkedMins % 60;
+        const totalDurationLabel =
+          matchingShifts.length > 0 ? (wHrs > 0 ? `${wHrs}h ${wMins}m` : `${wMins}m`) : '—';
+        const manilaFmt = new Intl.DateTimeFormat('en-PH', {
+          timeZone: 'Asia/Manila',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+        const clockInLabel = latestShift
+          ? manilaFmt.format(new Date(latestShift.clock_in_at))
+          : '—';
+        const clockOutLabel =
+          latestShift?.clock_out_at
+            ? manilaFmt.format(new Date(latestShift.clock_out_at))
+            : null;
+
+        // Sales & Table Count (matched by booking_id to this staff member's bookings)
+        const staffBookings = tablesWithLiveSpend.filter((t) =>
+          matchesStaff((t as typeof t & { serverName?: string }).serverName)
+        );
+        const staffBookingIds = new Set(staffBookings.map((b) => b.id));
+        const staffTickets = tickets.filter((tk) => {
+          const st = String(tk.status || '').toLowerCase();
+          if (st !== 'delivered' && st !== 'settled') return false;
+          if (tk.booking_id && staffBookingIds.has(String(tk.booking_id))) return true;
+          return matchesStaff(tk.staff_name);
+        });
+        const staffSalesPhp = staffTickets.reduce((sum, tk) => {
+          const explicit = Number(tk.total_amount ?? 0);
+          if (Number.isFinite(explicit) && explicit > 0) return sum + explicit;
+          return sum + tk.items.reduce((s, it) => s + it.qty * it.unit_price_php, 0);
+        }, 0);
+
+        // Service Speed across delivered tickets
+        const speedDiffs: number[] = [];
+        for (const tk of tickets) {
+          if (String(tk.status || '').toLowerCase() !== 'delivered') continue;
+          const belongs =
+            (tk.booking_id && staffBookingIds.has(String(tk.booking_id))) ||
+            matchesStaff(tk.staff_name);
+          if (!belongs) continue;
+          const cMs = new Date(tk.created_at).getTime();
+          const dIso = tk.delivered_at || tk.updated_at;
+          const dMs = dIso ? new Date(dIso).getTime() : NaN;
+          if (Number.isFinite(cMs) && Number.isFinite(dMs) && dMs >= cMs) {
+            speedDiffs.push(dMs - cMs);
+          }
+        }
+        const avgSpeedLabel =
+          speedDiffs.length > 0
+            ? (() => {
+                const sec = Math.round(
+                  speedDiffs.reduce((s, d) => s + d, 0) / speedDiffs.length / 1000
+                );
+                const m = Math.floor(sec / 60);
+                const s = sec % 60;
+                return m > 0 ? `${m}m ${s}s` : `${s}s`;
+              })()
+            : '—';
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${server.name} details`}
+            onClick={() => setSelectedStaffDetailKey(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),16px)] bg-black/75 backdrop-blur-md"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[390px] rounded-2xl bg-[#120B22]/95 border border-purple-400/35 p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-4 text-white"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
+                    {server.role}
+                  </span>
+                  <h3 className="font-display font-extrabold text-lg text-white leading-tight">
+                    {server.fullName}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close staff detail modal"
+                  onClick={() => setSelectedStaffDetailKey(null)}
+                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-sm font-bold text-purple-100 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+                <div className="rounded-xl bg-white/[0.04] border border-purple-500/20 p-3 space-y-1">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/75 block">
+                    Time Worked
+                  </span>
+                  <span className="font-display font-extrabold text-base text-white block">
+                    {totalDurationLabel}
+                  </span>
+                  <span className="text-[10.5px] text-purple-200/75 block">
+                    {openShift ? 'On Shift' : latestShift ? 'Clocked Out' : 'Not Clocked In'}
+                  </span>
+                  <span className="text-[10px] text-purple-300/65 block">
+                    In {clockInLabel}
+                    {clockOutLabel ? ` • Out ${clockOutLabel}` : ''}
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-white/[0.04] border border-purple-500/20 p-3 space-y-1">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/75 block">
+                    Sales &amp; Tables
+                  </span>
+                  <span className="font-display font-extrabold text-base text-emerald-300 block">
+                    {formatPhpCurrency(staffSalesPhp)}
+                  </span>
+                  <span className="text-[10.5px] text-purple-200/75 block">
+                    {staffBookings.length} table{staffBookings.length === 1 ? '' : 's'} assigned
+                  </span>
+                  <span className="text-[10px] text-purple-300/65 block">
+                    {staffTickets.length} delivered/settled
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-white/[0.04] border border-purple-500/20 p-3 space-y-1">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/75 block">
+                    Service Speed
+                  </span>
+                  <span className="font-display font-extrabold text-base text-amber-200 block">
+                    {avgSpeedLabel}
+                  </span>
+                  <span className="text-[10px] text-purple-300/65 block">
+                    Avg order-to-delivery
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-white/[0.04] border border-purple-500/20 p-3 space-y-1">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-300/75 block">
+                    Ratings
+                  </span>
+                  {ratingSummary.count > 0 ? (
+                    <>
+                      <span className="font-display font-extrabold text-base text-amber-300 block">
+                        ★ {ratingSummary.average.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] text-purple-200/75 block">
+                        {ratingSummary.count} rating{ratingSummary.count === 1 ? '' : 's'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-xs font-semibold text-purple-300/70 block pt-1">
+                      No ratings yet
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           </div>
