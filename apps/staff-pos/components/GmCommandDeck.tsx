@@ -189,6 +189,25 @@ export function GmCommandDeck({
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
   const [selectedStaffDetailKey, setSelectedStaffDetailKey] = useState<FloorServerKey | null>(null);
   const [velocitySortBy, setVelocitySortBy] = useState<'revenue' | 'units'>('revenue');
+  const [velocityBarsReady, setVelocityBarsReady] = useState(false);
+
+  useEffect(() => {
+    if (drawerTab !== 'velocity') {
+      setVelocityBarsReady(false);
+      return;
+    }
+    setVelocityBarsReady(false);
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setVelocityBarsReady(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [drawerTab, velocitySortBy]);
   const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
   const [staffShifts, setStaffShifts] = useState<StaffShiftRow[]>([]);
 
@@ -2708,29 +2727,54 @@ export function GmCommandDeck({
                     No delivered or settled drink items for this night yet.
                   </p>
                 ) : (
-                  <div className="space-y-1.5">
-                    {topSellers.slice(0, 10).map((item, idx) => (
-                      <div
-                        key={`${item.name}-${idx}`}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-midnight/75 border border-purple-500/15 px-3 py-2 text-xs tabular-nums"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[10px] font-extrabold text-amber-300/90 w-5 shrink-0">
-                            #{idx + 1}
-                          </span>
-                          <span className="font-semibold text-white truncate">{item.name}</span>
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className="text-[11px] font-bold text-purple-200/85">
-                            {item.units}×
-                          </span>
-                          <span className="font-display font-extrabold text-emerald-300">
-                            {formatPhpCurrency(item.revenue)}
-                          </span>
-                        </div>
+                  (() => {
+                    const visibleSellers = topSellers.slice(0, 10);
+                    const maxValue = Math.max(
+                      1,
+                      ...visibleSellers.map((i) =>
+                        velocitySortBy === 'units' ? i.units : i.revenue
+                      )
+                    );
+                    return (
+                      <div className="space-y-1.5">
+                        {visibleSellers.map((item, idx) => {
+                          const val = velocitySortBy === 'units' ? item.units : item.revenue;
+                          const targetPct = Math.max(4, Math.round((val / maxValue) * 100));
+                          const widthPct = velocityBarsReady ? targetPct : 0;
+                          return (
+                            <div
+                              key={`${item.name}-${idx}`}
+                              className="relative overflow-hidden rounded-xl bg-midnight/85 border border-purple-500/15 px-3 py-2 text-xs tabular-nums"
+                            >
+                              <div
+                                aria-hidden="true"
+                                style={{ width: `${widthPct}%` }}
+                                className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-amber-500/28 via-amber-400/18 to-purple-500/15 border-r border-amber-400/40 transition-all duration-700 ease-out"
+                              />
+                              <div className="relative z-10 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-[10px] font-extrabold text-amber-300 w-5 shrink-0">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="font-semibold text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                    {item.name}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 shrink-0">
+                                  <span className="text-[11px] font-bold text-purple-100/90">
+                                    {item.units}×
+                                  </span>
+                                  <span className="font-display font-extrabold text-emerald-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                    {formatPhpCurrency(item.revenue)}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })()
                 )}
               </div>
             </div>
@@ -2914,9 +2958,11 @@ export function GmCommandDeck({
                       : null;
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={server.key}
-                      className="rounded-2xl bg-white/[0.035] border border-purple-500/20 p-3.5 flex items-center justify-between gap-3"
+                      onClick={() => setSelectedStaffDetailKey(server.key)}
+                      className="w-full text-left rounded-2xl bg-white/[0.035] hover:bg-white/[0.06] border border-purple-500/20 hover:border-amber-400/40 active:scale-[0.99] transition-all cursor-pointer p-3.5 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <ServerAvatar
@@ -2927,13 +2973,9 @@ export function GmCommandDeck({
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedStaffDetailKey(server.key)}
-                              className="font-display font-extrabold text-sm text-white hover:text-amber-300 underline decoration-purple-400/40 underline-offset-2 truncate cursor-pointer transition-colors text-left"
-                            >
+                            <span className="font-display font-extrabold text-sm text-white truncate">
                               {server.name}
-                            </button>
+                            </span>
                             {ratingSummary.count > 0 && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/12 border border-amber-400/30 text-[11px] font-extrabold text-amber-300 tabular-nums">
                                 ★ {ratingSummary.average.toFixed(2)}
@@ -2991,7 +3033,7 @@ export function GmCommandDeck({
                           {closedBoothsCount} closed tonight
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 }
               )}
