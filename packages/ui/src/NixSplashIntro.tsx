@@ -11,6 +11,9 @@ import {
   type ReactNode,
 } from 'react';
 
+import interpolLogoAsset from './assets/interpol-logo.png';
+import nixLogoAsset from './assets/nix-logo.png';
+
 const SPLASH_SESSION_KEY = 'nix_splash_seen';
 const PULSE_DURATION_MS = 800;
 const DONE_DURATION_MS = 1450;
@@ -47,6 +50,10 @@ function readSavedSplashBrandMode(): 'interpol' | 'nix' {
     // Ignore storage access errors
   }
   return 'interpol';
+}
+
+function resolveAssetSrc(asset: string | { src: string }): string {
+  return typeof asset === 'string' ? asset : asset.src;
 }
 
 export function NixSplashIntro({ children }: { children?: ReactNode }) {
@@ -249,15 +256,19 @@ export function NixSplashIntro({ children }: { children?: ReactNode }) {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   ref={splashLogoRef}
-                  src={brandMode === 'nix' ? '/assets/nix-logo.png' : '/interpol-logo.png'}
+                  src={
+                    brandMode === 'nix'
+                      ? resolveAssetSrc(nixLogoAsset)
+                      : resolveAssetSrc(interpolLogoAsset)
+                  }
                   alt={brandMode === 'nix' ? 'NIX Venue Intelligence' : 'Interpol'}
-                  width={brandMode === 'nix' ? 220 : 288}
-                  height={brandMode === 'nix' ? 288 : 130}
+                  width={brandMode === 'nix' ? 144 : 256}
+                  height={brandMode === 'nix' ? 188 : 116}
                   loading="eager"
                   decoding="sync"
                   className={`${
-                    brandMode === 'nix' ? 'h-28 sm:h-32 w-auto' : 'w-56 sm:w-72 h-auto'
-                  } object-contain relative z-10 select-none pointer-events-none`}
+                    brandMode === 'nix' ? 'w-36 h-auto' : 'w-56 sm:w-64 h-auto'
+                  } object-contain relative z-20 opacity-100 select-none pointer-events-none`}
                 />
 
                 {/* Brushed-Gold Hairline Divider + "POWERED BY NIX" Subtitle (Fades Out in 150ms on 'flying') */}
