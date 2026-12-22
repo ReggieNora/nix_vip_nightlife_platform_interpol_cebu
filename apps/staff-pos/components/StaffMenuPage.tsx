@@ -98,6 +98,21 @@ function formatPhp(value: number): string {
   return `₱${Math.round(value).toLocaleString('en-PH')}`;
 }
 
+function ChevronRight() {
+  return (
+    <svg
+      className="w-4 h-4 shrink-0 text-purple-300/55"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
 export function StaffMenuPage({
   open,
   onClose,
@@ -146,7 +161,7 @@ export function StaffMenuPage({
   memberCount,
 }: StaffMenuPageProps) {
   const [expandedPanel, setExpandedPanel] = useState<
-    null | 'roster' | 'night_summary' | 'tables' | 'payments' | 'security_log'
+    null | 'roster' | 'night_summary' | 'tables' | 'payments' | 'sync_status' | 'security_log'
   >(null);
   const [securityAlerts, setSecurityAlerts] = useState<SecurityAlertRow[]>([]);
   const [securityLoading, setSecurityLoading] = useState(false);
@@ -209,6 +224,9 @@ export function StaffMenuPage({
       role="dialog"
       aria-modal="true"
       aria-label="Staff Menu"
+      onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 z-[70] h-[100dvh] w-full bg-[#090512] bg-[radial-gradient(ellipse_90%_45%_at_50%_0%,rgba(126,34,206,0.32)_0%,rgba(76,29,149,0.14)_48%,transparent_82%)] flex flex-col items-center overflow-hidden"
     >
       <div className="w-full max-w-[430px] h-full flex flex-col pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),12px)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
@@ -260,16 +278,16 @@ export function StaffMenuPage({
         </div>
 
         {/* Scrollable Menu Cards */}
-        <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-3 space-y-3.5">
+        <div
+          style={{ WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pb-3 space-y-3.5"
+        >
           {/* SECTION 1: CORE CONTROLS (Visible to all roles) */}
           {!isMasterConsole && (
             <section className="rounded-2xl bg-gradient-to-b from-[#170e2c]/95 to-[#0f081e]/95 border border-purple-400/25 shadow-[0_12px_32px_rgba(0,0,0,0.45)] overflow-hidden divide-y divide-purple-500/15">
-              <div className="px-4 py-2.5 flex items-center justify-between">
+              <div className="px-4 py-2.5">
                 <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-300/75">
                   Core Controls
-                </span>
-                <span className="text-[10px] font-semibold text-purple-300/60">
-                  {brandMode === 'nix' ? 'NIX Venue Intelligence' : venueName}
                 </span>
               </div>
 
@@ -279,15 +297,26 @@ export function StaffMenuPage({
                   onClose();
                   onOpenFloorMap();
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
               >
-                <div>
-                  <span className="block text-[13px] font-bold text-white">Floor Map</span>
-                  <span className="block text-[11px] text-purple-300/70">
-                    Mezzanine VIP tables &amp; live floor layout
-                  </span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <svg
+                    className="w-4 h-4 shrink-0 text-amber-300/90"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
+                    />
+                  </svg>
+                  <span className="text-[13px] font-bold text-white truncate">Floor Map</span>
                 </div>
-                <span className="text-xs font-bold text-amber-300/90">Open →</span>
+                <ChevronRight />
               </button>
 
               <div>
@@ -301,22 +330,35 @@ export function StaffMenuPage({
                       setExpandedPanel((p) => (p === 'roster' ? null : 'roster'));
                     }
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-white">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-purple-300/90"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-white truncate">
                       On-Shift Roster / Staff
                     </span>
-                    <span className="block text-[11px] text-purple-300/70">
-                      Clocked-in team, ratings &amp; booth assignments
-                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/30 text-[10.5px] font-extrabold text-purple-200 tabular-nums">
-                    {rosterEntries.filter((r) => r.clockedIn).length}/{rosterEntries.length}
-                  </span>
+                  <ChevronRight />
                 </button>
                 {expandedPanel === 'roster' && !ownerUnlocked && (
                   <div className="px-4 pb-3 space-y-1.5">
+                    <p className="text-[10.5px] font-semibold text-purple-300/75">
+                      {rosterEntries.filter((r) => r.clockedIn).length} of {rosterEntries.length} on
+                      shift
+                    </p>
                     {rosterEntries.map((entry) => (
                       <div
                         key={entry.id}
@@ -358,24 +400,35 @@ export function StaffMenuPage({
                       onClockIn();
                     }
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-white">Clock In / Out</span>
-                    <span className="block text-[11px] text-purple-300/70">
-                      {activeAttendance.clockedIn
-                        ? 'Currently On Shift • Tap to clock out'
-                        : 'Currently Off Shift • Tap to start shift'}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-emerald-300/90"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-white truncate">
+                      Clock In / Out
                     </span>
                   </div>
                   <span
-                    className={`shrink-0 px-2.5 py-1 rounded-full border text-[10px] font-extrabold ${
+                    className={`shrink-0 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold ${
                       activeAttendance.clockedIn
                         ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
                         : 'bg-amber-500/20 border-amber-400/50 text-amber-100'
                     }`}
                   >
-                    {activeAttendance.clockedIn ? 'Clock Out' : 'Clock In'}
+                    {activeAttendance.clockedIn ? 'On Shift' : 'Clock In'}
                   </span>
                 </button>
               )}
@@ -387,17 +440,28 @@ export function StaffMenuPage({
                     onClose();
                     onUnlockOwnerView();
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-amber-200">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-amber-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-amber-200 truncate">
                       Unlock Owner / GM View
                     </span>
-                    <span className="block text-[11px] text-amber-300/70">
-                      Enter management PIN for reports &amp; controls
-                    </span>
                   </div>
-                  <span className="text-[11px] font-extrabold text-amber-300">PIN</span>
+                  <ChevronRight />
                 </button>
               )}
 
@@ -407,17 +471,28 @@ export function StaffMenuPage({
                   onClose();
                   onSwitchUser();
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors"
               >
-                <div>
-                  <span className="block text-[13px] font-bold text-white">
-                    Switch User / Lock Wheel
-                  </span>
-                  <span className="block text-[11px] text-purple-300/70">
-                    Return to the staff login orb
+                <div className="flex items-center gap-3 min-w-0">
+                  <svg
+                    className="w-4 h-4 shrink-0 text-purple-300/90"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                    />
+                  </svg>
+                  <span className="text-[13px] font-bold text-white truncate">
+                    Switch User / Sign Out
                   </span>
                 </div>
-                <span className="text-xs font-bold text-purple-300">Switch</span>
+                <ChevronRight />
               </button>
 
               {showSignOut && (
@@ -427,10 +502,28 @@ export function StaffMenuPage({
                     onClose();
                     onSignOut();
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 transition-colors"
                 >
-                  <span className="text-[13px] font-bold text-rose-200">Sign Out</span>
-                  <span className="text-[11px] font-bold text-rose-300/80">OAuth</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-rose-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-rose-200 truncate">
+                      Sign Out (OAuth)
+                    </span>
+                  </div>
+                  <ChevronRight />
                 </button>
               )}
             </section>
@@ -462,19 +555,28 @@ export function StaffMenuPage({
                   onClick={() =>
                     setExpandedPanel((p) => (p === 'night_summary' ? null : 'night_summary'))
                   }
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-amber-100">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-amber-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-amber-100 truncate">
                       Night Summary / Reports
                     </span>
-                    <span className="block text-[11px] text-amber-200/70">
-                      Revenue totals, Z-Read &amp; drink ticket log
-                    </span>
                   </div>
-                  <span className="text-xs font-extrabold text-amber-300 tabular-nums">
-                    {formatPhp(nightVolumePhp)}
-                  </span>
+                  <ChevronRight />
                 </button>
                 {expandedPanel === 'night_summary' && (
                   <div className="px-4 pb-3 space-y-2">
@@ -527,19 +629,28 @@ export function StaffMenuPage({
                 <button
                   type="button"
                   onClick={() => setExpandedPanel((p) => (p === 'tables' ? null : 'tables'))}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-amber-100">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-amber-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M4 6h16M4 10h16M4 14h16M4 18h16"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-amber-100 truncate">
                       Tables &amp; Minimums
                     </span>
-                    <span className="block text-[11px] text-amber-200/70">
-                      VIP booths, minimum spends &amp; comps/86 audit
-                    </span>
                   </div>
-                  <span className="text-[11px] font-bold text-amber-300/90 tabular-nums">
-                    {tableSummaries.length} Booths
-                  </span>
+                  <ChevronRight />
                 </button>
                 {expandedPanel === 'tables' && (
                   <div className="px-4 pb-3 space-y-2">
@@ -580,19 +691,28 @@ export function StaffMenuPage({
                 <button
                   type="button"
                   onClick={() => setExpandedPanel((p) => (p === 'payments' ? null : 'payments'))}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-amber-500/10 transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-amber-100">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-amber-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-amber-100 truncate">
                       Venue &amp; Payments
                     </span>
-                    <span className="block text-[11px] text-amber-200/70">
-                      GCash / PayMongo status, fee rate &amp; team settings
-                    </span>
                   </div>
-                  <span className="text-[11px] font-bold text-emerald-300">
-                    {(feeRateBps / 100).toFixed(1)}% Fee
-                  </span>
+                  <ChevronRight />
                 </button>
                 {expandedPanel === 'payments' && (
                   <div className="px-4 pb-3 space-y-2">
@@ -645,20 +765,30 @@ export function StaffMenuPage({
           {/* SECTION 3: DEBUG / MASTER TOOLS (Hidden from regular staff; Owner/GM or Master only) */}
           {canSeeDebugTools && (
             <section className="rounded-2xl bg-gradient-to-b from-[#170e2c]/95 to-[#0d0719]/95 border border-purple-400/25 shadow-[0_12px_32px_rgba(0,0,0,0.45)] overflow-hidden divide-y divide-purple-500/15">
-              <div className="px-4 py-2.5 flex items-center justify-between">
+              <div className="px-4 py-2.5">
                 <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-purple-300/75">
                   Debug / Master Tools
                 </span>
-                <span className="text-[10px] font-mono text-purple-300/60">v1.0.0</span>
               </div>
 
               {/* Demo Brand Toggle */}
               <div className="px-4 py-3 flex items-center justify-between gap-3">
-                <div>
-                  <span className="block text-[13px] font-bold text-white">Demo Brand</span>
-                  <span className="block text-[11px] text-purple-300/70">
-                    Syncs Interpol ↔ NIX UI across devices
-                  </span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <svg
+                    className="w-4 h-4 shrink-0 text-violet-300"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
+                    />
+                  </svg>
+                  <span className="text-[13px] font-bold text-white truncate">Demo Brand</span>
                 </div>
                 <div className="inline-grid grid-cols-2 p-0.5 rounded-xl bg-[#090512] border border-purple-400/35 text-[10px] font-extrabold uppercase tracking-wider shrink-0">
                   <button
@@ -686,69 +816,96 @@ export function StaffMenuPage({
                 </div>
               </div>
 
-              {/* App & Sync Status + Force Refresh */}
-              <div className="px-4 py-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-2 h-2 shrink-0 rounded-full ${syncDotClass}`} />
-                    <span className="text-xs font-bold text-white truncate">{syncLabel}</span>
+              {/* App & Sync Status */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedPanel((p) => (p === 'sync_status' ? null : 'sync_status'))
+                  }
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`w-2.5 h-2.5 shrink-0 rounded-full ${syncDotClass}`} />
+                    <span className="text-[13px] font-bold text-white truncate">
+                      App &amp; Sync Status
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => window.location.reload()}
-                    className="shrink-0 px-3 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-[11px] font-bold text-purple-100 active:scale-95 transition-all"
-                  >
-                    Force Refresh
-                  </button>
-                </div>
-
-                {isSuperAdmin && (
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={onToggleSimulateOffline}
-                      className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-bold transition-colors ${
-                        isOnline
-                          ? 'bg-white/5 border-purple-500/25 text-purple-200'
-                          : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                      }`}
-                    >
-                      {isOnline ? 'Sim Offline' : 'Go Online'}
-                    </button>
-                    {pendingOfflineCount > 0 && (
+                  <ChevronRight />
+                </button>
+                {expandedPanel === 'sync_status' && (
+                  <div className="px-4 pb-3 space-y-2.5">
+                    <div className="p-2.5 rounded-xl bg-black/35 border border-purple-500/20 text-xs space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-purple-300/70">Sync</span>
+                        <span className="font-bold text-white">{syncLabel}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-purple-300/70">Version</span>
+                        <span className="font-mono text-purple-200">v1.0.0</span>
+                      </div>
+                      {isSuperAdmin && (
+                        <>
+                          <div className="flex justify-between">
+                            <span className="text-purple-300/70">Standalone</span>
+                            <span className="font-mono text-emerald-300">
+                              {String(staffPush.diagnostics.isStandalone)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-purple-300/70">Push</span>
+                            <span className="font-mono text-amber-300">
+                              {staffPush.diagnostics.permission}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={onFlushOfflineQueue}
-                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-[10.5px] font-bold text-amber-100"
+                        onClick={() => window.location.reload()}
+                        className="flex-1 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-xs font-bold text-purple-100 active:scale-95 transition-all"
                       >
-                        Flush Queue ({pendingOfflineCount})
+                        Force Refresh
                       </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={onToggleSimulateOffline}
+                          className={`px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                            isOnline
+                              ? 'bg-white/5 border-purple-500/25 text-purple-200'
+                              : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                          }`}
+                        >
+                          {isOnline ? 'Sim Offline' : 'Go Online'}
+                        </button>
+                      )}
+                    </div>
+                    {isSuperAdmin && (
+                      <div className="flex flex-wrap gap-2">
+                        {pendingOfflineCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={onFlushOfflineQueue}
+                            className="flex-1 py-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-100"
+                          >
+                            Flush Queue ({pendingOfflineCount})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            void staffPush.sendTestPush();
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-[#E5B869]/15 border border-[#E5B869]/40 text-xs font-bold text-[#F7DC9E]"
+                        >
+                          Send Test Push
+                        </button>
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        void staffPush.sendTestPush();
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#E5B869]/15 border border-[#E5B869]/40 text-[10.5px] font-bold text-[#F7DC9E]"
-                    >
-                      Send Test Push ({staffPush.isSubscribed ? 'On' : 'Off'})
-                    </button>
-                  </div>
-                )}
-
-                {isSuperAdmin && (
-                  <div className="px-3 py-2 rounded-xl bg-black/35 border border-purple-500/20 font-mono text-[10px] space-y-0.5">
-                    <div className="flex justify-between">
-                      <span className="text-purple-300/70">Standalone:</span>
-                      <span className="text-emerald-300">
-                        {String(staffPush.diagnostics.isStandalone)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-purple-300/70">Permission:</span>
-                      <span className="text-amber-300">{staffPush.diagnostics.permission}</span>
-                    </div>
                   </div>
                 )}
               </div>
@@ -760,17 +917,28 @@ export function StaffMenuPage({
                   onClick={() =>
                     setExpandedPanel((p) => (p === 'security_log' ? null : 'security_log'))
                   }
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-white">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-rose-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-white truncate">
                       Security Log / Alarm Test
                     </span>
-                    <span className="block text-[11px] text-purple-300/70">
-                      Silent 10-tap alarm triggers (logo tap stays active)
-                    </span>
                   </div>
-                  <span className="text-[11px] font-bold text-purple-300">View</span>
+                  <ChevronRight />
                 </button>
                 {expandedPanel === 'security_log' && (
                   <div className="px-4 pb-3 space-y-1.5">
@@ -811,16 +979,28 @@ export function StaffMenuPage({
                     onClose();
                     void onResetDemo();
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
                 >
-                  <div>
-                    <span className="block text-[13px] font-bold text-rose-200">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-rose-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-rose-200 truncate">
                       {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
                     </span>
-                    <span className="block text-[11px] text-purple-300/70">
-                      Clear tabs, 86s &amp; test tickets
-                    </span>
                   </div>
+                  <ChevronRight />
                 </button>
               )}
 
@@ -831,10 +1011,26 @@ export function StaffMenuPage({
                     onClose();
                     onSignOut();
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 transition-colors"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 transition-colors"
                 >
-                  <span className="text-[13px] font-bold text-rose-200">Sign Out</span>
-                  <span className="text-[11px] font-bold text-rose-300/80">OAuth</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <svg
+                      className="w-4 h-4 shrink-0 text-rose-300"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-rose-200 truncate">Sign Out</span>
+                  </div>
+                  <ChevronRight />
                 </button>
               )}
             </section>

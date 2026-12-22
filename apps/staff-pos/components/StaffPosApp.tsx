@@ -1118,21 +1118,14 @@ export function StaffPosApp() {
     return () => clearInterval(id);
   }, []);
 
-  // Close header utility menu on outside click or Escape
+  // Close full-screen Menu page on Escape
   useEffect(() => {
     if (!headerMenuOpen) return;
-    const handlePointerDown = (e: PointerEvent) => {
-      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
-        setHeaderMenuOpen(false);
-      }
-    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setHeaderMenuOpen(false);
     };
-    document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [headerMenuOpen]);
