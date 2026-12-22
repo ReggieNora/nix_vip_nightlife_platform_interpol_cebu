@@ -32,6 +32,7 @@ import { SuperAdminTenantsPanel } from './SuperAdminTenantsPanel';
 interface GmCommandDeckProps {
   venueId?: string;
   brandMode?: 'interpol' | 'nix';
+  externalStageCommand?: { action: 'floor_map' | 'roster'; nonce: number } | null;
   tablesWithLiveSpend: StaffBoothViewModel[];
   availableEventNights?: Array<{ slug: string; label: string }>;
   selectedEventNight?: string;
@@ -141,6 +142,7 @@ function ServerAvatar({
 export function GmCommandDeck({
   venueId = 'interpol-cebu',
   brandMode = 'interpol',
+  externalStageCommand = null,
   tablesWithLiveSpend,
   availableEventNights = [],
   selectedEventNight = 'all',
@@ -190,6 +192,18 @@ export function GmCommandDeck({
   const [kpiIndex, setKpiIndex] = useState<number>(0);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
+
+  useEffect(() => {
+    if (!externalStageCommand) return;
+    if (externalStageCommand.action === 'floor_map') {
+      setStageMode('map');
+      setDrawerSnap('peek');
+    } else if (externalStageCommand.action === 'roster') {
+      setStageMode('volume');
+      setDrawerTab('ratings');
+      setDrawerSnap('expanded');
+    }
+  }, [externalStageCommand]);
   const [selectedStaffDetailKey, setSelectedStaffDetailKey] = useState<FloorServerKey | null>(null);
   const [dragAssignState, setDragAssignState] = useState<{
     server: FloorServerProfile;

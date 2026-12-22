@@ -62,6 +62,7 @@ import {
 import { GmCommandDeck } from './GmCommandDeck';
 import { NixMasterConsole } from './NixMasterConsole';
 import { NixBrandLogo } from './NixBrandLogo';
+import { StaffMenuPage } from './StaffMenuPage';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerOnboardingWizard } from './OwnerOnboardingWizard';
 import { OwnerPinModal } from './OwnerPinModal';
@@ -509,6 +510,10 @@ export function StaffPosApp() {
   const [liveBookingDrinkTotals, setLiveBookingDrinkTotals] = useState<Record<string, number>>({});
   const [selectedEventNight, setSelectedEventNight] = useState<string>('all');
   const [brandMode, setBrandMode] = useState<'interpol' | 'nix'>('interpol');
+  const [gmStageCommand, setGmStageCommand] = useState<{
+    action: 'floor_map' | 'roster';
+    nonce: number;
+  } | null>(null);
   const brandSyncChannelRef = useRef<ReturnType<
     NonNullable<ReturnType<typeof createNixSupabaseClient>>['channel']
   > | null>(null);
@@ -3452,499 +3457,185 @@ export function StaffPosApp() {
                       }`}
                     />
                   </button>
-
-                  {/* Midnight-Purple Utility Dropdown Menu */}
-                  {headerMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label="Staff utilities"
-                      className="absolute right-0 top-[calc(100%+8px)] z-50 w-[268px] rounded-2xl bg-[#120A24]/95 backdrop-blur-xl border border-purple-400/35 shadow-[0_20px_60px_rgba(0,0,0,0.88),0_0_28px_rgba(168,85,247,0.22)] overflow-hidden divide-y divide-purple-500/15"
-                    >
-                      {/* 1. FLOOR SECTION (Hidden in Master Mode) */}
-                      {!(isSuperAdmin && superAdminMode === 'master') && (
-                        <div className="p-1.5 space-y-0.5 bg-midnight/40">
-                          <span className="px-3 pt-1 pb-0.5 block text-[9px] font-extrabold uppercase tracking-[0.18em] text-purple-300/60">
-                            Floor
-                          </span>
-                          {activeTab !== 'order' && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setHeaderMenuOpen(false);
-                                setActiveTab('order');
-                              }}
-                              className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-purple-500/20 transition-colors"
-                            >
-                              <span>Floor Action Stage</span>
-                              <span className="text-[10px] text-purple-300">Orb</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setActiveTab('tickets');
-                            }}
-                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
-                              activeTab === 'tickets'
-                                ? 'bg-purple-500/25 text-white'
-                                : 'text-purple-100 hover:bg-white/5'
-                            }`}
-                          >
-                            <span>Live Tickets Log</span>
-                            {(activeSentCount + cachedCount + readyAtBarCount) > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-[10px] font-extrabold text-emerald-200 tabular-nums">
-                                {activeSentCount + cachedCount + readyAtBarCount}
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setActiveTab('promoters');
-                            }}
-                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
-                              activeTab === 'promoters'
-                                ? 'bg-purple-500/25 text-white'
-                                : 'text-purple-100 hover:bg-white/5'
-                            }`}
-                          >
-                            <span>Promoters &amp; Links</span>
-                            <span className="text-[10px] text-purple-300/75">10% Cut</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {/* 2. OWNER / GM COMMAND SECTION (Strictly Hidden When Locked or Master Mode) */}
-                      {!(isSuperAdmin && superAdminMode === 'master') && ownerUnlocked && (
-                        <div className="p-1.5 space-y-0.5 bg-amber-500/10">
-                          <span className="px-3 pt-1 pb-0.5 block text-[9px] font-extrabold uppercase tracking-[0.18em] text-amber-300/75">
-                            Owner / GM Command
-                          </span>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setActiveTab('owner');
-                            }}
-                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold transition-colors ${
-                              activeTab === 'owner'
-                                ? 'bg-amber-500/20 text-amber-100'
-                                : 'text-amber-200/90 hover:bg-amber-500/15'
-                            }`}
-                          >
-                            <span>Command Deck</span>
-                            <span className="text-[10px] text-amber-300/80">Open</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setActiveTab('owner_ops');
-                            }}
-                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/15 transition-colors"
-                          >
-                            <span>Comps, 86 SKUs &amp; Audit</span>
-                            {pendingCompRequestsCount > 0 ? (
-                              <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/50 text-[9px] font-extrabold text-amber-100 tabular-nums">
-                                {pendingCompRequestsCount}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-amber-300/80">Ops</span>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setActiveTab('owner_ops');
-                              setZReadOpen(true);
-                            }}
-                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/15 transition-colors"
-                          >
-                            <span>View Shift Z-Read</span>
-                            <span className="text-[10px] text-amber-300/80">Z-Read</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              setTeamModalOpen(true);
-                            }}
-                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-purple-100 hover:bg-white/5 transition-colors"
-                          >
-                            <span>Settings → Team</span>
-                            <span className="text-[10px] text-purple-300/75">
-                              {tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
-                            </span>
-                          </button>
-
-                          <div className="px-3 py-2 rounded-xl flex items-center justify-between gap-2 bg-white/[0.03] border border-purple-400/20 mt-1">
-                            <span className="text-[11px] font-bold text-purple-100">
-                              Demo Brand
-                            </span>
-                            <div className="inline-grid grid-cols-2 p-0.5 rounded-lg bg-[#0D071B] border border-purple-400/30 text-[9.5px] font-extrabold uppercase tracking-wider">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleBrandMode('interpol')}
-                                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                                  brandMode === 'interpol'
-                                    ? 'bg-amber-400 text-midnight'
-                                    : 'text-purple-200/75 hover:text-white'
-                                }`}
-                              >
-                                Interpol
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleBrandMode('nix')}
-                                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                                  brandMode === 'nix'
-                                    ? 'bg-violet-500 text-white'
-                                    : 'text-purple-200/75 hover:text-white'
-                                }`}
-                              >
-                                NIX
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 1. Push Diagnostics & Send Test Push (Master Only) */}
-                      {isSuperAdmin && (
-                        <div className="p-1.5 space-y-1 bg-midnight/35">
-                        <div className="px-2.5 py-2 rounded-xl bg-black/35 border border-purple-500/20 font-mono text-[10px] leading-relaxed space-y-0.5">
-                          <div className="flex items-center justify-between text-[9.5px] font-sans font-bold uppercase tracking-wider text-purple-300/80 mb-0.5">
-                            <span>Push Status</span>
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                staffPush.isSubscribed ? 'bg-emerald-400' : 'bg-[#E5B869]'
-                              }`}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-purple-300/75">Standalone:</span>
-                            <span
-                              className={
-                                staffPush.diagnostics.isStandalone
-                                  ? 'text-emerald-300 font-semibold'
-                                  : 'text-amber-300 font-semibold'
-                              }
-                            >
-                              {String(staffPush.diagnostics.isStandalone)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-purple-300/75">Permission:</span>
-                            <span
-                              className={
-                                staffPush.diagnostics.permission === 'granted'
-                                  ? 'text-emerald-300 font-semibold'
-                                  : staffPush.diagnostics.permission === 'denied'
-                                  ? 'text-rose-300 font-semibold'
-                                  : 'text-amber-300 font-semibold'
-                              }
-                            >
-                              {staffPush.diagnostics.permission}
-                            </span>
-                          </div>
-                          <div className="pt-0.5 border-t border-purple-500/15">
-                            <span className="text-purple-300/75 block">Endpoint:</span>
-                            <span
-                              className={`block break-all text-[9.5px] ${
-                                staffPush.diagnostics.lastError
-                                  ? 'text-rose-300'
-                                  : staffPush.diagnostics.endpoint
-                                  ? 'text-emerald-200'
-                                  : 'text-purple-200/70'
-                              }`}
-                            >
-                              {staffPush.diagnostics.endpointPreview}
-                            </span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            void staffPush.sendTestPush();
-                          }}
-                          className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-[#F7DC9E] bg-[#E5B869]/10 hover:bg-[#E5B869]/20 transition-colors"
-                        >
-                          <span>Send Test Push</span>
-                          <span className="text-[10px] text-[#F7DC9E]/80">APNs / HTTP</span>
-                        </button>
-                      </div>
-                      )}
-
-                      {/* 1. Connection & Sync Status (Master Only) */}
-                      {isSuperAdmin && (
-                      <div className="p-3 space-y-2 bg-midnight/45">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-2 h-2 shrink-0 rounded-full ${
-                                supabaseSyncStatus === 'live_supabase' ||
-                                supabaseSyncStatus === 'local_demo'
-                                  ? 'bg-emerald-400'
-                                  : supabaseSyncStatus === 'table_missing'
-                                    ? 'bg-rose-400 animate-pulse'
-                                    : 'bg-amber-400 animate-pulse'
-                              }`}
-                            />
-                            <span className="text-xs font-bold text-white truncate">
-                              {supabaseSyncStatus === 'offline'
-                                ? `Offline • Cached (${pendingOfflineCount})`
-                                : supabaseSyncStatus === 'table_missing'
-                                  ? 'Local Only • Table Missing'
-                                  : supabaseSyncStatus === 'live_supabase'
-                                    ? pendingOfflineCount > 0
-                                      ? `LIVE • Queued (${pendingOfflineCount})`
-                                      : 'LIVE • Supabase'
-                                    : pendingOfflineCount > 0
-                                      ? `Local • Queued (${pendingOfflineCount})`
-                                      : 'LOCAL BRIDGE • Synced'}
-                            </span>
-                          </div>
-                          {isSuperAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = !simulateOffline;
-                                setSimulateOffline(next);
-                                showToast(
-                                  next
-                                    ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
-                                    : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
-                                  next ? 'warn' : 'success'
-                                );
-                              }}
-                              className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
-                                isOnline
-                                  ? 'bg-white/5 hover:bg-amber-500/20 border-purple-500/25 text-purple-200 hover:text-amber-200'
-                                  : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
-                              }`}
-                            >
-                              {isOnline ? 'Sim Offline' : 'Go Online'}
-                            </button>
-                          )}
-                        </div>
-
-                        {pendingOfflineCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              if (simulateOffline) {
-                                setSimulateOffline(false);
-                                showToast('Reconnecting & flushing IndexedDB queue...', 'success');
-                              } else {
-                                void flushQueue();
-                              }
-                            }}
-                            className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-extrabold text-amber-100 transition-colors"
-                          >
-                            Retry Now ({pendingOfflineCount} cached)
-                          </button>
-                        )}
-                      </div>
-                      )}
-
-                      {/* 2. Shift Status (Hidden in Master Mode) */}
-                      {!(isSuperAdmin && superAdminMode === 'master') &&
-                        activeAttendance &&
-                        activeAttendanceEligibility && (
-                        <div className="divide-y divide-purple-500/15">
-                          <div className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left">
-                            <div className="min-w-0">
-                              <span className="block text-xs font-bold text-white tabular-nums">
-                                {activeAttendance.clockedIn
-                                  ? `On Shift • ${formatShiftHHMM(activeAttendance.clockedInAt, nowMs)}`
-                                  : 'Off Shift'}
-                              </span>
-                              <span className="block text-[10px] text-purple-300/75 truncate">
-                                {activeAttendance.clockedIn
-                                  ? 'Hold floor orb 3s to clock out'
-                                  : 'Tap below to start shift'}
-                              </span>
-                            </div>
-                            {activeAttendance.clockedIn ? (
-                              <span className="shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold bg-emerald-500/15 border-emerald-400/45 text-emerald-200">
-                                Active
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setHeaderMenuOpen(false);
-                                  handleOrbClockIn(activeAttendance.id, new Date().toISOString());
-                                  showToast(`${activeAttendance.shortName} Clocked In ✓`, 'success');
-                                }}
-                                className="shrink-0 px-2.5 py-1 rounded-full border text-[9px] font-extrabold bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-100"
-                              >
-                                Clock In
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 3. Session Section (Hidden in Master Mode except Sign Out) */}
-                      {!(isSuperAdmin && superAdminMode === 'master') && (
-                        <div className="p-1.5 space-y-0.5 bg-midnight/40">
-                          <span className="px-3 pt-1 pb-0.5 block text-[9px] font-extrabold uppercase tracking-[0.18em] text-purple-300/60">
-                            Session
-                          </span>
-                          {ownerUnlocked ? (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setHeaderMenuOpen(false);
-                                setZReadOpen(false);
-                                setTeamModalOpen(false);
-                                setLogoModalOpen(false);
-                                setOwnerUnlocked(false);
-                                setActiveTab('order');
-                                showToast('Owner View Locked', 'info');
-                              }}
-                              className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-white hover:bg-rose-500/15 transition-colors"
-                            >
-                              <span>Lock Owner View</span>
-                              <span className="text-[10px] text-amber-300">Lock</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setHeaderMenuOpen(false);
-                                setOwnerPinModalOpen(true);
-                              }}
-                              className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/15 transition-colors"
-                            >
-                              <span>Unlock Owner View</span>
-                              <span className="text-[10px] text-amber-300">PIN</span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setHeaderMenuOpen(false);
-                              clearLocalDeviceStaffSession([
-                                activeTenantVenue?.slug || '',
-                                scopedVenueId,
-                              ]);
-                              setIsQrScannerMode(false);
-                              setStaffName(null);
-                              setPinGateResetNonce((n) => n + 1);
-                              setOwnerUnlocked(false);
-                              setOwnerPinModalOpen(false);
-                              setZReadOpen(false);
-                              setTeamModalOpen(false);
-                              setLogoModalOpen(false);
-                              setClockModalOpen(false);
-                              setWelcomeModalOpen(false);
-                              setActiveTab('order');
-                            }}
-                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold text-white hover:bg-white/5 transition-colors"
-                          >
-                            <span>Lock / Switch Staff</span>
-                            <span className="text-[10px] text-purple-300">Lock</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {/* 4. Reset Demo (Master Only) */}
-                      {isSuperAdmin && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={resettingDemo}
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            void handleResetDemo();
-                          }}
-                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/10 disabled:opacity-50 transition-colors"
-                        >
-                          <div>
-                            <span className="block text-xs font-bold text-rose-200">
-                              {resettingDemo ? 'Resetting Demo...' : 'Reset Demo'}
-                            </span>
-                            <span className="block text-[10px] text-purple-300/70">
-                              Clear tabs, 86s &amp; test tickets
-                            </span>
-                          </div>
-                        </button>
-                      )}
-
-                      {/* 5. Sign Out (Supabase OAuth + Local Session Reset) */}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={async () => {
-                          setHeaderMenuOpen(false);
-                          try {
-                            const supabase = createNixSupabaseClient();
-                            if (supabase) {
-                              await supabase.auth.signOut({ scope: 'local' });
-                            }
-                          } catch (err) {
-                            void logPlatformError({
-                              source: 'auth/signOut',
-                              message: err instanceof Error ? err.message : 'Sign out error',
-                            });
-                          }
-                          clearLocalDeviceStaffSession([
-                            activeTenantVenue?.slug || '',
-                            scopedVenueId,
-                          ]);
-                          setIsQrScannerMode(false);
-                          setOauthUserEmail(null);
-                          setIsSuperAdmin(false);
-                          setSuperAdminMode('master');
-                          setOwnerUnlocked(false);
-                          setOwnerPinModalOpen(false);
-                          setShowOnboardingWizard(false);
-                          setActiveTenantVenueId('interpol-cebu');
-                          setStaffName(null);
-                          setActiveTab('order');
-                          setPinGateResetNonce((n) => n + 1);
-                          showToast('Signed out cleanly.', 'info');
-                        }}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-rose-500/15 transition-colors"
-                      >
-                        <div>
-                          <span className="block text-xs font-extrabold text-rose-300">
-                            Sign Out
-                          </span>
-                          <span className="block text-[10px] text-purple-300/70">
-                            End OAuth session &amp; return to login
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-bold text-rose-300/80">Exit</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
               </div>
             </header>
+
+            <StaffMenuPage
+              open={headerMenuOpen}
+              onClose={() => setHeaderMenuOpen(false)}
+              brandMode={brandMode}
+              onToggleBrandMode={handleToggleBrandMode}
+              isDemoVenue={isDemoVenue}
+              venueId={scopedVenueId}
+              venueName={activeTenantVenue?.name || 'Interpol'}
+              venueSlug={activeTenantVenue?.slug || 'interpol-cebu'}
+              venueLogoUrl={activeTenantVenue?.logo_url}
+              feeRateBps={activeTenantVenue?.fee_rate_bps}
+              staffName={staffName || 'Staff'}
+              staffRoleLabel={
+                isSuperAdmin && superAdminMode === 'master'
+                  ? 'Super-Admin'
+                  : ownerUnlocked
+                    ? staffRole === 'gm'
+                      ? 'General Manager'
+                      : 'Owner / GM'
+                    : 'Floor Server'
+              }
+              ownerUnlocked={ownerUnlocked}
+              isSuperAdmin={isSuperAdmin}
+              superAdminMode={superAdminMode}
+              supabaseSyncStatus={supabaseSyncStatus}
+              pendingOfflineCount={pendingOfflineCount}
+              isOnline={isOnline}
+              simulateOffline={simulateOffline}
+              onToggleSimulateOffline={() => {
+                const next = !simulateOffline;
+                setSimulateOffline(next);
+                showToast(
+                  next
+                    ? 'Wi-Fi Drop Simulated — Orders will cache in IndexedDB'
+                    : 'Wi-Fi Restored — Flushing cached IndexedDB tickets',
+                  next ? 'warn' : 'success'
+                );
+              }}
+              onFlushOfflineQueue={() => {
+                setHeaderMenuOpen(false);
+                if (simulateOffline) {
+                  setSimulateOffline(false);
+                  showToast('Reconnecting & flushing IndexedDB queue...', 'success');
+                } else {
+                  void flushQueue();
+                }
+              }}
+              activeAttendance={
+                activeAttendance
+                  ? {
+                      id: activeAttendance.id,
+                      shortName: activeAttendance.shortName,
+                      clockedIn: activeAttendance.clockedIn,
+                      clockedInAt: activeAttendance.clockedInAt,
+                    }
+                  : null
+              }
+              activeAttendanceEligible={Boolean(activeAttendanceEligibility)}
+              onClockIn={() => {
+                if (!activeAttendance) return;
+                handleOrbClockIn(activeAttendance.id, new Date().toISOString());
+                showToast(`${activeAttendance.shortName} Clocked In ✓`, 'success');
+              }}
+              onClockOut={() => {
+                if (!activeAttendance) return;
+                handleOrbClockOut(activeAttendance.id, new Date().toISOString());
+                showToast(`${activeAttendance.shortName} Clocked Out ✓`, 'info');
+              }}
+              onOpenFloorMap={() => {
+                if (ownerUnlocked) {
+                  setActiveTab('owner');
+                  setGmStageCommand({ action: 'floor_map', nonce: Date.now() });
+                } else {
+                  setActiveTab('order');
+                }
+              }}
+              onOpenRoster={() => {
+                setActiveTab('owner');
+                setGmStageCommand({ action: 'roster', nonce: Date.now() });
+              }}
+              onOpenZRead={() => {
+                setActiveTab('owner_ops');
+                setZReadOpen(true);
+              }}
+              onOpenTicketsLog={() => setActiveTab('tickets')}
+              onOpenOwnerOps={() => setActiveTab('owner_ops')}
+              onOpenTeamSettings={() => setTeamModalOpen(true)}
+              onOpenPromoters={() => setActiveTab('promoters')}
+              onLockOwnerView={() => {
+                setZReadOpen(false);
+                setTeamModalOpen(false);
+                setLogoModalOpen(false);
+                setOwnerUnlocked(false);
+                setActiveTab('order');
+                showToast('Owner View Locked', 'info');
+              }}
+              onUnlockOwnerView={() => setOwnerPinModalOpen(true)}
+              onSwitchUser={() => {
+                clearLocalDeviceStaffSession([
+                  activeTenantVenue?.slug || '',
+                  scopedVenueId,
+                ]);
+                setIsQrScannerMode(false);
+                setStaffName(null);
+                setPinGateResetNonce((n) => n + 1);
+                setOwnerUnlocked(false);
+                setOwnerPinModalOpen(false);
+                setZReadOpen(false);
+                setTeamModalOpen(false);
+                setLogoModalOpen(false);
+                setClockModalOpen(false);
+                setWelcomeModalOpen(false);
+                setActiveTab('order');
+              }}
+              onSignOut={async () => {
+                try {
+                  const supabase = createNixSupabaseClient();
+                  if (supabase) {
+                    await supabase.auth.signOut({ scope: 'local' });
+                  }
+                } catch (err) {
+                  void logPlatformError({
+                    source: 'auth/signOut',
+                    message: err instanceof Error ? err.message : 'Sign out error',
+                  });
+                }
+                clearLocalDeviceStaffSession([
+                  activeTenantVenue?.slug || '',
+                  scopedVenueId,
+                ]);
+                setIsQrScannerMode(false);
+                setOauthUserEmail(null);
+                setIsSuperAdmin(false);
+                setSuperAdminMode('master');
+                setOwnerUnlocked(false);
+                setOwnerPinModalOpen(false);
+                setShowOnboardingWizard(false);
+                setActiveTenantVenueId('interpol-cebu');
+                setStaffName(null);
+                setActiveTab('order');
+                setPinGateResetNonce((n) => n + 1);
+                showToast('Signed out cleanly.', 'info');
+              }}
+              showSignOut={Boolean(oauthUserEmail) || isSuperAdmin}
+              resettingDemo={resettingDemo}
+              onResetDemo={handleResetDemo}
+              staffPush={staffPush}
+              rosterEntries={Object.values(attendanceRecords).map((rec) => ({
+                id: rec.id,
+                name: rec.shortName,
+                role: 'Floor Staff',
+                clockedIn: rec.clockedIn,
+                clockedInAt: rec.clockedInAt,
+                assignedTables: Object.entries(floorAssignments)
+                  .filter(([, srv]) => srv.toLowerCase() === rec.id.toLowerCase())
+                  .map(([code]) => code),
+              }))}
+              tableSummaries={managementTablesWithLiveSpend.map((t) => ({
+                id: t.id,
+                code: t.code,
+                zone: t.zone,
+                minSpendPhp: t.minSpendPhp,
+                status: t.status,
+                spentPhp: t.currentSpendPhp,
+              }))}
+              nightVolumePhp={
+                nightlyBilledOutMetrics.billedOutRevenuePhp +
+                scopedManagementTickets
+                  .filter((t) => t.status === 'delivered')
+                  .reduce((sum, t) => sum + Number(t.total_amount || 0), 0)
+              }
+              ticketCount={scopedManagementTickets.length}
+              pendingCompCount={pendingCompRequestsCount}
+              memberCount={tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
+            />
 
             {/* STRICT NIX MASTER CONSOLE vs SINGLE-CLUB / DEMO SANDBOX ROUTING */}
             {isSuperAdmin && superAdminMode === 'master' ? (
@@ -4508,6 +4199,7 @@ export function StaffPosApp() {
               <GmCommandDeck
                 venueId={scopedVenueId}
                 brandMode={brandMode}
+                externalStageCommand={gmStageCommand}
                 tablesWithLiveSpend={managementTablesWithLiveSpend}
                 availableEventNights={availableEventNights}
                 selectedEventNight={selectedEventNight}
