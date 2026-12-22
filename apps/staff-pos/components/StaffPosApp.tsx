@@ -4193,6 +4193,22 @@ export function StaffPosApp() {
                 venueId={scopedVenueId}
                 brandMode={brandMode}
                 externalStageCommand={gmStageCommand}
+                tonightReservations={scopedLiveBookings
+                  .filter((row) => {
+                    const s = String(row.status || '').toLowerCase();
+                    return s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
+                  })
+                  .map((row, idx) => ({
+                    id: String(row.id || `res-${idx}`),
+                    boothCode: String(row.table_code || 'VIP'),
+                    guestName: String(row.guest_name || 'VIP Guest'),
+                    partySize: Number(row.party_size || 4),
+                    minSpendPhp: Number(row.min_spend_php || 0),
+                    depositPhp: Number(row.deposit_php || 0),
+                    status: String(row.status || 'confirmed'),
+                    notes: row.notes ? String(row.notes) : null,
+                    eventNightSlug: String(row.event_night_slug || ''),
+                  }))}
                 tablesWithLiveSpend={managementTablesWithLiveSpend}
                 availableEventNights={availableEventNights}
                 selectedEventNight={selectedEventNight}
