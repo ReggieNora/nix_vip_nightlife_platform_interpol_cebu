@@ -84,7 +84,8 @@ interface GmCommandDeckProps {
 
 type GmStageMode = 'volume' | 'map';
 type GmDrawerTab = 'assignments' | 'ratings' | 'velocity' | 'tenants';
-type FloorHudMode = 'spend' | 'sla' | 'staff';
+type FloorHudMode = 'spend' | 'sla' | 'staff' | 'close_out';
+const HUD_MODE_ORDER: FloorHudMode[] = ['spend', 'sla', 'staff', 'close_out'];
 type AssignmentTarget =
   | { kind: 'booth'; code: string; label: string }
   | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
@@ -204,7 +205,9 @@ export function GmCommandDeck({
   } = useMultiTenantPlatform({ enabled: isSuperAdmin });
   const [superAdminScope, setSuperAdminScope] = useState<'platform' | 'sandbox'>('platform');
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [stageMode, setStageMode] = useState<GmStageMode>('volume');
+  const [stageMode, setStageMode] = useState<GmStageMode>(
+    nightlyPhase === 'open' ? 'map' : 'volume'
+  );
   const [kpiIndex, setKpiIndex] = useState<number>(0);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
@@ -212,29 +215,43 @@ export function GmCommandDeck({
     nightlyPhase === 'open' ? 'spend' : 'staff'
   );
   const [spendDetailBoothCode, setSpendDetailBoothCode] = useState<string | null>(null);
-  const hudSwipeRef = useRef<{ startX: number; startY: number } | null>(null);
+  const [confirmCloseOut, setConfirmCloseOut] = useState(false);
+  const hudCarouselRef = useRef<HTMLDivElement | null>(null);
 
-  const cycleHudMode = (direction: 1 | -1) => {
-    const order: FloorHudMode[] = ['spend', 'sla', 'staff'];
-    setDrawerHudMode((prev) => {
-      const idx = order.indexOf(prev);
-      const nextIdx = (idx + direction + order.length) % order.length;
-      return order[nextIdx] ?? 'staff';
-    });
+  useEffect(() => {
+    if (nightlyPhase === 'open') {
+      setStageMode('map');
+      setDrawerHudMode('spend');
+    } else if (
+      nightlyPhase === 'pre_open' ||
+      nightlyPhase === 'ready' ||
+      nightlyPhase === 'reconciliation'
+    ) {
+      setStageMode('volume');
+    }
+  }, [nightlyPhase]);
+
+  const selectHudMode = (mode: FloorHudMode) => {
+    setDrawerHudMode(mode);
+    const el = hudCarouselRef.current;
+    if (el && el.clientWidth > 0) {
+      const idx = HUD_MODE_ORDER.indexOf(mode);
+      if (idx >= 0) {
+        el.scrollTo({ left: idx * el.clientWidth, behavior: 'smooth' });
+      }
+    }
   };
 
-  const handleHudSwipeStart = (e: React.PointerEvent<HTMLDivElement>) => {
-    hudSwipeRef.current = { startX: e.clientX, startY: e.clientY };
-  };
-
-  const handleHudSwipeEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = hudSwipeRef.current;
-    hudSwipeRef.current = null;
-    if (!start || dragAssignState) return;
-    const dx = e.clientX - start.startX;
-    const dy = e.clientY - start.startY;
-    if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      cycleHudMode(dx < 0 ? 1 : -1);
+  const handleHudCarouselScroll = () => {
+    const el = hudCarouselRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const idx = Math.max(
+      0,
+      Math.min(HUD_MODE_ORDER.length - 1, Math.round(el.scrollLeft / el.clientWidth))
+    );
+    const nextMode = HUD_MODE_ORDER[idx];
+    if (nextMode && nextMode !== drawerHudMode) {
+      setDrawerHudMode(nextMode);
     }
   };
 
@@ -2210,7 +2227,13 @@ export function GmCommandDeck({
                         ? isOwners
                           ? 'rgba(229, 184, 105, 0.28)'
                           : 'rgba(168, 85, 247, 0.34)'
-                        : drawerHudMode === 'spend' && booth.spendPhp > 0
+                        : drawerHudMode === 'close_out'
+                          ? booth.isSettled
+                            ? 'rgba(16, 185, 129, 0.22)'
+                            : booth.isActive || booth.spendPhp > 0
+                              ? 'rgba(245, 158, 11, 0.20)'
+                              : 'rgba(255, 255, 255, 0.025)'
+                          : drawerHudMode === 'spend' && booth.spendPhp > 0
                           ? booth.isSettled || spendRatio >= 1
                             ? 'rgba(16, 185, 129, 0.26)'
                             : `rgba(245, 158, 11, ${(0.12 + spendRatio * 0.24).toFixed(2)})`
@@ -2232,7 +2255,13 @@ export function GmCommandDeck({
                     ? '#FBBF24'
                     : isSelectedForAssign || isHighlighted
                       ? '#F7DC9E'
-                      : drawerHudMode === 'sla' && slaInfo?.status === 'overdue'
+                      : drawerHudMode === 'close_out'
+                        ? booth.isSettled
+                          ? '#34D399'
+                          : booth.isActive || booth.spendPhp > 0
+                            ? '#FBBF24'
+                            : 'rgba(148, 163, 184, 0.25)'
+                        : drawerHudMode === 'sla' && slaInfo?.status === 'overdue'
                         ? '#FB7185'
                         : drawerHudMode === 'sla' && slaInfo?.status === 'warning'
                           ? '#FBBF24'
@@ -2272,7 +2301,13 @@ export function GmCommandDeck({
                       ? formatPhpCurrency(booth.spendPhp)
                       : drawerHudMode === 'sla'
                         ? slaInfo?.label || 'Idle'
-                        : booth.assignedServer.name;
+                        : drawerHudMode === 'close_out'
+                          ? booth.isSettled
+                            ? 'Ready'
+                            : booth.isActive || booth.spendPhp > 0
+                              ? formatPhpCurrency(booth.spendPhp)
+                              : 'Idle'
+                          : booth.assignedServer.name;
 
                   const handleBoothTap = () => {
                     if (drawerHudMode === 'spend') {
@@ -2508,8 +2543,8 @@ export function GmCommandDeck({
           </div>
         )}
 
-        {/* PERSISTENT RETURN PILL WHEN VIEWING FLOOR MAP */}
-        {nightlyPhase !== 'reconciliation' && stageMode === 'map' && (
+        {/* PERSISTENT RETURN PILL WHEN VIEWING FLOOR MAP DURING STAFF ASSIGNMENT */}
+        {nightlyPhase === 'staff_assignments' && stageMode === 'map' && (
           <button
             type="button"
             onClick={() => {
@@ -2739,14 +2774,7 @@ export function GmCommandDeck({
               </div>
             </>
           ) : (
-            <div
-              onPointerDown={(e) => {
-                handleHudSwipeStart(e);
-              }}
-              onPointerUp={(e) => {
-                handleHudSwipeEnd(e);
-              }}
-            >
+            <div>
               <div className="px-4 flex items-center justify-between gap-2 mb-2">
                 {drawerSnap === 'expanded' && activeBrushServer ? (
                   <span className="text-[10px] font-extrabold tracking-wide text-amber-300 truncate">
@@ -2756,24 +2784,26 @@ export function GmCommandDeck({
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/85 truncate">
                       {drawerHudMode === 'spend'
-                        ? 'Floor Spend'
+                        ? 'Spend'
                         : drawerHudMode === 'sla'
-                          ? 'Service Speed • SLA'
-                          : 'On-Shift Staff Roster'}
+                          ? 'SLA • Speed'
+                          : drawerHudMode === 'close_out'
+                            ? 'Close Out'
+                            : 'Assignments'}
                     </span>
                     <div
                       data-no-drawer-drag="true"
                       onPointerDown={(e) => e.stopPropagation()}
                       className="flex items-center gap-1 shrink-0"
                     >
-                      {(['spend', 'sla', 'staff'] as FloorHudMode[]).map((mode) => (
+                      {HUD_MODE_ORDER.map((mode) => (
                         <button
                           key={mode}
                           type="button"
                           aria-label={`Switch drawer to ${mode} mode`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setDrawerHudMode(mode);
+                            selectHudMode(mode);
                           }}
                           className={`h-1.5 rounded-full transition-all ${
                             drawerHudMode === mode
@@ -2795,7 +2825,7 @@ export function GmCommandDeck({
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => onSelectEventNight(e.target.value)}
-                      className="max-w-[140px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
+                      className="max-w-[132px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
                     >
                       <option value="all">All Nights</option>
                       {availableEventNights.map((night) => (
@@ -2822,17 +2852,22 @@ export function GmCommandDeck({
                 </div>
               </div>
 
-              {drawerHudMode === 'spend' ? (
-                <div
-                  data-no-drawer-drag="true"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    handleHudSwipeStart(e);
-                  }}
-                  onPointerUp={(e) => handleHudSwipeEnd(e)}
-                  style={{ touchAction: 'pan-x' }}
-                  className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
-                >
+              {/* Native CSS Scroll-Snap 4-Tab Carousel: Spend | SLA | Assignments | Close Out */}
+              <div
+                ref={hudCarouselRef}
+                data-no-drawer-drag="true"
+                onScroll={handleHudCarouselScroll}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                style={{
+                  WebkitOverflowScrolling: 'touch',
+                  touchAction: dragAssignState ? 'none' : 'pan-x',
+                }}
+                className="flex overflow-x-auto snap-x snap-mandatory touch-pan-x no-scrollbar select-none"
+              >
+                {/* SLIDE 1: SPEND */}
+                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
                   <div className="shrink-0 px-3 py-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 text-left">
                     <span className="block text-[9px] font-extrabold uppercase tracking-wider text-amber-200/80">
                       Total Floor
@@ -2860,17 +2895,9 @@ export function GmCommandDeck({
                     </button>
                   ))}
                 </div>
-              ) : drawerHudMode === 'sla' ? (
-                <div
-                  data-no-drawer-drag="true"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    handleHudSwipeStart(e);
-                  }}
-                  onPointerUp={(e) => handleHudSwipeEnd(e)}
-                  style={{ touchAction: 'pan-x' }}
-                  className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
-                >
+
+                {/* SLIDE 2: SLA / SERVICE SPEED */}
+                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
                   <div className="shrink-0 px-3 py-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 text-left">
                     <span className="block text-[9px] font-extrabold uppercase tracking-wider text-emerald-200/80">
                       Avg Speed
@@ -2907,19 +2934,9 @@ export function GmCommandDeck({
                     );
                   })}
                 </div>
-              ) : (
-                <>
-              {/* Horizontal Scrollable On-Shift Staff Strip (Supports Touch Drag-and-Drop onto Floor Map) */}
-              <div
-                data-no-drawer-drag="true"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  handleHudSwipeStart(e);
-                }}
-                onPointerUp={(e) => handleHudSwipeEnd(e)}
-                style={{ touchAction: dragAssignState ? 'none' : 'pan-x' }}
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
-              >
+
+                {/* SLIDE 3: ASSIGNMENTS / ON-SHIFT STAFF ROSTER */}
+                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
                 {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
                   const isPaintActive =
                     drawerSnap === 'expanded' && assignBrushServerKey === server.key;
@@ -2995,9 +3012,30 @@ export function GmCommandDeck({
                     </button>
                   );
                 })}
+                </div>
+
+                {/* SLIDE 4: CLOSE OUT */}
+                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-amber-300/85">
+                      Night Total • {activeBoothCount} Open
+                    </span>
+                    <span className="block font-display font-extrabold text-sm text-white tabular-nums">
+                      {formatPhpCurrency(nightTotalVolumePhp)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmCloseOut(true);
+                    }}
+                    className="shrink-0 px-4 py-2 rounded-xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-[11px] uppercase tracking-wider shadow-[0_0_20px_rgba(229,184,105,0.3)] active:scale-95 transition-all"
+                  >
+                    End Night / Close Out
+                  </button>
+                </div>
               </div>
-              </>
-              )}
             </div>
           )}
         </div>
@@ -3328,6 +3366,90 @@ export function GmCommandDeck({
                   </div>
                 );
               })}
+            </div>
+          ) : drawerHudMode === 'close_out' ? (
+            <div
+              style={{ WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-3"
+            >
+              <div className="rounded-2xl bg-gradient-to-br from-[#1f160c] via-[#170e2c] to-[#0f081e] border border-amber-400/35 p-3.5 space-y-2.5 tabular-nums">
+                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 block">
+                  Close Out Checklist
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
+                    <span className="block text-[9px] uppercase text-purple-300/75">Total Rev</span>
+                    <span className="block font-display font-extrabold text-xs text-white mt-0.5">
+                      {formatPhpCurrency(nightTotalVolumePhp)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
+                    <span className="block text-[9px] uppercase text-purple-300/75">Open Tabs</span>
+                    <span className="block font-display font-extrabold text-xs text-amber-300 mt-0.5">
+                      {activeBoothCount}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
+                    <span className="block text-[9px] uppercase text-purple-300/75">Tickets</span>
+                    <span className="block font-display font-extrabold text-xs text-emerald-300 mt-0.5">
+                      {
+                        tickets.filter(
+                          (t) =>
+                            !['canceled', 'cancelled', 'void'].includes(
+                              String(t.status || '').toLowerCase()
+                            )
+                        ).length
+                      }
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {!confirmCloseOut ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmCloseOut(true)}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_24px_rgba(229,184,105,0.3)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  End Night / Close Out
+                </button>
+              ) : (
+                <div className="rounded-2xl bg-rose-950/35 border border-rose-400/40 p-3.5 space-y-2.5">
+                  <p className="text-xs font-bold text-white">
+                    Confirm End Night &amp; return to Pre-Open Orb?
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCloseOut(false)}
+                      className="flex-1 py-2 rounded-xl bg-white/5 border border-purple-400/30 text-xs font-bold text-purple-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={endingDay}
+                      onClick={async () => {
+                        setEndingDay(true);
+                        try {
+                          await onEndDay?.({
+                            volumePhp: nightTotalVolumePhp,
+                            activeBooths: activeBoothCount,
+                          });
+                          setConfirmCloseOut(false);
+                          setDrawerSnap('peek');
+                          setStageMode('volume');
+                        } finally {
+                          setEndingDay(false);
+                        }
+                      }}
+                      className="flex-1 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-white font-display font-extrabold text-xs uppercase tracking-wider disabled:opacity-60"
+                    >
+                      {endingDay ? 'Closing…' : 'Confirm Close Out'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -4598,6 +4720,63 @@ export function GmCommandDeck({
           />
         );
       })()}
+      {confirmCloseOut && drawerSnap === 'peek' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Close Out"
+          onClick={() => setConfirmCloseOut(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),16px)] bg-black/75 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[340px] rounded-3xl bg-gradient-to-b from-[#1f160c] via-[#170e2c] to-[#090512] border border-amber-400/40 p-5 space-y-4 shadow-[0_24px_60px_rgba(0,0,0,0.9)]"
+          >
+            <div>
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300 block">
+                Close Out Night
+              </span>
+              <h3 className="font-display font-extrabold text-base text-white mt-1">
+                End Night &amp; Return to Pre-Open?
+              </h3>
+              <p className="text-xs text-purple-200/80 mt-1">
+                Total Revenue: {formatPhpCurrency(nightTotalVolumePhp)} • Open Tabs:{' '}
+                {activeBoothCount}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCloseOut(false)}
+                className="flex-1 py-2.5 rounded-xl bg-white/5 border border-purple-400/30 text-xs font-bold text-purple-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={endingDay}
+                onClick={async () => {
+                  setEndingDay(true);
+                  try {
+                    await onEndDay?.({
+                      volumePhp: nightTotalVolumePhp,
+                      activeBooths: activeBoothCount,
+                    });
+                    setConfirmCloseOut(false);
+                    setDrawerSnap('peek');
+                    setStageMode('volume');
+                  } finally {
+                    setEndingDay(false);
+                  }
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-wider disabled:opacity-60"
+              >
+                {endingDay ? 'Closing…' : 'Confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
