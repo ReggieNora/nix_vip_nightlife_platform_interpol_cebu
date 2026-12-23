@@ -217,6 +217,14 @@ export function GmCommandDeck({
   const [spendDetailBoothCode, setSpendDetailBoothCode] = useState<string | null>(null);
   const [confirmCloseOut, setConfirmCloseOut] = useState(false);
   const hudCarouselRef = useRef<HTMLDivElement | null>(null);
+  const headerSwipeRef = useRef<{ startX: number; startY: number } | null>(null);
+
+  const stepHudMode = (delta: 1 | -1) => {
+    const idx = HUD_MODE_ORDER.indexOf(drawerHudMode);
+    const nextIdx = (idx + delta + HUD_MODE_ORDER.length) % HUD_MODE_ORDER.length;
+    const nextMode = HUD_MODE_ORDER[nextIdx];
+    if (nextMode) selectHudMode(nextMode);
+  };
 
   useEffect(() => {
     if (nightlyPhase === 'open') {
@@ -2781,42 +2789,108 @@ export function GmCommandDeck({
                     Assigning {activeBrushServer.name} • Tap any booth or section
                   </span>
                 ) : (
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/85 truncate">
-                      {drawerHudMode === 'spend'
-                        ? 'Spend'
-                        : drawerHudMode === 'sla'
-                          ? 'SLA • Speed'
-                          : drawerHudMode === 'close_out'
-                            ? 'Close Out'
-                            : 'Assignments'}
-                    </span>
-                    <div
-                      data-no-drawer-drag="true"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      className="flex items-center gap-1 shrink-0"
+                  <div
+                    data-no-drawer-drag="true"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      headerSwipeRef.current = { startX: e.clientX, startY: e.clientY };
+                    }}
+                    onPointerUp={(e) => {
+                      const start = headerSwipeRef.current;
+                      headerSwipeRef.current = null;
+                      if (!start) return;
+                      const dx = e.clientX - start.startX;
+                      const dy = e.clientY - start.startY;
+                      if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                        e.stopPropagation();
+                        stepHudMode(dx < 0 ? 1 : -1);
+                      }
+                    }}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    style={{ touchAction: 'pan-x' }}
+                    className="flex items-center min-w-0 touch-pan-x select-none"
+                  >
+                    <button
+                      type="button"
+                      aria-label="Previous drawer mode"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepHudMode(-1);
+                      }}
+                      className="min-w-[44px] h-[44px] -my-2.5 -ml-2.5 flex items-center justify-center text-purple-200/75 hover:text-amber-300 active:scale-90 transition-all shrink-0"
                     >
-                      {HUD_MODE_ORDER.map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          aria-label={`Switch drawer to ${mode} mode`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectHudMode(mode);
-                          }}
-                          className={`h-1.5 rounded-full transition-all ${
-                            drawerHudMode === mode
-                              ? 'w-4 bg-amber-300'
-                              : 'w-1.5 bg-purple-300/35 hover:bg-purple-200/60'
-                          }`}
-                        />
-                      ))}
-                    </div>
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Cycle drawer mode"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepHudMode(1);
+                      }}
+                      className="min-h-[44px] -my-2.5 px-1 flex flex-col items-center justify-center min-w-0 active:scale-95 transition-transform"
+                    >
+                      <span className="text-[12.5px] font-display font-extrabold uppercase tracking-[0.18em] text-white leading-none truncate max-w-[132px]">
+                        {drawerHudMode === 'spend'
+                          ? 'SPEND'
+                          : drawerHudMode === 'sla'
+                            ? 'SLA'
+                            : drawerHudMode === 'close_out'
+                              ? 'CLOSE OUT'
+                              : 'ASSIGNMENTS'}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="flex items-center gap-1 mt-1.5 w-20"
+                      >
+                        {HUD_MODE_ORDER.map((mode) => (
+                          <span
+                            key={`seg-${mode}`}
+                            className={`rounded-full transition-all ${
+                              drawerHudMode === mode
+                                ? 'h-[3px] flex-[1.6] bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)]'
+                                : 'h-[2px] flex-1 bg-purple-300/30'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Next drawer mode"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepHudMode(1);
+                      }}
+                      className="min-w-[44px] h-[44px] -my-2.5 flex items-center justify-center text-purple-200/75 hover:text-amber-300 active:scale-90 transition-all shrink-0"
+                    >
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                      </svg>
+                    </button>
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 shrink-0 min-w-0">
                   {onSelectEventNight && (
                     <select
                       aria-label="Filter by event night"
@@ -2825,7 +2899,7 @@ export function GmCommandDeck({
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => onSelectEventNight(e.target.value)}
-                      className="max-w-[132px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
+                      className="max-w-[116px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
                     >
                       <option value="all">All Nights</option>
                       {availableEventNights.map((night) => (
