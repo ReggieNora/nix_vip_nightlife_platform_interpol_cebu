@@ -28,6 +28,7 @@ import { resolveShiftVenueUuid } from './staffAttendance';
 import { formatPaymentMethodLabel, type SettledTabRecord } from './CustomerTabModal';
 import type { StaffBoothViewModel } from './StaffFloorStage';
 import { SuperAdminTenantsPanel } from './SuperAdminTenantsPanel';
+import { BoothSpendDetailOverlay } from './BoothSpendDetailOverlay';
 
 export interface TonightReservationSummary {
   id: string;
@@ -83,6 +84,7 @@ interface GmCommandDeckProps {
 
 type GmStageMode = 'volume' | 'map';
 type GmDrawerTab = 'assignments' | 'ratings' | 'velocity' | 'tenants';
+type FloorHudMode = 'spend' | 'sla' | 'staff';
 type AssignmentTarget =
   | { kind: 'booth'; code: string; label: string }
   | { kind: 'section'; sectionId: string; label: string; boothCodes: string[] };
@@ -206,6 +208,35 @@ export function GmCommandDeck({
   const [kpiIndex, setKpiIndex] = useState<number>(0);
   const [drawerSnap, setDrawerSnap] = useState<'peek' | 'expanded'>('peek');
   const [drawerTab, setDrawerTab] = useState<GmDrawerTab>('assignments');
+  const [drawerHudMode, setDrawerHudMode] = useState<FloorHudMode>(
+    nightlyPhase === 'open' ? 'spend' : 'staff'
+  );
+  const [spendDetailBoothCode, setSpendDetailBoothCode] = useState<string | null>(null);
+  const hudSwipeRef = useRef<{ startX: number; startY: number } | null>(null);
+
+  const cycleHudMode = (direction: 1 | -1) => {
+    const order: FloorHudMode[] = ['spend', 'sla', 'staff'];
+    setDrawerHudMode((prev) => {
+      const idx = order.indexOf(prev);
+      const nextIdx = (idx + direction + order.length) % order.length;
+      return order[nextIdx] ?? 'staff';
+    });
+  };
+
+  const handleHudSwipeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    hudSwipeRef.current = { startX: e.clientX, startY: e.clientY };
+  };
+
+  const handleHudSwipeEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = hudSwipeRef.current;
+    hudSwipeRef.current = null;
+    if (!start || dragAssignState) return;
+    const dx = e.clientX - start.startX;
+    const dy = e.clientY - start.startY;
+    if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      cycleHudMode(dx < 0 ? 1 : -1);
+    }
+  };
 
   useEffect(() => {
     if (!externalStageCommand) return;
@@ -1465,6 +1496,78 @@ export function GmCommandDeck({
     [gmBooths]
   );
 
+  const boothSlaInfo = useMemo(() => {
+    const now = Date.now();
+    const map = new Map<
+      string,
+      {
+        status: 'fast' | 'warning' | 'overdue';
+        label: string;
+        avgSec: number | null;
+        openCount: number;
+        maxOpenSec: number;
+      }
+    >();
+    let totalDeliveredSec = 0;
+    let totalDeliveredCount = 0;
+
+    for (const spec of INTERPOL_MEZZANINE_VIP_BOOTHS) {
+      const norm = normalizeBoothCode(spec.code);
+      const boothTickets = tickets.filter(
+        (t) =>
+          normalizeBoothCode(t.table_id) === norm &&
+          !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())
+      );
+      let deliveredSec = 0;
+      let deliveredCount = 0;
+      let openCount = 0;
+      let maxOpenSec = 0;
+
+      for (const t of boothTickets) {
+        const st = String(t.status || '').toLowerCase();
+        const createdMs = t.created_at ? new Date(t.created_at).getTime() : NaN;
+        const updatedMs = t.updated_at ? new Date(t.updated_at).getTime() : NaN;
+        if (st === 'delivered' || st === 'settled') {
+          if (!Number.isNaN(createdMs) && !Number.isNaN(updatedMs) && updatedMs >= createdMs) {
+            const sec = Math.round((updatedMs - createdMs) / 1000);
+            deliveredSec += sec;
+            deliveredCount += 1;
+            totalDeliveredSec += sec;
+            totalDeliveredCount += 1;
+          }
+        } else {
+          openCount += 1;
+          if (!Number.isNaN(createdMs)) {
+            maxOpenSec = Math.max(maxOpenSec, Math.round((now - createdMs) / 1000));
+          }
+        }
+      }
+
+      const avgSec = deliveredCount > 0 ? Math.round(deliveredSec / deliveredCount) : null;
+      const status: 'fast' | 'warning' | 'overdue' =
+        maxOpenSec >= 600 || (avgSec !== null && avgSec >= 600)
+          ? 'overdue'
+          : maxOpenSec >= 300 || (avgSec !== null && avgSec >= 300)
+            ? 'warning'
+            : 'fast';
+      const booth = gmBoothByCode.get(spec.code);
+      const label =
+        openCount > 0
+          ? `${Math.max(1, Math.round(maxOpenSec / 60))}m wait`
+          : avgSec !== null
+            ? `${Math.max(1, Math.round(avgSec / 60))}m avg`
+            : booth?.isActive
+              ? 'Fast'
+              : 'Idle';
+
+      map.set(spec.code, { status, label, avgSec, openCount, maxOpenSec });
+    }
+
+    const overallAvgSec =
+      totalDeliveredCount > 0 ? Math.round(totalDeliveredSec / totalDeliveredCount) : null;
+    return { map, overallAvgSec };
+  }, [tickets, gmBoothByCode]);
+
   return (
     <div
       ref={stageRef}
@@ -2093,6 +2196,11 @@ export function GmCommandDeck({
                   const isDropHovered =
                     dragHoverTarget?.kind === 'booth' && dragHoverTarget.code === spec.code;
                   const isOwners = spec.code === "OWNER'S TABLE";
+                  const slaInfo = boothSlaInfo.map.get(spec.code);
+                  const spendRatio =
+                    booth.minSpendPhp > 0
+                      ? Math.min(1, booth.spendPhp / booth.minSpendPhp)
+                      : 0;
 
                   const fill = isDropHovered
                     ? 'rgba(251, 191, 36, 0.36)'
@@ -2102,39 +2210,77 @@ export function GmCommandDeck({
                         ? isOwners
                           ? 'rgba(229, 184, 105, 0.28)'
                           : 'rgba(168, 85, 247, 0.34)'
-                        : booth.hasPendingPage
-                          ? 'rgba(217, 70, 239, 0.28)'
-                          : isOwners
-                            ? '#161108'
-                            : booth.isSettled
-                              ? 'rgba(16, 185, 129, 0.22)'
-                              : booth.isActive
-                                ? 'rgba(139, 92, 246, 0.22)'
-                                : 'rgba(255, 255, 255, 0.04)';
+                        : drawerHudMode === 'spend' && booth.spendPhp > 0
+                          ? booth.isSettled || spendRatio >= 1
+                            ? 'rgba(16, 185, 129, 0.26)'
+                            : `rgba(245, 158, 11, ${(0.12 + spendRatio * 0.24).toFixed(2)})`
+                          : drawerHudMode === 'sla' && slaInfo?.status === 'overdue'
+                            ? 'rgba(244, 63, 94, 0.24)'
+                            : drawerHudMode === 'sla' && slaInfo?.status === 'warning'
+                              ? 'rgba(245, 158, 11, 0.20)'
+                              : booth.hasPendingPage
+                                ? 'rgba(217, 70, 239, 0.28)'
+                                : isOwners
+                                  ? '#161108'
+                                  : booth.isSettled
+                                    ? 'rgba(16, 185, 129, 0.22)'
+                                    : booth.isActive
+                                      ? 'rgba(139, 92, 246, 0.22)'
+                                      : 'rgba(255, 255, 255, 0.04)';
 
                   const stroke = isDropHovered
                     ? '#FBBF24'
                     : isSelectedForAssign || isHighlighted
                       ? '#F7DC9E'
+                      : drawerHudMode === 'sla' && slaInfo?.status === 'overdue'
+                        ? '#FB7185'
+                        : drawerHudMode === 'sla' && slaInfo?.status === 'warning'
+                          ? '#FBBF24'
+                          : drawerHudMode === 'spend' && booth.spendPhp > 0
+                            ? spendRatio >= 1 || booth.isSettled
+                              ? '#34D399'
+                              : '#FBBF24'
+                            : booth.hasPendingPage
+                              ? '#E879F9'
+                              : isOwners
+                                ? '#E5B869'
+                                : booth.isSettled
+                                  ? '#34D399'
+                                  : booth.isActive
+                                    ? '#A855F7'
+                                    : 'rgba(168, 85, 247, 0.34)';
+
+                  const dotFill =
+                    drawerHudMode === 'sla'
+                      ? slaInfo?.status === 'overdue'
+                        ? '#F43F5E'
+                        : slaInfo?.status === 'warning'
+                          ? '#FBBF24'
+                          : '#34D399'
                       : booth.hasPendingPage
                         ? '#E879F9'
-                        : isOwners
-                          ? '#E5B869'
-                          : booth.isSettled
-                            ? '#34D399'
-                            : booth.isActive
-                              ? '#A855F7'
-                              : 'rgba(168, 85, 247, 0.34)';
-
-                  const dotFill = booth.hasPendingPage
-                    ? '#E879F9'
-                    : booth.hasReady
-                      ? '#34D399'
-                      : booth.hasPouring
-                        ? '#FBBF24'
-                        : booth.isSettled || booth.isActive
+                        : booth.hasReady
                           ? '#34D399'
-                          : '#64748B';
+                          : booth.hasPouring
+                            ? '#FBBF24'
+                            : booth.isSettled || booth.isActive
+                              ? '#34D399'
+                              : '#64748B';
+
+                  const boothSubLabel =
+                    drawerHudMode === 'spend'
+                      ? formatPhpCurrency(booth.spendPhp)
+                      : drawerHudMode === 'sla'
+                        ? slaInfo?.label || 'Idle'
+                        : booth.assignedServer.name;
+
+                  const handleBoothTap = () => {
+                    if (drawerHudMode === 'spend') {
+                      setSpendDetailBoothCode(booth.code);
+                      return;
+                    }
+                    setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code));
+                  };
 
                   return (
                     <g
@@ -2142,14 +2288,12 @@ export function GmCommandDeck({
                       data-drop-booth={spec.code}
                       role="button"
                       tabIndex={0}
-                      aria-label={`${spec.name} assigned to ${booth.assignedServer.name}. Tap or drop server to reassign.`}
-                      onClick={() =>
-                        setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code))
-                      }
+                      aria-label={`${spec.name} ${boothSubLabel}. Tap to inspect or reassign.`}
+                      onClick={handleBoothTap}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          setQuickMapBoothCode((prev) => (prev === booth.code ? null : booth.code));
+                          handleBoothTap();
                         }
                       }}
                       style={{ opacity: isDimmed ? 0.3 : 1 }}
@@ -2200,11 +2344,25 @@ export function GmCommandDeck({
                         x={spec.svgX + spec.svgW / 2}
                         y={spec.svgY + (isOwners ? 41 : 37)}
                         textAnchor="middle"
-                        fill={isOwners ? '#F5D28E' : '#FDE68A'}
+                        fill={
+                          drawerHudMode === 'spend'
+                            ? booth.spendPhp > 0
+                              ? '#FDE68A'
+                              : 'rgba(226,232,240,0.55)'
+                            : drawerHudMode === 'sla'
+                              ? slaInfo?.status === 'overdue'
+                                ? '#FDA4AF'
+                                : slaInfo?.status === 'warning'
+                                  ? '#FDE68A'
+                                  : '#A7F3D0'
+                              : isOwners
+                                ? '#F5D28E'
+                                : '#FDE68A'
+                        }
                         fontSize="8.2"
                         fontWeight="700"
                       >
-                        {booth.assignedServer.name}
+                        {boothSubLabel}
                       </text>
                     </g>
                   );
@@ -2581,16 +2739,51 @@ export function GmCommandDeck({
               </div>
             </>
           ) : (
-            <>
+            <div
+              onPointerDown={(e) => {
+                handleHudSwipeStart(e);
+              }}
+              onPointerUp={(e) => {
+                handleHudSwipeEnd(e);
+              }}
+            >
               <div className="px-4 flex items-center justify-between gap-2 mb-2">
                 {drawerSnap === 'expanded' && activeBrushServer ? (
                   <span className="text-[10px] font-extrabold tracking-wide text-amber-300 truncate">
                     Assigning {activeBrushServer.name} • Tap any booth or section
                   </span>
                 ) : (
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/80">
-                    On-Shift Staff Roster
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-purple-200/85 truncate">
+                      {drawerHudMode === 'spend'
+                        ? 'Floor Spend'
+                        : drawerHudMode === 'sla'
+                          ? 'Service Speed • SLA'
+                          : 'On-Shift Staff Roster'}
+                    </span>
+                    <div
+                      data-no-drawer-drag="true"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1 shrink-0"
+                    >
+                      {(['spend', 'sla', 'staff'] as FloorHudMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          aria-label={`Switch drawer to ${mode} mode`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDrawerHudMode(mode);
+                          }}
+                          className={`h-1.5 rounded-full transition-all ${
+                            drawerHudMode === mode
+                              ? 'w-4 bg-amber-300'
+                              : 'w-1.5 bg-purple-300/35 hover:bg-purple-200/60'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 <div className="flex items-center gap-2 min-w-0">
@@ -2602,7 +2795,7 @@ export function GmCommandDeck({
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => onSelectEventNight(e.target.value)}
-                      className="max-w-[160px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
+                      className="max-w-[140px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
                     >
                       <option value="all">All Nights</option>
                       {availableEventNights.map((night) => (
@@ -2629,10 +2822,101 @@ export function GmCommandDeck({
                 </div>
               </div>
 
+              {drawerHudMode === 'spend' ? (
+                <div
+                  data-no-drawer-drag="true"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    handleHudSwipeStart(e);
+                  }}
+                  onPointerUp={(e) => handleHudSwipeEnd(e)}
+                  style={{ touchAction: 'pan-x' }}
+                  className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
+                >
+                  <div className="shrink-0 px-3 py-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 text-left">
+                    <span className="block text-[9px] font-extrabold uppercase tracking-wider text-amber-200/80">
+                      Total Floor
+                    </span>
+                    <span className="block font-display font-extrabold text-xs text-white tabular-nums mt-0.5">
+                      {formatPhpCurrency(nightTotalVolumePhp)}
+                    </span>
+                  </div>
+                  {gmBooths.map((booth) => (
+                    <button
+                      key={`peek-spend-${booth.code}`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSpendDetailBoothCode(booth.code);
+                      }}
+                      className="shrink-0 px-3 py-2 rounded-2xl border border-purple-400/20 bg-white/[0.045] hover:bg-white/[0.08] text-left transition-all active:scale-95"
+                    >
+                      <span className="block font-display font-extrabold text-[11px] text-white leading-none">
+                        {booth.code}
+                      </span>
+                      <span className="block text-[10px] font-bold text-amber-300 tabular-nums mt-1">
+                        {formatPhpCurrency(booth.spendPhp)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : drawerHudMode === 'sla' ? (
+                <div
+                  data-no-drawer-drag="true"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    handleHudSwipeStart(e);
+                  }}
+                  onPointerUp={(e) => handleHudSwipeEnd(e)}
+                  style={{ touchAction: 'pan-x' }}
+                  className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
+                >
+                  <div className="shrink-0 px-3 py-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 text-left">
+                    <span className="block text-[9px] font-extrabold uppercase tracking-wider text-emerald-200/80">
+                      Avg Speed
+                    </span>
+                    <span className="block font-display font-extrabold text-xs text-white tabular-nums mt-0.5">
+                      {boothSlaInfo.overallAvgSec !== null
+                        ? `${Math.max(1, Math.round(boothSlaInfo.overallAvgSec / 60))}m avg`
+                        : 'Fast'}
+                    </span>
+                  </div>
+                  {gmBooths.map((booth) => {
+                    const sla = boothSlaInfo.map.get(booth.code);
+                    const dotColor =
+                      sla?.status === 'overdue'
+                        ? 'bg-rose-400 animate-pulse'
+                        : sla?.status === 'warning'
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400';
+                    return (
+                      <div
+                        key={`peek-sla-${booth.code}`}
+                        className="shrink-0 px-3 py-2 rounded-2xl border border-purple-400/20 bg-white/[0.045] text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                          <span className="font-display font-extrabold text-[11px] text-white leading-none">
+                            {booth.code}
+                          </span>
+                        </div>
+                        <span className="block text-[10px] font-semibold text-purple-200/85 mt-1">
+                          {sla?.label || 'Idle'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
               {/* Horizontal Scrollable On-Shift Staff Strip (Supports Touch Drag-and-Drop onto Floor Map) */}
               <div
                 data-no-drawer-drag="true"
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  handleHudSwipeStart(e);
+                }}
+                onPointerUp={(e) => handleHudSwipeEnd(e)}
                 style={{ touchAction: dragAssignState ? 'none' : 'pan-x' }}
                 className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-0.5 select-none"
               >
@@ -2712,7 +2996,9 @@ export function GmCommandDeck({
                   );
                 })}
               </div>
-            </>
+              </>
+              )}
+            </div>
           )}
         </div>
 
@@ -2941,6 +3227,107 @@ export function GmCommandDeck({
                   );
                 })
               )}
+            </div>
+          ) : drawerHudMode === 'spend' ? (
+            <div
+              style={{ WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-2.5"
+            >
+              <div className="rounded-2xl bg-gradient-to-r from-[#1b1136] to-[#120a24] border border-amber-400/30 p-3 flex items-center justify-between">
+                <div>
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 block">
+                    Live Floor Spend
+                  </span>
+                  <span className="font-display font-extrabold text-xl text-white tabular-nums">
+                    {formatPhpCurrency(nightTotalVolumePhp)}
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold text-purple-200/80">
+                  Tap any booth for breakdown
+                </span>
+              </div>
+              {gmBooths.map((booth) => {
+                const pct =
+                  booth.minSpendPhp > 0
+                    ? Math.min(100, Math.round((booth.spendPhp / booth.minSpendPhp) * 100))
+                    : 0;
+                return (
+                  <button
+                    key={`exp-spend-${booth.code}`}
+                    type="button"
+                    onClick={() => setSpendDetailBoothCode(booth.code)}
+                    className="w-full rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-purple-400/20 p-3 text-left space-y-1.5 transition-all active:scale-[0.99]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-extrabold text-xs text-white">
+                        {booth.code} • {booth.assignedServer.name}
+                      </span>
+                      <span className="text-xs font-extrabold text-amber-300 tabular-nums">
+                        {formatPhpCurrency(booth.spendPhp)} / {formatPhpCurrency(booth.minSpendPhp)}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-black/45 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          booth.isSettled || pct >= 100 ? 'bg-emerald-400' : 'bg-amber-400'
+                        }`}
+                        style={{ width: `${Math.max(booth.spendPhp > 0 ? 5 : 0, pct)}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : drawerHudMode === 'sla' ? (
+            <div
+              style={{ WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-2.5"
+            >
+              <div className="rounded-2xl bg-gradient-to-r from-[#122620] to-[#120a24] border border-emerald-400/30 p-3 flex items-center justify-between">
+                <div>
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-emerald-300 block">
+                    Floor Service Speed (SLA)
+                  </span>
+                  <span className="font-display font-extrabold text-xl text-white tabular-nums">
+                    {boothSlaInfo.overallAvgSec !== null
+                      ? `${Math.max(1, Math.round(boothSlaInfo.overallAvgSec / 60))}m avg delivery`
+                      : 'All Zones Clear'}
+                  </span>
+                </div>
+              </div>
+              {gmBooths.map((booth) => {
+                const sla = boothSlaInfo.map.get(booth.code);
+                const badgeClass =
+                  sla?.status === 'overdue'
+                    ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                    : sla?.status === 'warning'
+                      ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                      : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200';
+                return (
+                  <div
+                    key={`exp-sla-${booth.code}`}
+                    className="rounded-2xl bg-white/[0.04] border border-purple-400/20 p-3 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-display font-extrabold text-xs text-white block">
+                        {booth.code} • {booth.assignedServer.name}
+                      </span>
+                      <span className="text-[11px] text-purple-200/75 block">
+                        {sla?.openCount ? `${sla.openCount} open ticket(s)` : 'No pending tickets'}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold ${badgeClass}`}
+                    >
+                      {sla?.status === 'overdue'
+                        ? `Overdue • ${sla.label}`
+                        : sla?.status === 'warning'
+                          ? `Slow • ${sla.label}`
+                          : sla?.label || 'Fast'}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <>
@@ -3184,7 +3571,10 @@ export function GmCommandDeck({
           {/* TAB 1: FLOOR ASSIGNMENTS (ONE-TAP PAINT BRUSH OR PICKER)        */}
           {/* --------------------------------------------------------------- */}
           {drawerTab === 'assignments' && (
-            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pb-5 space-y-3">
+            <div
+              style={{ WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pb-5 space-y-3"
+            >
               {INTERPOL_FLOOR_SECTIONS.map((section) => {
                 const sectionServers = new Set(
                   section.boothCodes.map((code) => resolveBoothServer(code).name)
@@ -4178,6 +4568,34 @@ export function GmCommandDeck({
               </div>
             </div>
           </div>
+        );
+      })()}
+
+      {(() => {
+        if (!spendDetailBoothCode) return null;
+        const booth = gmBoothByCode.get(spendDetailBoothCode);
+        if (!booth) return null;
+        const norm = normalizeBoothCode(spendDetailBoothCode);
+        const matchingRes =
+          tonightReservations.find((r) => normalizeBoothCode(r.boothCode) === norm) ?? null;
+        const boothTickets = tickets.filter(
+          (t) =>
+            normalizeBoothCode(t.table_id) === norm &&
+            !['canceled', 'cancelled', 'void'].includes(String(t.status || '').toLowerCase())
+        );
+        return (
+          <BoothSpendDetailOverlay
+            boothCode={booth.code}
+            boothName={booth.code}
+            minSpendPhp={booth.minSpendPhp}
+            currentSpendPhp={booth.spendPhp}
+            isSettled={booth.isSettled}
+            isActive={booth.isActive}
+            assignedServerName={booth.assignedServer.name}
+            reservation={matchingRes}
+            tickets={boothTickets}
+            onClose={() => setSpendDetailBoothCode(null)}
+          />
         );
       })()}
     </div>
