@@ -80,6 +80,19 @@ interface GmCommandDeckProps {
   onDeclineCompRequest?: (id: string) => void;
   onOpenLegacyOps: () => void;
   onToast: (text: string, tone?: 'info' | 'success' | 'warn') => void;
+  getAttendanceStatus?: (staffKeyOrName: string) => {
+    status: 'scheduled' | 'on_time' | 'late' | 'absent';
+    etaMinutes?: number | null;
+  };
+}
+
+function formatCompactNightPill(label: string): string {
+  const clean = label.replace(/,/g, ' ').trim();
+  const match = clean.match(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b.*?\b(\d{1,2})\b/i);
+  if (match) {
+    return `${match[1].toUpperCase()} ${match[2]}`;
+  }
+  return clean.slice(0, 8).toUpperCase();
 }
 
 type GmStageMode = 'volume' | 'map';
@@ -193,6 +206,7 @@ export function GmCommandDeck({
   onDeclineCompRequest,
   onOpenLegacyOps,
   onToast,
+  getAttendanceStatus,
 }: GmCommandDeckProps) {
   const {
     venues: platformVenues,
@@ -2859,29 +2873,8 @@ export function GmCommandDeck({
                     onTouchStart={(e) => e.stopPropagation()}
                     onTouchMove={(e) => e.stopPropagation()}
                     style={{ touchAction: 'pan-x' }}
-                    className="relative flex items-center min-w-0 touch-pan-x select-none rounded-full liquid-glass-pill px-1 py-0.5"
+                    className="relative flex items-center min-w-0 touch-pan-x select-none rounded-full liquid-glass-pill"
                   >
-                    <button
-                      type="button"
-                      aria-label="Previous drawer mode"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        stepHudMode(-1);
-                      }}
-                      className="min-w-[44px] h-[44px] -my-3 -ml-1.5 flex items-center justify-center text-white/80 hover:text-amber-300 active:scale-90 transition-all shrink-0"
-                    >
-                      <svg
-                        className="w-4 h-4"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.4"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                      </svg>
-                    </button>
-
                     <button
                       type="button"
                       aria-label="Cycle drawer mode"
@@ -2889,9 +2882,21 @@ export function GmCommandDeck({
                         e.stopPropagation();
                         stepHudMode(1);
                       }}
-                      className="min-h-[44px] -my-2.5 px-1 flex flex-col items-center justify-center min-w-0 active:scale-95 transition-transform"
+                      className="min-h-[36px] px-3.5 py-1.5 flex items-center justify-center gap-2 min-w-0 active:scale-95 transition-transform"
                     >
-                      <span className="relative h-4 w-28 overflow-hidden flex items-center justify-center">
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          drawerHudMode === 'spend'
+                            ? 'bg-amber-300'
+                            : drawerHudMode === 'sla'
+                              ? 'bg-emerald-400'
+                              : drawerHudMode === 'close_out'
+                                ? 'bg-rose-400'
+                                : 'bg-violet-400'
+                        }`}
+                      />
+                      <span className="relative h-4 w-16 overflow-hidden flex items-center justify-center">
                         {HUD_MODE_ORDER.map((mode) => {
                           const isActive = drawerHudMode === mode;
                           const label =
@@ -2900,12 +2905,12 @@ export function GmCommandDeck({
                               : mode === 'sla'
                                 ? 'SLA'
                                 : mode === 'close_out'
-                                  ? 'CLOSE OUT'
-                                  : 'ASSIGNMENTS';
+                                  ? 'CLOSE'
+                                  : 'STAFF';
                           return (
                             <span
                               key={`lbl-${mode}`}
-                              className={`absolute inset-0 flex items-center justify-center text-[12.5px] font-display font-extrabold uppercase tracking-[0.18em] text-white leading-none transition-all duration-200 ease-out ${
+                              className={`absolute inset-0 flex items-center justify-center text-[11.5px] font-display font-extrabold uppercase tracking-[0.18em] text-white leading-none transition-all duration-200 ease-out ${
                                 isActive
                                   ? 'opacity-100 translate-y-0'
                                   : 'opacity-0 translate-y-1 pointer-events-none'
@@ -2916,38 +2921,6 @@ export function GmCommandDeck({
                           );
                         })}
                       </span>
-                      <span
-                        aria-hidden="true"
-                        className="relative mt-1.5 w-24 h-[3px] rounded-full bg-purple-300/20 overflow-hidden"
-                      >
-                        <span
-                          style={{
-                            transform: `translate3d(${activeHudIndex * 100}%, 0, 0)`,
-                          }}
-                          className="absolute top-0 left-0 h-full w-1/4 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                        />
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label="Next drawer mode"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        stepHudMode(1);
-                      }}
-                      className="min-w-[44px] h-[44px] -my-3 -mr-1.5 flex items-center justify-center text-white/80 hover:text-amber-300 active:scale-90 transition-all shrink-0"
-                    >
-                      <svg
-                        className="w-4 h-4"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.4"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                      </svg>
                     </button>
                   </div>
                 )}
@@ -2961,12 +2934,12 @@ export function GmCommandDeck({
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => onSelectEventNight(e.target.value)}
-                      className="relative max-w-[118px] truncate rounded-full liquid-glass-pill px-3 py-1.5 text-[10.5px] font-bold text-white focus:outline-none"
+                      className="appearance-none text-center rounded-full liquid-glass-pill px-3.5 py-1.5 min-h-[36px] text-[11px] font-extrabold uppercase tracking-wider text-white focus:outline-none whitespace-nowrap"
                     >
-                      <option value="all">All Nights</option>
+                      <option value="all">ALL</option>
                       {availableEventNights.map((night) => (
                         <option key={night.slug} value={night.slug}>
-                          {night.label}
+                          {formatCompactNightPill(night.label)}
                         </option>
                       ))}
                     </select>
@@ -3124,6 +3097,25 @@ export function GmCommandDeck({
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
+                          {(() => {
+                            const att = getAttendanceStatus?.(server.key);
+                            const attDot =
+                              att?.status === 'absent'
+                                ? 'bg-rose-400'
+                                : att?.status === 'late'
+                                  ? 'bg-amber-400 animate-pulse'
+                                  : 'bg-emerald-400';
+                            return (
+                              <span
+                                title={
+                                  att?.status === 'late' && att.etaMinutes
+                                    ? `Running Late (+${att.etaMinutes}m)`
+                                    : att?.status || 'on_time'
+                                }
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${attDot}`}
+                              />
+                            );
+                          })()}
                           <span className="font-display font-extrabold text-xs text-white leading-none">
                             {server.name}
                           </span>

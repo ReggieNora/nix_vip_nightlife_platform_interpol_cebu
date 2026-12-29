@@ -63,6 +63,8 @@ import { GmCommandDeck } from './GmCommandDeck';
 import { NixMasterConsole } from './NixMasterConsole';
 import { NixBrandLogo } from './NixBrandLogo';
 import { StaffMenuPage } from './StaffMenuPage';
+import { StaffAttendanceModal } from './StaffAttendanceModal';
+import { useStaffScheduleAttendance } from './useStaffScheduleAttendance';
 import { OwnerDashboard } from './OwnerDashboard';
 import { OwnerOnboardingWizard } from './OwnerOnboardingWizard';
 import { OwnerPinModal } from './OwnerPinModal';
@@ -514,6 +516,7 @@ export function StaffPosApp() {
     action: 'floor_map' | 'roster';
     nonce: number;
   } | null>(null);
+  const [attendanceModalOpen, setAttendanceModalOpen] = useState(false);
   const brandSyncChannelRef = useRef<ReturnType<
     NonNullable<ReturnType<typeof createNixSupabaseClient>>['channel']
   > | null>(null);
@@ -620,6 +623,13 @@ export function StaffPosApp() {
 
   const isDemoVenue = !activeTenantVenue || activeTenantVenue.is_demo === true;
   const scopedVenueId = isDemoVenue ? INTERPOL_CEBU_BRAND.venueId : activeTenantVenue.id;
+  const {
+    schedules: staffScheduleShifts,
+    balances: staffAttendanceBalances,
+    updatePreShiftStatus,
+    updateAttendanceBalance,
+    getTodayShiftForStaff,
+  } = useStaffScheduleAttendance({ venueId: scopedVenueId, isDemoVenue });
 
   const ownerVenues = useMemo(() => {
     if (!oauthUserEmail || isSuperAdmin) return [];
@@ -3534,6 +3544,7 @@ export function StaffPosApp() {
                 setActiveTab('owner');
                 setGmStageCommand({ action: 'roster', nonce: Date.now() });
               }}
+              onOpenAttendance={() => setAttendanceModalOpen(true)}
               onOpenZRead={() => {
                 setActiveTab('owner_ops');
                 setZReadOpen(true);
@@ -3628,6 +3639,23 @@ export function StaffPosApp() {
               ticketCount={scopedManagementTickets.length}
               pendingCompCount={pendingCompRequestsCount}
               memberCount={tenantMembers.filter((m) => m.venue_id === activeTenantVenueId).length}
+            />
+
+            <StaffAttendanceModal
+              open={attendanceModalOpen}
+              onClose={() => setAttendanceModalOpen(false)}
+              isOwnerOrGm={ownerUnlocked}
+              currentStaffId={
+                activeAttendance?.id ||
+                (staffName || 'staff').trim().toLowerCase().split(/\s+/)[0] ||
+                'staff'
+              }
+              currentStaffName={staffName || 'Staff'}
+              schedules={staffScheduleShifts}
+              balances={staffAttendanceBalances}
+              onUpdatePreShiftStatus={updatePreShiftStatus}
+              onUpdateBalance={updateAttendanceBalance}
+              venueId={scopedVenueId}
             />
 
             {/* STRICT NIX MASTER CONSOLE vs SINGLE-CLUB / DEMO SANDBOX ROUTING */}
@@ -4193,6 +4221,13 @@ export function StaffPosApp() {
                 venueId={scopedVenueId}
                 brandMode={brandMode}
                 externalStageCommand={gmStageCommand}
+                getAttendanceStatus={(staffKeyOrName) => {
+                  const s = getTodayShiftForStaff(staffKeyOrName);
+                  return {
+                    status: s?.status || 'on_time',
+                    etaMinutes: s?.eta_minutes ?? null,
+                  };
+                }}
                 tonightReservations={scopedLiveBookings
                   .filter((row) => {
                     const s = String(row.status || '').toLowerCase();
