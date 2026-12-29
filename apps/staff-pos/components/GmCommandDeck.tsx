@@ -216,12 +216,27 @@ export function GmCommandDeck({
   );
   const [spendDetailBoothCode, setSpendDetailBoothCode] = useState<string | null>(null);
   const [confirmCloseOut, setConfirmCloseOut] = useState(false);
-  const hudCarouselRef = useRef<HTMLDivElement | null>(null);
+  const [hudDragOffsetPx, setHudDragOffsetPx] = useState(0);
+  const [isHudDragging, setIsHudDragging] = useState(false);
+  const hudTrackDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lockedAxis: 'x' | 'y' | null;
+    offsetPx: number;
+  } | null>(null);
   const headerSwipeRef = useRef<{ startX: number; startY: number } | null>(null);
 
+  const activeHudIndex = Math.max(0, HUD_MODE_ORDER.indexOf(drawerHudMode));
+
+  const selectHudMode = (mode: FloorHudMode) => {
+    setDrawerHudMode(mode);
+    setHudDragOffsetPx(0);
+    setIsHudDragging(false);
+  };
+
   const stepHudMode = (delta: 1 | -1) => {
-    const idx = HUD_MODE_ORDER.indexOf(drawerHudMode);
-    const nextIdx = (idx + delta + HUD_MODE_ORDER.length) % HUD_MODE_ORDER.length;
+    const nextIdx = (activeHudIndex + delta + HUD_MODE_ORDER.length) % HUD_MODE_ORDER.length;
     const nextMode = HUD_MODE_ORDER[nextIdx];
     if (nextMode) selectHudMode(nextMode);
   };
@@ -230,6 +245,7 @@ export function GmCommandDeck({
     if (nightlyPhase === 'open') {
       setStageMode('map');
       setDrawerHudMode('spend');
+      setHudDragOffsetPx(0);
     } else if (
       nightlyPhase === 'pre_open' ||
       nightlyPhase === 'ready' ||
@@ -239,27 +255,58 @@ export function GmCommandDeck({
     }
   }, [nightlyPhase]);
 
-  const selectHudMode = (mode: FloorHudMode) => {
-    setDrawerHudMode(mode);
-    const el = hudCarouselRef.current;
-    if (el && el.clientWidth > 0) {
-      const idx = HUD_MODE_ORDER.indexOf(mode);
-      if (idx >= 0) {
-        el.scrollTo({ left: idx * el.clientWidth, behavior: 'smooth' });
+  const handleHudTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (dragAssignState) return;
+    hudTrackDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lockedAxis: null,
+      offsetPx: 0,
+    };
+  };
+
+  const handleHudTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = hudTrackDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || dragAssignState) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (drag.lockedAxis === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        drag.lockedAxis = 'x';
+        setIsHudDragging(true);
+      } else {
+        drag.lockedAxis = 'y';
+        hudTrackDragRef.current = null;
+        return;
       }
+    }
+    if (drag.lockedAxis === 'x') {
+      e.stopPropagation();
+      const atStartEdge = activeHudIndex === 0 && dx > 0;
+      const atEndEdge = activeHudIndex === HUD_MODE_ORDER.length - 1 && dx < 0;
+      const dampedDx = atStartEdge || atEndEdge ? dx * 0.28 : dx;
+      drag.offsetPx = dampedDx;
+      setHudDragOffsetPx(dampedDx);
     }
   };
 
-  const handleHudCarouselScroll = () => {
-    const el = hudCarouselRef.current;
-    if (!el || el.clientWidth <= 0) return;
-    const idx = Math.max(
-      0,
-      Math.min(HUD_MODE_ORDER.length - 1, Math.round(el.scrollLeft / el.clientWidth))
-    );
-    const nextMode = HUD_MODE_ORDER[idx];
-    if (nextMode && nextMode !== drawerHudMode) {
-      setDrawerHudMode(nextMode);
+  const handleHudTrackPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = hudTrackDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    hudTrackDragRef.current = null;
+    if (drag.lockedAxis === 'x') {
+      e.stopPropagation();
+      const dx = drag.offsetPx;
+      setIsHudDragging(false);
+      setHudDragOffsetPx(0);
+      if (dx <= -38 && activeHudIndex < HUD_MODE_ORDER.length - 1) {
+        selectHudMode(HUD_MODE_ORDER[activeHudIndex + 1]);
+      } else if (dx >= 38 && activeHudIndex > 0) {
+        selectHudMode(HUD_MODE_ORDER[activeHudIndex - 1]);
+      }
     }
   };
 
@@ -2351,6 +2398,7 @@ export function GmCommandDeck({
                         rx="9"
                         fill={fill}
                         stroke={stroke}
+                        style={{ transition: 'fill 240ms ease, stroke 240ms ease' }}
                         strokeWidth={
                           isDropHovered
                             ? '3.2'
@@ -2372,6 +2420,7 @@ export function GmCommandDeck({
                         cy={spec.svgY + 9}
                         r="3.2"
                         fill={dotFill}
+                        style={{ transition: 'fill 220ms ease' }}
                       />
                       <text
                         x={spec.svgX + spec.svgW / 2}
@@ -2404,6 +2453,7 @@ export function GmCommandDeck({
                         }
                         fontSize="8.2"
                         fontWeight="700"
+                        style={{ transition: 'fill 200ms ease, opacity 200ms ease' }}
                       >
                         {boothSubLabel}
                       </text>
@@ -2422,7 +2472,7 @@ export function GmCommandDeck({
               }`}
             >
               {quickMapBoothCode && (
-                <div className="rounded-2xl bg-[#160d2d]/95 border border-amber-300/35 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2">
+                <div className="relative rounded-2xl liquid-glass px-3 py-2.5 space-y-2">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-extrabold uppercase tracking-wider text-amber-200">
                       Assign {quickMapBoothCode} Server
@@ -2582,7 +2632,7 @@ export function GmCommandDeck({
       {/* =================================================================== */}
       <div
         style={{ transform: drawerTransform }}
-        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-gradient-to-b from-[#1a0f33] via-plum to-midnight border-t border-x border-amber-300/30 shadow-[0_-18px_52px_rgba(0,0,0,0.85),0_-2px_28px_rgba(245,158,11,0.14)] overflow-hidden ${
+        className={`absolute inset-x-0 top-1 bottom-0 z-20 flex flex-col rounded-t-[28px] liquid-glass overflow-hidden ${
           isDragging
             ? 'transition-none'
             : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
@@ -2809,7 +2859,7 @@ export function GmCommandDeck({
                     onTouchStart={(e) => e.stopPropagation()}
                     onTouchMove={(e) => e.stopPropagation()}
                     style={{ touchAction: 'pan-x' }}
-                    className="flex items-center min-w-0 touch-pan-x select-none"
+                    className="relative flex items-center min-w-0 touch-pan-x select-none rounded-full liquid-glass-pill px-1 py-0.5"
                   >
                     <button
                       type="button"
@@ -2818,7 +2868,7 @@ export function GmCommandDeck({
                         e.stopPropagation();
                         stepHudMode(-1);
                       }}
-                      className="min-w-[44px] h-[44px] -my-2.5 -ml-2.5 flex items-center justify-center text-purple-200/75 hover:text-amber-300 active:scale-90 transition-all shrink-0"
+                      className="min-w-[44px] h-[44px] -my-3 -ml-1.5 flex items-center justify-center text-white/80 hover:text-amber-300 active:scale-90 transition-all shrink-0"
                     >
                       <svg
                         className="w-4 h-4"
@@ -2841,29 +2891,41 @@ export function GmCommandDeck({
                       }}
                       className="min-h-[44px] -my-2.5 px-1 flex flex-col items-center justify-center min-w-0 active:scale-95 transition-transform"
                     >
-                      <span className="text-[12.5px] font-display font-extrabold uppercase tracking-[0.18em] text-white leading-none truncate max-w-[132px]">
-                        {drawerHudMode === 'spend'
-                          ? 'SPEND'
-                          : drawerHudMode === 'sla'
-                            ? 'SLA'
-                            : drawerHudMode === 'close_out'
-                              ? 'CLOSE OUT'
-                              : 'ASSIGNMENTS'}
+                      <span className="relative h-4 w-28 overflow-hidden flex items-center justify-center">
+                        {HUD_MODE_ORDER.map((mode) => {
+                          const isActive = drawerHudMode === mode;
+                          const label =
+                            mode === 'spend'
+                              ? 'SPEND'
+                              : mode === 'sla'
+                                ? 'SLA'
+                                : mode === 'close_out'
+                                  ? 'CLOSE OUT'
+                                  : 'ASSIGNMENTS';
+                          return (
+                            <span
+                              key={`lbl-${mode}`}
+                              className={`absolute inset-0 flex items-center justify-center text-[12.5px] font-display font-extrabold uppercase tracking-[0.18em] text-white leading-none transition-all duration-200 ease-out ${
+                                isActive
+                                  ? 'opacity-100 translate-y-0'
+                                  : 'opacity-0 translate-y-1 pointer-events-none'
+                              }`}
+                            >
+                              {label}
+                            </span>
+                          );
+                        })}
                       </span>
                       <span
                         aria-hidden="true"
-                        className="flex items-center gap-1 mt-1.5 w-20"
+                        className="relative mt-1.5 w-24 h-[3px] rounded-full bg-purple-300/20 overflow-hidden"
                       >
-                        {HUD_MODE_ORDER.map((mode) => (
-                          <span
-                            key={`seg-${mode}`}
-                            className={`rounded-full transition-all ${
-                              drawerHudMode === mode
-                                ? 'h-[3px] flex-[1.6] bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)]'
-                                : 'h-[2px] flex-1 bg-purple-300/30'
-                            }`}
-                          />
-                        ))}
+                        <span
+                          style={{
+                            transform: `translate3d(${activeHudIndex * 100}%, 0, 0)`,
+                          }}
+                          className="absolute top-0 left-0 h-full w-1/4 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        />
                       </span>
                     </button>
 
@@ -2874,7 +2936,7 @@ export function GmCommandDeck({
                         e.stopPropagation();
                         stepHudMode(1);
                       }}
-                      className="min-w-[44px] h-[44px] -my-2.5 flex items-center justify-center text-purple-200/75 hover:text-amber-300 active:scale-90 transition-all shrink-0"
+                      className="min-w-[44px] h-[44px] -my-3 -mr-1.5 flex items-center justify-center text-white/80 hover:text-amber-300 active:scale-90 transition-all shrink-0"
                     >
                       <svg
                         className="w-4 h-4"
@@ -2899,7 +2961,7 @@ export function GmCommandDeck({
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => onSelectEventNight(e.target.value)}
-                      className="max-w-[116px] truncate rounded-lg bg-[#160d2d] border border-purple-400/30 px-2 py-1 text-[10px] font-bold text-amber-200 focus:outline-none focus:border-amber-300/65"
+                      className="relative max-w-[118px] truncate rounded-full liquid-glass-pill px-3 py-1.5 text-[10.5px] font-bold text-white focus:outline-none"
                     >
                       <option value="all">All Nights</option>
                       {availableEventNights.map((night) => (
@@ -2926,22 +2988,32 @@ export function GmCommandDeck({
                 </div>
               </div>
 
-              {/* Native CSS Scroll-Snap 4-Tab Carousel: Spend | SLA | Assignments | Close Out */}
+              {/* GPU-Accelerated 4-Tab Carousel: Spend | SLA | Assignments | Close Out */}
               <div
-                ref={hudCarouselRef}
                 data-no-drawer-drag="true"
-                onScroll={handleHudCarouselScroll}
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={handleHudTrackPointerDown}
+                onPointerMove={handleHudTrackPointerMove}
+                onPointerUp={handleHudTrackPointerEnd}
+                onPointerCancel={handleHudTrackPointerEnd}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
                 style={{
-                  WebkitOverflowScrolling: 'touch',
                   touchAction: dragAssignState ? 'none' : 'pan-x',
                 }}
-                className="flex overflow-x-auto snap-x snap-mandatory touch-pan-x no-scrollbar select-none"
+                className="overflow-hidden touch-pan-x select-none"
               >
+                <div
+                  style={{
+                    transform: `translate3d(calc(-${activeHudIndex * 100}% + ${hudDragOffsetPx}px), 0, 0)`,
+                    transition: isHudDragging
+                      ? 'none'
+                      : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    backfaceVisibility: 'hidden',
+                  }}
+                  className="flex w-full will-change-transform transform-gpu"
+                >
                 {/* SLIDE 1: SPEND */}
-                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <div className="min-w-full w-full shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
                   <div className="shrink-0 px-3 py-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 text-left">
                     <span className="block text-[9px] font-extrabold uppercase tracking-wider text-amber-200/80">
                       Total Floor
@@ -2971,7 +3043,7 @@ export function GmCommandDeck({
                 </div>
 
                 {/* SLIDE 2: SLA / SERVICE SPEED */}
-                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <div className="min-w-full w-full shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
                   <div className="shrink-0 px-3 py-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 text-left">
                     <span className="block text-[9px] font-extrabold uppercase tracking-wider text-emerald-200/80">
                       Avg Speed
@@ -3010,7 +3082,7 @@ export function GmCommandDeck({
                 </div>
 
                 {/* SLIDE 3: ASSIGNMENTS / ON-SHIFT STAFF ROSTER */}
-                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <div className="min-w-full w-full shrink-0 px-4 py-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
                 {serverRosterStats.map(({ server, assignedCodes, ratingSummary }) => {
                   const isPaintActive =
                     drawerSnap === 'expanded' && assignBrushServerKey === server.key;
@@ -3089,7 +3161,7 @@ export function GmCommandDeck({
                 </div>
 
                 {/* SLIDE 4: CLOSE OUT */}
-                <div className="min-w-full w-full snap-center shrink-0 px-4 py-0.5 flex items-center justify-between gap-3">
+                <div className="min-w-full w-full shrink-0 px-4 py-0.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-amber-300/85">
                       Night Total • {activeBoothCount} Open
@@ -3108,6 +3180,7 @@ export function GmCommandDeck({
                   >
                     End Night / Close Out
                   </button>
+                </div>
                 </div>
               </div>
             </div>
@@ -3340,11 +3413,21 @@ export function GmCommandDeck({
                 })
               )}
             </div>
-          ) : drawerHudMode === 'spend' ? (
-            <div
-              style={{ WebkitOverflowScrolling: 'touch' }}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-2.5"
-            >
+          ) : (
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <div
+                style={{
+                  transform: `translate3d(-${activeHudIndex * 100}%, 0, 0)`,
+                  transition: 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  backfaceVisibility: 'hidden',
+                }}
+                className="flex w-full h-full will-change-transform transform-gpu"
+              >
+                {/* EXPANDED PANEL 1: SPEND */}
+                <div
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                  className="min-w-full w-full h-full shrink-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-2.5"
+                >
               <div className="rounded-2xl bg-gradient-to-r from-[#1b1136] to-[#120a24] border border-amber-400/30 p-3 flex items-center justify-between">
                 <div>
                   <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 block">
@@ -3389,12 +3472,13 @@ export function GmCommandDeck({
                   </button>
                 );
               })}
-            </div>
-          ) : drawerHudMode === 'sla' ? (
-            <div
-              style={{ WebkitOverflowScrolling: 'touch' }}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-2.5"
-            >
+                </div>
+
+                {/* EXPANDED PANEL 2: SLA */}
+                <div
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                  className="min-w-full w-full h-full shrink-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-2.5"
+                >
               <div className="rounded-2xl bg-gradient-to-r from-[#122620] to-[#120a24] border border-emerald-400/30 p-3 flex items-center justify-between">
                 <div>
                   <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-emerald-300 block">
@@ -3440,94 +3524,11 @@ export function GmCommandDeck({
                   </div>
                 );
               })}
-            </div>
-          ) : drawerHudMode === 'close_out' ? (
-            <div
-              style={{ WebkitOverflowScrolling: 'touch' }}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-3"
-            >
-              <div className="rounded-2xl bg-gradient-to-br from-[#1f160c] via-[#170e2c] to-[#0f081e] border border-amber-400/35 p-3.5 space-y-2.5 tabular-nums">
-                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 block">
-                  Close Out Checklist
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
-                    <span className="block text-[9px] uppercase text-purple-300/75">Total Rev</span>
-                    <span className="block font-display font-extrabold text-xs text-white mt-0.5">
-                      {formatPhpCurrency(nightTotalVolumePhp)}
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
-                    <span className="block text-[9px] uppercase text-purple-300/75">Open Tabs</span>
-                    <span className="block font-display font-extrabold text-xs text-amber-300 mt-0.5">
-                      {activeBoothCount}
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
-                    <span className="block text-[9px] uppercase text-purple-300/75">Tickets</span>
-                    <span className="block font-display font-extrabold text-xs text-emerald-300 mt-0.5">
-                      {
-                        tickets.filter(
-                          (t) =>
-                            !['canceled', 'cancelled', 'void'].includes(
-                              String(t.status || '').toLowerCase()
-                            )
-                        ).length
-                      }
-                    </span>
-                  </div>
                 </div>
-              </div>
 
-              {!confirmCloseOut ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmCloseOut(true)}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_24px_rgba(229,184,105,0.3)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
-                >
-                  End Night / Close Out
-                </button>
-              ) : (
-                <div className="rounded-2xl bg-rose-950/35 border border-rose-400/40 p-3.5 space-y-2.5">
-                  <p className="text-xs font-bold text-white">
-                    Confirm End Night &amp; return to Pre-Open Orb?
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmCloseOut(false)}
-                      className="flex-1 py-2 rounded-xl bg-white/5 border border-purple-400/30 text-xs font-bold text-purple-100"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={endingDay}
-                      onClick={async () => {
-                        setEndingDay(true);
-                        try {
-                          await onEndDay?.({
-                            volumePhp: nightTotalVolumePhp,
-                            activeBooths: activeBoothCount,
-                          });
-                          setConfirmCloseOut(false);
-                          setDrawerSnap('peek');
-                          setStageMode('volume');
-                        } finally {
-                          setEndingDay(false);
-                        }
-                      }}
-                      className="flex-1 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-white font-display font-extrabold text-xs uppercase tracking-wider disabled:opacity-60"
-                    >
-                      {endingDay ? 'Closing…' : 'Confirm Close Out'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              {/* Compact Top Tab Toggle */}
+                {/* EXPANDED PANEL 3: ASSIGNMENTS / STAFF / VELOCITY / TENANTS */}
+                <div className="min-w-full w-full h-full shrink-0 flex flex-col min-h-0">
+                  {/* Compact Top Tab Toggle */}
           <div className="shrink-0 px-4 pt-2 pb-2.5 flex flex-col gap-2">
             {isSuperAdmin && (
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-amber-500/10 border border-amber-300/35">
@@ -4065,7 +4066,94 @@ export function GmCommandDeck({
               )}
             </div>
           )}
-            </>
+                </div>
+
+                {/* EXPANDED PANEL 4: CLOSE OUT */}
+                <div
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                  className="min-w-full w-full h-full shrink-0 overflow-y-auto overscroll-contain touch-pan-y thin-scroll px-4 pt-2 pb-6 space-y-3"
+                >
+                  <div className="rounded-2xl bg-gradient-to-br from-[#1f160c] via-[#170e2c] to-[#0f081e] border border-amber-400/35 p-3.5 space-y-2.5 tabular-nums">
+                    <span className="text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-amber-300 block">
+                      Close Out Checklist
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
+                        <span className="block text-[9px] uppercase text-purple-300/75">Total Rev</span>
+                        <span className="block font-display font-extrabold text-xs text-white mt-0.5">
+                          {formatPhpCurrency(nightTotalVolumePhp)}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
+                        <span className="block text-[9px] uppercase text-purple-300/75">Open Tabs</span>
+                        <span className="block font-display font-extrabold text-xs text-amber-300 mt-0.5">
+                          {activeBoothCount}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-black/35 border border-purple-500/20 p-2.5">
+                        <span className="block text-[9px] uppercase text-purple-300/75">Tickets</span>
+                        <span className="block font-display font-extrabold text-xs text-emerald-300 mt-0.5">
+                          {
+                            tickets.filter(
+                              (t) =>
+                                !['canceled', 'cancelled', 'void'].includes(
+                                  String(t.status || '').toLowerCase()
+                                )
+                            ).length
+                          }
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!confirmCloseOut ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCloseOut(true)}
+                      className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#C8963E] via-[#E5B869] to-[#B8842E] text-[#140D04] font-display font-extrabold text-xs uppercase tracking-wider shadow-[0_0_24px_rgba(229,184,105,0.3)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
+                    >
+                      End Night / Close Out
+                    </button>
+                  ) : (
+                    <div className="rounded-2xl bg-rose-950/35 border border-rose-400/40 p-3.5 space-y-2.5">
+                      <p className="text-xs font-bold text-white">
+                        Confirm End Night &amp; return to Pre-Open Orb?
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCloseOut(false)}
+                          className="flex-1 py-2 rounded-xl bg-white/5 border border-purple-400/30 text-xs font-bold text-purple-100"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={endingDay}
+                          onClick={async () => {
+                            setEndingDay(true);
+                            try {
+                              await onEndDay?.({
+                                volumePhp: nightTotalVolumePhp,
+                                activeBooths: activeBoothCount,
+                              });
+                              setConfirmCloseOut(false);
+                              setDrawerSnap('peek');
+                              setStageMode('volume');
+                            } finally {
+                              setEndingDay(false);
+                            }
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-white font-display font-extrabold text-xs uppercase tracking-wider disabled:opacity-60"
+                        >
+                          {endingDay ? 'Closing…' : 'Confirm Close Out'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
 
           {/* SLEEK SERVER SELECTOR SHEET OVERLAY (FOR SECTION / BOOTH ASSIGNMENT) */}
@@ -4385,7 +4473,7 @@ export function GmCommandDeck({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[360px] rounded-2xl bg-[#130A24]/95 border border-amber-300/45 shadow-[0_24px_64px_rgba(0,0,0,0.8),0_0_40px_rgba(245,158,11,0.18)] p-5 space-y-4"
+              className="relative w-full max-w-[360px] rounded-2xl liquid-glass p-5 space-y-4"
             >
               {/* Modal Header */}
               <div className="flex items-start justify-between gap-3">
@@ -4540,7 +4628,7 @@ export function GmCommandDeck({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[360px] rounded-2xl bg-[#120B22]/95 border border-amber-400/40 p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-4 text-white"
+              className="relative w-full max-w-[360px] rounded-2xl liquid-glass p-5 space-y-4 text-white"
             >
               <div className="space-y-1">
                 <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300/90 block">
@@ -4804,7 +4892,7 @@ export function GmCommandDeck({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[340px] rounded-3xl bg-gradient-to-b from-[#1f160c] via-[#170e2c] to-[#090512] border border-amber-400/40 p-5 space-y-4 shadow-[0_24px_60px_rgba(0,0,0,0.9)]"
+            className="relative w-full max-w-[340px] rounded-3xl liquid-glass p-5 space-y-4"
           >
             <div>
               <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300 block">

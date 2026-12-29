@@ -3409,10 +3409,10 @@ export function StaffPosApp() {
                     aria-expanded={headerMenuOpen}
                     aria-haspopup="menu"
                     onClick={() => setHeaderMenuOpen((prev) => !prev)}
-                    className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                    className={`relative w-9 h-9 rounded-full liquid-glass-pill flex items-center justify-center transition-all active:scale-95 ${
                       headerMenuOpen
-                        ? 'bg-purple-600/30 text-white'
-                        : 'text-purple-200/80 hover:text-white hover:bg-white/5'
+                        ? 'text-white ring-1 ring-white/25'
+                        : 'text-white/90 hover:text-white'
                     }`}
                   >
                     <svg

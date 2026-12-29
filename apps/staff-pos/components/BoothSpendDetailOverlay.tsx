@@ -60,7 +60,7 @@ export function BoothSpendDetailOverlay({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[400px] max-h-[84dvh] flex flex-col rounded-3xl bg-gradient-to-b from-[#1a0f33] via-[#120a24] to-[#090512] border border-amber-300/35 shadow-[0_24px_64px_rgba(0,0,0,0.9),0_0_32px_rgba(168,85,247,0.22)] overflow-hidden"
+        className="relative w-full max-w-[400px] max-h-[84dvh] flex flex-col rounded-3xl liquid-glass overflow-hidden"
       >
         {/* Header */}
         <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-purple-500/20 flex items-center justify-between gap-3">
